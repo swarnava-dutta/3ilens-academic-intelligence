@@ -81,7 +81,7 @@ export function Menu({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 sm:min-h-9",
+          "inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line bg-surface px-3 text-sm font-semibold text-heading transition-colors duration-150 ease-out hover:border-kpi-icon/50 hover:bg-sunken sm:h-9 sm:min-w-0",
           focusRing,
           buttonClassName,
         )}
@@ -96,7 +96,7 @@ export function Menu({
           aria-label={label}
           onKeyDown={onListKey}
           className={cn(
-            "absolute z-50 min-w-[14rem] rounded-md border border-slate-200 bg-white py-1 shadow-lg",
+            "absolute z-50 min-w-[14rem] rounded-panel border border-panel-border bg-panel p-1 shadow-overlay",
             align === "end" ? "right-0" : "left-0",
             placement === "below" ? "top-full mt-1" : "bottom-full mb-1",
           )}
@@ -111,9 +111,9 @@ export function Menu({
                   setOpen(false);
                   it.onSelect();
                 }}
-                className="flex min-h-11 w-full cursor-pointer items-center gap-2 px-3 text-left text-sm text-slate-800 transition-colors duration-150 hover:bg-slate-50 focus:bg-slate-100 focus:outline-none sm:min-h-9"
+                className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-control px-3 text-left text-sm text-fg transition-colors duration-150 ease-out hover:bg-accent-50 hover:text-heading focus:bg-accent-50 focus:text-accent-800 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus sm:min-h-9"
               >
-                {it.Icon ? <it.Icon className="h-4 w-4 shrink-0 text-slate-500" aria-hidden /> : null}
+                {it.Icon ? <it.Icon className="size-4 shrink-0 text-kpi-icon" strokeWidth={1.75} aria-hidden /> : null}
                 {it.label}
               </button>
             </li>

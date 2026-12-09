@@ -20,6 +20,7 @@ import analytics
 import marking
 import provenance
 import sittings
+from visibility import is_staff_visible, staff_visible_clause
 from analytics import norm as _norm, num as _num
 from database import InterventionRecord, ModelInvocation, ReleaseStatus, StudentSubmission
 from sittings import MIN_CLASS_STUDENTS, change_pts, mean1, median1, r1, student_key
@@ -47,6 +48,8 @@ def _pct(sub: StudentSubmission) -> float:
 
 
 def _questions(sub: StudentSubmission) -> list[dict[str, Any]]:
+    if not sittings.is_institute_complete(sub):
+        return []
     return [
         q for q in (sub.result.question_evaluations or [])
         if isinstance(q, dict) and isinstance(q.get("question"), int)
@@ -116,6 +119,8 @@ def _option(value: Any) -> str | None:
 
 
 def _topic_rows(sub: StudentSubmission) -> list[dict[str, Any]]:
+    if not sittings.is_institute_complete(sub):
+        return []
     return [t for t in (sub.result.topic_mastery or []) if isinstance(t, dict) and t.get("topic")]
 
 
@@ -136,6 +141,7 @@ def _subject_rank(subject: str) -> tuple[int, str]:
 # --------------------------------------------------------------------------- #
 def headline(subs: Subs, *, single_test: bool) -> dict[str, Any]:
     """Class average and spread over S. Marks only for one test with one total."""
+    subs = [s for s in subs if sittings.is_institute_complete(s)]
     pcts = [_pct(s) for s in subs]
     out: dict[str, Any] = {
         # Exact (decimal, half-up) mean and median of the shown 1-dp percentages: the same rule as
@@ -212,6 +218,7 @@ def student_rows(
     sittings.pairs of S; prev_pct is the earlier sheet's %, and change_pts / prev_urgency /
     newly_at_risk are set only when the pair is comparable (sittings.comparable)."""
     prev = {after.id: before for before, after in paired or []}
+    subs = [s for s in subs if sittings.is_institute_complete(s)]
     rows = []
     for sub in subs:
         result = sub.result
@@ -265,6 +272,7 @@ def student_rows(
 # --------------------------------------------------------------------------- #
 def attempt_summary(subs: Subs) -> dict[str, Any] | None:
     """Pooled over every MCQ answer in S (not a mean of per-student rates). None without MCQs."""
+    subs = [s for s in subs if sittings.is_institute_complete(s)]
     total = Counter()
     neg = 0.0
     with_mcq = 0
@@ -344,6 +352,7 @@ def item_analysis(subs: Subs) -> list[dict[str, Any]] | None:
     """Per question over the sheets in S whose key has it. None below MIN_ITEM_SHEETS sheets.
     Discrimination D = share right in the top 27% minus the bottom 27% (by total %, at least 2
     per group), only from MIN_DISCRIMINATION_N answers."""
+    subs = [s for s in subs if sittings.is_institute_complete(s)]
     if len(subs) < MIN_ITEM_SHEETS:
         return None
     subjects: dict[str, str] = {}
@@ -418,6 +427,16 @@ def item_analysis(subs: Subs) -> list[dict[str, Any]] | None:
             "p": round(p, 3),
             "discrimination": d,
             "flags": flags,
+            "students_wrong": sorted([
+                {"submission_id": s.id, "student_name": s.student_name, "student_ref": student_key(s),
+                 "selected_option": _option(q.get("selected_option"))}
+                for s, q in items if mcq and _state(q) == "wrong"
+            ], key=lambda s: (s["student_name"].casefold(), s["student_ref"], s["submission_id"])),
+            "students_blank": sorted([
+                {"submission_id": s.id, "student_name": s.student_name, "student_ref": student_key(s),
+                 "selected_option": None}
+                for s, q in items if mcq and _state(q) == "blank"
+            ], key=lambda s: (s["student_name"].casefold(), s["student_ref"], s["submission_id"])),
         })
     return rows
 
@@ -430,7 +449,7 @@ def _topic_means(subs: Subs) -> dict[str, float]:
     for sub in subs:
         for t in _topic_rows(sub):
             values.setdefault(str(t["topic"]).casefold(), []).append(round(_num(t.get("mastery")), 1))
-    return {k: mean1(v) for k, v in values.items()}
+    return {k: mean1(v) for k, v in values.items() if len(v) >= MIN_CLASS_STUDENTS}
 
 
 def neet_weight(topic: str, subject: str | None, chapter: str | None, exam: str | None = "NEET") -> float | None:
@@ -449,7 +468,7 @@ def reteach_eligible(row: dict[str, Any], *, short_paper: bool) -> bool:
     """A class re-teach: a real chapter (not a whole subject) sat by 3+ students, with at least a
     third of them (and 2 or more) below 60%, measured on 2+ questions. On a short paper where every
     chapter has one question, a chapter with 3+ students below 60% still counts, as a hint."""
-    if row["subject_level"] or row["students"] < MIN_CLASS_STUDENTS:
+    if row.get("suppressed") or row["subject_level"] or row["students"] < MIN_CLASS_STUDENTS:
         return False
     below = row["below_60"]
     if below < RETEACH_MIN or below * 3 < row["students"]:
@@ -505,6 +524,11 @@ def chapters(
             "neet_weight": None if row["subject_level"] else neet_weight(name, row["subject"], row["chapter"], exam),
             "subject_level": row["subject_level"],
             "thin": questions < 2 or len(values) < MIN_CLASS_STUDENTS,
+            "suppressed": len(values) < MIN_CLASS_STUDENTS,
+            "confidence": (
+                "high" if len(values) >= 10 and questions >= 4 else
+                "moderate" if len(values) >= MIN_CLASS_STUDENTS and questions >= 2 else "limited"
+            ),
             "hint": False,
             "prev_mean": prev_mean,
             "change": change_pts(prev_mean, mean) if prev_mean is not None else None,
@@ -575,6 +599,7 @@ def paired_change(paired: list[sittings.Pair], families: sittings.Families) -> d
     """Each student in S against the sheet they sat just before (sittings.pairs): sittings.progress
     of the comparable pairs (the same figures and up 5+ / down 5+ / steady counts as the owner
     page; `paired` = their count) plus every pair's row, the others flagged not comparable."""
+    paired = [(b, a) for b, a in paired if sittings.is_institute_complete(b) and sittings.is_institute_complete(a)]
     if not paired:
         return None
     rows = [
@@ -718,9 +743,10 @@ def summary(
 def reading(db: Session, *, scope_subs: Iterable[StudentSubmission], students: Subs) -> dict[str, Any]:
     """Reading confidence over S; time per sheet and AI cost over the live (non-demo) completed
     sheets in scope. Cost per live sheet divides only by live sheets that have traced calls."""
+    students = [s for s in students if sittings.is_institute_complete(s)]
     # Demo sheets carry a made-up confidence: only sheets that were really read count.
     confidences = [float(s.ocr_confidence) for s in students if s.ocr_confidence is not None and not s.is_demo]
-    live = [s for s in scope_subs if not s.is_demo and s.result is not None and s.status == "COMPLETED"]
+    live = [s for s in scope_subs if not s.is_demo and sittings.is_institute_complete(s)]
     latencies = [v for v in (provenance.latency_seconds(s) for s in live) if v is not None]
     ids = [s.id for s in live]
     rows = list(db.scalars(select(ModelInvocation).where(ModelInvocation.submission_id.in_(ids))).all()) if ids else []
@@ -740,6 +766,8 @@ def data_version(subs: Iterable[StudentSubmission], extra: Any = None) -> str:
     """Changes whenever a sheet in scope changes status, is re-graded or released."""
     parts = []
     for s in sorted(subs, key=lambda x: x.id):
+        if not is_staff_visible(s):
+            continue
         r = s.result
         parts.append((
             s.id, s.status, str(s.updated_at), s.rubric_id,
@@ -751,12 +779,14 @@ def data_version(subs: Iterable[StudentSubmission], extra: Any = None) -> str:
 
 
 def interventions_logged(db: Session, *, batch_id: int | None, institution_id: int | None) -> int:
-    query = select(func.count(InterventionRecord.id))
+    query = select(StudentSubmission).join(
+        InterventionRecord, InterventionRecord.submission_id == StudentSubmission.id
+    ).where(staff_visible_clause())
     if batch_id is not None:
         query = query.where(InterventionRecord.batch_id == batch_id)
     elif institution_id is not None:
         query = query.where(InterventionRecord.institution_id == institution_id)
-    return int(db.scalar(query) or 0)
+    return sum(1 for s in db.scalars(query).all() if sittings.is_institute_complete(s))
 
 
 def written_errors(subs: Subs) -> list[dict[str, Any]]:

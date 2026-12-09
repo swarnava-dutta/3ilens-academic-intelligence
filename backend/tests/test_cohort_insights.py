@@ -58,13 +58,15 @@ def test_default_payload_is_unchanged(seeded, client):
     assert "scope" not in body and "students_view" not in body and "data_version" not in body
 
 
-def test_all_batches_count_each_student_once_and_match_the_owner(seeded, client):
+def test_all_batches_count_each_student_once_and_match_the_owner(seeded, client, db_session):
     body = _page(client)
     check_interface(body, "Cohort")
     assert body["scope"]["mode"] == "all"
     n = _consistent(body)
-    subs = [s for s in client.get("/api/submissions").json() if s["status"] == "COMPLETED"]
-    assert n == len({s.get("student_ref") or s["student_name"] for s in subs}) < len(subs)
+    from database import StudentSubmission
+
+    subs = [s for s in db_session.query(StudentSubmission).all() if sittings.is_institute_complete(s)]
+    assert n == len({s.student_ref or s.student_name for s in subs}) < len(subs)
     owner = client.get("/api/owner/dashboard").json()
     assert body["urgency_counts"] == owner["urgency_counts"]
 
@@ -76,7 +78,8 @@ def test_mock10_sitting_figures(seeded, client):
     check_interface(body, "Cohort")
     n = _consistent(body)
     scope, head, attempt = body["scope"], body["headline"], body["attempt"]
-    assert scope["mode"] == "sitting" and scope["test_id"] == mock10 and n == 12 and scope["is_class"]
+    assert scope["mode"] == "sitting" and scope["test_id"] == mock10 and n == 11 and scope["is_class"]
+    assert len(body["excluded"]["incomplete"]) == 1
     assert scope["short_name"] == "Mock 10"
     assert sum(v["sheets"] for v in scope["key_versions"]) == scope["sheets"]
 
@@ -144,22 +147,19 @@ def test_previous_sitting_delta_and_pairs(seeded, client):
     previous, head, paired = body["previous"], body["headline"], body["paired_change"]
     assert previous["short_name"] == "Mock 09"  # the one-student oral check in between is skipped
     assert previous["students"] >= sittings.MIN_CLASS_STUDENTS
-    delta = round(head["average_pct"] - previous["average_pct"], 1)
     assert body["summary"][0]["kind"] == "average"
-    assert f"{abs(delta):.1f} pts on Mock 09 ({previous['average_pct']:.1f}%)" in body["summary"][0]["text"]
+    assert "not compared with Mock 09 (different total marks)" in body["summary"][0]["text"]
 
     # sittings.progress, as on the owner page: up 5+ / down 5+ / steady, and the mean change is the
     # difference of the two shown means.
-    assert paired["improved"] + paired["declined"] + paired["steady"] == paired["paired"] == len(paired["rows"])
+    assert paired["improved"] + paired["declined"] + paired["steady"] == paired["paired"] == 0
+    assert paired["not_comparable"] == len(paired["rows"])
     for row in paired["rows"]:
         assert row["change"] == round(row["now"] - row["prev"], 1)
-    assert paired["mean_before"] == _half_up_mean([r["prev"] for r in paired["rows"]])
-    assert paired["mean_after"] == _half_up_mean([r["now"] for r in paired["rows"]])
-    assert paired["mean_change"] == round(paired["mean_after"] - paired["mean_before"], 1)
-    assert paired["improved"] == sum(1 for r in paired["rows"] if r["change"] >= 5)
-    assert paired["declined"] == sum(1 for r in paired["rows"] if r["change"] <= -5)
-    assert head["delta_pts"] == float(Decimal(repr(head["average_pct"])) - Decimal(repr(previous["average_pct"])))
-    assert previous["comparable"] and previous["note"] is None  # same subjects, everyone sat both
+    assert paired["mean_before"] is paired["mean_after"] is paired["mean_change"] is None
+    assert not any(r["comparable"] for r in paired["rows"])
+    assert head["delta_pts"] is None
+    assert not previous["comparable"] and previous["note"] == "different total marks"
     by_ref = {r["student_ref"]: r for r in body["students_view"]}
     for row in paired["rows"]:
         assert by_ref[row["student_ref"]]["prev_pct"] == row["prev"]
@@ -207,9 +207,9 @@ def test_a_test_family_includes_every_key_version(seeded, client, db_session):
     for asked in (v1.id, v2.id):  # any version id resolves to the family
         body = _page(client, batch_id=neet_c, test_id=asked)
         scope = body["scope"]
-        assert scope["test_id"] == v1.id and scope["latest_rubric_id"] == v2.id and scope["students"] == 12
+        assert scope["test_id"] == v1.id and scope["latest_rubric_id"] == v2.id and scope["students"] == 11
         versions = {v["version"]: v for v in scope["key_versions"]}
-        assert versions["v2"]["sheets"] == 3 and versions["v2"]["latest"] and versions["v1"]["sheets"] == 9
+        assert versions["v2"]["sheets"] == 3 and versions["v2"]["latest"] and versions["v1"]["sheets"] == 8
         assert sum(v["sheets"] for v in scope["key_versions"]) == scope["sheets"]
     # The exact-rubric filter still means one version only.
     legacy = client.get(URL, params={"batch_id": neet_c, "rubric_id": v2.id}).json()
@@ -258,8 +258,8 @@ def test_written_test_has_no_mcq_figures_and_honest_errors(seeded, client):
     assert not thin & {p["topic"] for p in body["top_priorities"]}
     # The NEET weight comes from the chapter matrix (avg marks / 720), not this paper's mark share.
     weights = {c["topic"]: c["neet_weight"] for c in body["chapters"]}
-    assert weights["Molecular Basis of Inheritance"] == round(8 / 720, 4)
-    assert weights["Mendelian Inheritance"] == round(6 / 720, 4)
+    assert weights["Molecular Basis of Inheritance"] == round(21.76 / 720, 4)
+    assert weights["Mendelian Inheritance"] == round(3.08 / 720, 4)
     assert len(set(weights.values())) > 1
     # The previous class sitting (a mixed mock) covers other subjects: the class averages are not
     # compared, and the students who sat both are "not comparable", never up or down.
@@ -303,9 +303,9 @@ def test_progress_rules_shared_by_owner_cohort_and_students():
     start = datetime(2026, 11, 1)
 
     def sheet(sid: int, name: str, pct: float, day: int, kind: str = "document"):
-        result = SimpleNamespace(total_score=pct, total_marks=100.0, created_at=start)
+        result = SimpleNamespace(total_score=pct, total_marks=100.0, created_at=start, question_evaluations=[])
         return SimpleNamespace(id=sid, student_ref=None, student_name=name, result=result, status="COMPLETED",
-                               is_demo=False, input_kind=kind, rubric_id=1, created_at=start + timedelta(days=day))
+                               is_demo=False, input_kind=kind, rubric_id=1, created_at=start + timedelta(days=day), origin=None)
 
     before = [sheet(1, "A", 29.2, 0), sheet(2, "B", 82.3, 0), sheet(3, "C", 91.7, 0), sheet(4, "D", 55.2, 0),
               sheet(5, "E", 40.0, 0), sheet(6, "D", 20.0, 2, kind="voice")]
@@ -324,8 +324,7 @@ def test_progress_rules_shared_by_owner_cohort_and_students():
 
 
 def test_comparable_papers_rule_on_the_seed(seeded, client, db_session):
-    """sittings.comparable: the same test (a retake), or full papers (10+ questions) over the same
-    subjects; a 5-question Biology test and a 12-question mixed mock are not comparable."""
+    """Retakes compare; different short papers or papers with different total marks do not."""
     from database import StudentSubmission
 
     families = sittings.Families(db_session)
@@ -335,7 +334,7 @@ def test_comparable_papers_rule_on_the_seed(seeded, client, db_session):
         return next(s for s in subs if s.rubric.name.startswith(name) and s.input_kind != "voice")
 
     genetics, mock08, mock09, mock10 = first("Biology - Genetics"), first("NEET Mixed"), first("NEET MCQ Practice - Mock 09"), first("NEET MCQ Practice - Mock 10")
-    assert sittings.comparable(mock09, mock10, families)  # two full NEET papers, same subjects
+    assert sittings.not_comparable_reason(mock09, mock10, families) == "different total marks"
     assert sittings.not_comparable_reason(mock08, genetics, families) == "different subjects"
     other = next(s for s in subs if s.rubric_id == genetics.rubric_id and s.id != genetics.id)
     assert sittings.comparable(genetics, other, families)  # the same 5-question test
@@ -370,7 +369,7 @@ def test_counter_helpers_on_the_seed(seeded, db_session):
     keys = Counter(sittings.student_key(s) for s in latest)
     assert keys and max(keys.values()) == 1
     for sub in subs:
-        if not sittings.is_completed(sub):
+        if not sittings.is_institute_complete(sub):
             continue
         mine = next(s for s in latest if sittings.student_key(s) == sittings.student_key(sub))
         assert (mine.created_at, mine.id) >= (sub.created_at, sub.id) and sittings.order(mine) >= sittings.order(sub)

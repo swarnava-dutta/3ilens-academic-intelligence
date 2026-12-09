@@ -1,14 +1,14 @@
 "use client";
 
-import { useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent } from "react";
 import { Upload, X } from "lucide-react";
 import { DocPreview } from "@/components/preview/doc-preview";
+import { btn, Button, Notice } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { sourceLabel } from "./rubric-utils";
 import { MAX_KEY_FILES, PAPER_ACCEPT, type KeySourceFiles } from "./use-rubric-source";
 
-const removeBtn =
-  "inline-flex h-8 w-full items-center justify-center gap-1 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-50";
+const removeBtn = cn(btn.secondary, "h-11 w-full text-xs sm:h-8");
 
 /** What a draft used a dropped file as: the answer key, or the paper the key was drafted from. */
 export function sourceFileLabel(sources: KeySourceFiles, file: File): string {
@@ -22,7 +22,7 @@ export function sourceFileLabel(sources: KeySourceFiles, file: File): string {
 
 /**
  * One drop zone for the answer key file, the question paper, or both (two at most): a styled
- * label around a hidden file picker that also takes dropped files (the page cancels drops
+ * drop area with a file-picker button that also takes dropped files (the page cancels drops
  * elsewhere so a stray file never navigates away). Each file shows as a small preview with a
  * remove button, labelled by `label` (what the draft used it as).
  */
@@ -47,8 +47,9 @@ export function KeyFilesDrop({
   onRemove: (file: File) => void;
 }) {
   const [over, setOver] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  function handleDrag(e: DragEvent<HTMLLabelElement>, active: boolean) {
+  function handleDrag(e: DragEvent<HTMLDivElement>, active: boolean) {
     if (!e.dataTransfer?.types?.includes("Files")) return;
     e.preventDefault();
     e.stopPropagation();
@@ -56,7 +57,7 @@ export function KeyFilesDrop({
     setOver(active && !disabled);
   }
 
-  function handleDrop(e: DragEvent<HTMLLabelElement>) {
+  function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     e.stopPropagation();
     setOver(false);
@@ -66,24 +67,25 @@ export function KeyFilesDrop({
 
   return (
     <div className="space-y-2">
-      <label
+      <div
         onDragEnter={(e) => handleDrag(e, true)}
         onDragOver={(e) => handleDrag(e, true)}
         onDragLeave={(e) => handleDrag(e, false)}
         onDrop={handleDrop}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed px-3 py-4 text-center transition-colors duration-150",
-          "has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand-cyan has-[input:focus-visible]:ring-offset-2",
-          over ? "border-brand-cyan bg-brand-cyan-50" : "border-slate-300 bg-slate-50 hover:border-brand-cyan",
+          "flex min-h-36 flex-col items-center justify-center gap-2 rounded-panel border border-dashed px-4 py-5 text-center transition-colors duration-150",
+          over ? "border-primary bg-primary-soft" : "border-kpi-icon/45 bg-panel-info hover:border-primary hover:bg-primary-soft",
           disabled && "pointer-events-none opacity-60",
         )}
       >
         <input
+          ref={fileInput}
           id={id}
           type="file"
           multiple
           accept={PAPER_ACCEPT}
           disabled={disabled}
+          hidden
           aria-describedby={`${id}-hint`}
           onChange={(e) => {
             const picked = Array.from(e.target.files ?? []);
@@ -91,26 +93,36 @@ export function KeyFilesDrop({
             e.target.value = "";
             if (picked.length) onAdd(picked);
           }}
-          className="sr-only"
         />
-        <Upload className={cn("h-4 w-4", over ? "text-brand-cyan-600" : "text-slate-400")} aria-hidden />
-        <span className="text-sm font-medium text-brand-navy">
-          {over ? "Drop to add" : "Drop the answer key, the question paper, or both"}
+        <Upload className={cn("size-6 shrink-0", over ? "text-primary" : "text-kpi-icon")} strokeWidth={1.75} aria-hidden />
+        <label htmlFor={id} className="mx-auto max-w-[28ch] cursor-pointer text-balance text-sm font-semibold text-heading">
+          {over ? "Drop to add" : "Drop the answer key or the question paper"}
+        </label>
+        <span id={`${id}-hint`} className="max-w-sm text-pretty text-xs text-fg-muted">
+          {files.length >= MAX_KEY_FILES ? "Two files at most: another one replaces the answer key file." : hint}
         </span>
-        <span className="text-xs text-slate-500">
-          or <span className="font-medium text-brand-cyan-600 underline underline-offset-2">browse your files</span>
-        </span>
-        <span id={`${id}-hint`} className="text-xs text-slate-500">
-          {files.length >= MAX_KEY_FILES ? "Two files at most - another one replaces the answer key file." : hint}
-        </span>
-      </label>
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+          <Button
+            variant="secondary"
+            icon={Upload}
+            disabled={disabled}
+            className="max-[700px]:h-11!"
+            aria-label="Choose file for the answer key or question paper"
+            aria-describedby={`${id}-hint`}
+            onClick={() => fileInput.current?.click()}
+          >
+            Choose file
+          </Button>
+        </div>
+      </div>
       {note ? (
-        <p
-          className={cn("text-xs", note.kind === "error" ? "text-rose-700" : "text-slate-600")}
-          role={note.kind === "error" ? "alert" : "status"}
-        >
-          {note.message}
-        </p>
+        note.kind === "error" ? (
+          <Notice tone="bad">{note.message}</Notice>
+        ) : (
+          <p className="text-xs text-fg-muted" role="status">
+            {note.message}
+          </p>
+        )
       ) : null}
       {files.length ? (
         <ul aria-label="Answer key files" className="flex flex-wrap gap-2">
@@ -124,7 +136,7 @@ export function KeyFilesDrop({
                 className={removeBtn}
                 aria-label={`Remove ${file.name}`}
               >
-                <X className="h-3.5 w-3.5" aria-hidden />
+                <X className="size-3.5 shrink-0" aria-hidden />
                 Remove
               </button>
             </li>

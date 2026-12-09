@@ -1,20 +1,18 @@
 "use client";
 
-import { ChartFrame, StackedBars, Waterfall } from "@/components/charts";
+import { Tag as StatusTag } from "@/components/ui";
+import { DetailChart as ChartFrame } from "./shared";
+import { StackedBars, Waterfall } from "@/components/charts";
 import { round1 } from "@/components/charts/core";
-import { IllustrativePill } from "@/components/shared/illustrative-pill";
 import type { Result } from "@/lib/types";
 import { fmtNumber, fmtPct1, orJoin, plannedMinutesText } from "../format";
 import { Note, pct } from "./shared";
 
-const Tag = ({ label }: { label: string }) => (
-  <div>
-    <IllustrativePill label={label} />
-  </div>
-);
+/** The planning estimate label. */
+const Tag = ({ label }: { label: string }) => <StatusTag tone="info">{label}</StatusTag>;
 
 /**
- * The projected score as steps in marks on this paper (402 → +89 → +81 → +40 → 612 of 720, 85.0%): each
+ * The projected score as steps in marks on this paper (402, then +89, +81 and +40, to 612 of 720, 85.0%): each
  * focus topic's gap to its target from the unrounded score / max, times this window's share of its
  * effort. The steps add up exactly to the projected score, so the bars, the table and the takeaway agree.
  */
@@ -33,7 +31,7 @@ function projectedSteps(result: Result): { label: string; value: number }[] {
 }
 
 export function ProjectedGain({ result }: { result: Result }) {
-  const title = "Projected gain";
+  const title = "Projected Gain";
   const ps = result.study_plan.projected_score;
   const total = result.total_marks;
   const start = result.total_score;
@@ -55,7 +53,7 @@ export function ProjectedGain({ result }: { result: Result }) {
       title={title}
       takeaway={
         `Working the top ${steps.length === 1 ? "topic" : `${steps.length} topics`} to target could take this paper from ` +
-        `${marks(start)} to ${marks(end)}/${marks(total)} (${pctOf(start)} → ${pctOf(end)}; range ${pct(ps.low)}–${pct(ps.high)}); ` +
+        `${marks(start)} to ${marks(end)}/${marks(total)} (${pctOf(start)} to ${pctOf(end)}; range ${pct(ps.low)}–${pct(ps.high)}); ` +
         `the biggest step is ${biggest.label} (+${marks(biggest.value)} marks).`
       }
       table={{
@@ -68,7 +66,7 @@ export function ProjectedGain({ result }: { result: Result }) {
       }}
     >
       <Waterfall start={{ label: "Current score", value: start }} steps={steps} endLabel="Projected score" />
-      <Tag label="Illustrative · not a calibrated forecast" />
+      <Tag label="An estimate from the planner, not a forecast." />
     </ChartFrame>
   );
 }
@@ -76,7 +74,7 @@ export function ProjectedGain({ result }: { result: Result }) {
 const DAY = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 export function PlanLoad({ result }: { result: Result }) {
-  const title = "Study plan load";
+  const title = "Study Plan Load";
   const days = result.study_plan.weekly_calendar.filter((d) => d.blocks.length);
   if (!days.length) {
     return (

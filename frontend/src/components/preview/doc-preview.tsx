@@ -4,8 +4,8 @@
 
 /**
  * <DocPreview>: a small page thumbnail of a document with its label, name, type and page count,
- * a page stepper (buttons, or ← / → / Home / End while the stepper has focus) and an
- * "Open full size" dialog (click the thumbnail; ← / → change page there too, Esc closes).
+ * a page stepper (buttons, or the arrow keys, Home and End while the stepper has focus) and an
+ * "Open full size" dialog (click the thumbnail; the arrow keys change page there too, Esc closes).
  *
  *   import { DocPreview } from "@/components/preview/doc-preview";
  *
@@ -49,7 +49,7 @@
  * the card (and its dialog) stop at the card, so it can sit in a clickable row; do not put it in a <label>.
  */
 
-import { ChevronLeft, ChevronRight, FileText, ImageOff, Maximize2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, FileText, ImageOff, Maximize2 } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Modal } from "@/components/report/dialog";
 import { API_BASE_URL } from "@/lib/api";
@@ -208,14 +208,14 @@ function useFilePage(file: File | null, page: number, width: number): { view: Pa
 // Pieces
 // --------------------------------------------------------------------------- //
 function Skeleton() {
-  return <span aria-hidden className="absolute inset-0 animate-pulse bg-slate-100 motion-reduce:animate-none" />;
+  return <span aria-hidden className="absolute inset-0 animate-pulse bg-sunken motion-reduce:animate-none" />;
 }
 
-function Placeholder({ icon: Icon, text }: { icon: typeof FileText; text: string }) {
+function Placeholder({ icon: Icon, text, scrollable = false }: { icon: typeof FileText; text: string; scrollable?: boolean }) {
   return (
-    <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-2 text-center text-xs text-slate-500">
-      <Icon className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
-      <span className="line-clamp-4" title={text}>
+    <span className="flex h-full w-full min-w-0 flex-col items-center justify-center gap-2 p-3 text-center text-xs text-fg-muted">
+      <Icon className="size-5 shrink-0 text-kpi-icon" strokeWidth={1.75} aria-hidden />
+      <span tabIndex={scrollable ? 0 : undefined} className="min-h-0 max-w-full overflow-y-auto rounded-control [overflow-wrap:anywhere]" title={text}>
         {text}
       </span>
     </span>
@@ -223,7 +223,7 @@ function Placeholder({ icon: Icon, text }: { icon: typeof FileText; text: string
 }
 
 /** An image with its own loading skeleton and "unavailable" fallback. */
-function PageImage({ src, alt }: { src: string; alt: string }) {
+function PageImage({ src, alt, fullSize = false }: { src: string; alt: string; fullSize?: boolean }) {
   const [settled, setSettled] = useState<{ src: string; ok: boolean } | null>(null);
   const state = settled?.src === src ? (settled.ok ? "ready" : "error") : "loading";
   if (state === "error") return <Placeholder icon={ImageOff} text="Preview unavailable" />;
@@ -239,22 +239,22 @@ function PageImage({ src, alt }: { src: string; alt: string }) {
         }}
         onLoad={() => setSettled({ src, ok: true })}
         onError={() => setSettled({ src, ok: false })}
-        className={cn("h-full w-full object-contain", state === "loading" && "invisible")}
+        className={cn(fullSize ? "block h-auto w-full object-contain" : "h-full w-full object-contain", state === "loading" && "invisible")}
       />
     </>
   );
 }
 
 /** What the source shows for `page`: skeleton, image or error text (`view` is the file load). */
-function PageContent({ source, view, page, alt }: { source: DocSource; view: PageView; page: number; alt: string }) {
-  if (source.kind === "url") return <PageImage src={source.pageUrl(page)} alt={alt} />;
+function PageContent({ source, view, page, alt, fullSize = false }: { source: DocSource; view: PageView; page: number; alt: string; fullSize?: boolean }) {
+  if (source.kind === "url") return <PageImage src={source.pageUrl(page)} alt={alt} fullSize={fullSize} />;
   if (view.status === "loading") return <Skeleton />;
-  if (view.status === "error") return <Placeholder icon={ImageOff} text={view.message} />;
-  return <PageImage src={view.src} alt={alt} />;
+  if (view.status === "error") return <Placeholder icon={ImageOff} text={view.message} scrollable />;
+  return <PageImage src={view.src} alt={alt} fullSize={fullSize} />;
 }
 
 const stepButton =
-  "grid h-9 w-9 shrink-0 place-items-center rounded-md border border-slate-300 bg-white text-slate-700 transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-white";
+  "grid size-11 shrink-0 cursor-pointer place-items-center rounded-control border border-border-strong bg-surface text-heading transition-colors duration-150 interactive:hover:border-primary interactive:hover:bg-primary-soft interactive:active:bg-sunken focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed aria-disabled:bg-sunken aria-disabled:text-fg-muted";
 
 /** Prev / next with "Page n of N". aria-disabled (not disabled) keeps focus on the button at either end. */
 function Stepper({
@@ -280,17 +280,18 @@ function Stepper({
     onGo(target);
   };
   return (
-    <div role="group" aria-label={`${label} pages`} onKeyDown={onKeyDown} className={cn("flex items-center justify-between gap-1", className)}>
+    <div role="group" aria-label={`${label} pages`} onKeyDown={onKeyDown} className={cn("flex min-w-0 flex-wrap items-center justify-between gap-2", className)}>
       <button
         type="button"
         className={stepButton}
         aria-label="Previous page"
+        title="Previous page"
         aria-disabled={page <= 1}
         onClick={() => onGo(page - 1)}
       >
-        <ChevronLeft className="h-4 w-4" aria-hidden />
+        <ChevronLeft className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
       </button>
-      <span className="min-w-0 text-center text-xs tabular-nums text-slate-600" aria-live="polite">
+      <span className={cn("min-w-0 whitespace-nowrap text-center text-xs font-semibold tabular-nums text-fg-muted", compact && "order-first basis-full")} aria-live="polite" aria-atomic="true">
         {compact ? (
           <>
             <span aria-hidden>
@@ -308,16 +309,17 @@ function Stepper({
         type="button"
         className={stepButton}
         aria-label="Next page"
+        title="Next page"
         aria-disabled={page >= count}
         onClick={() => onGo(page + 1)}
       >
-        <ChevronRight className="h-4 w-4" aria-hidden />
+        <ChevronRight className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
       </button>
     </div>
   );
 }
 
-/** Dialog body: the page at full width, with ← / → while open. */
+/** Dialog body: the page at full width, with the arrow keys while open. */
 function FullSizePage({
   source,
   page,
@@ -342,8 +344,13 @@ function FullSizePage({
   }, [onStep]);
   const { view } = useFilePage(source.kind === "file" ? source.file : null, page, FULL_WIDTH);
   return (
-    <div className="relative mx-auto h-[70dvh] w-full overflow-hidden rounded-sm bg-slate-50">
-      <PageContent source={source} view={view} page={page} alt={alt} />
+    <div
+      role="region"
+      aria-label={`${alt} document view`}
+      tabIndex={0}
+      className="relative mx-auto h-[70dvh] w-full min-w-0 overflow-auto overscroll-contain rounded-control border border-border bg-sunken"
+    >
+      <PageContent source={source} view={view} page={page} alt={alt} fullSize />
     </div>
   );
 }
@@ -377,13 +384,12 @@ export function DocPreview({
 
   const displayName = name ?? file?.name ?? null;
   const type = file ? typeLabel(meta?.fileType ?? (isBrowserImage(file) ? file.type : null), file.name) : null;
-  const facts = [type, pageCount ? `${pageCount} page${pageCount === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
   const empty = source === null || urlCount === 0;
   const multi = pageCount !== null && pageCount > 1;
   const alt = `${label}${displayName ? ` (${displayName})` : ""}, page ${page}${pageCount ? ` of ${pageCount}` : ""}`;
   // A file the API could not render: show the reason, no full-size action.
   const failed = file !== null && thumb.view.status === "error";
-  const box = cn("relative block overflow-hidden rounded-sm border bg-slate-50", sm ? "h-[160px] w-[120px]" : "h-[320px] w-full");
+  const box = cn("relative block w-full min-w-0 shrink-0 overflow-hidden rounded-control border bg-sunken", sm ? "h-[160px]" : "h-[320px]");
 
   const go = (target: number) => {
     if (!pageCount) return;
@@ -398,27 +404,39 @@ export function DocPreview({
       // The thumbnail, stepper and <dialog> live in this card: their clicks never reach a clickable staged row.
       onClick={(e) => e.stopPropagation()}
       className={cn(
-        "flex min-w-0 flex-col rounded-md border border-slate-200 bg-white",
-        sm ? "w-[138px] gap-1.5 p-2" : "w-full max-w-[264px] gap-2 p-3",
+        "flex min-w-0 flex-col rounded-panel border border-panel-border bg-panel shadow-panel",
+        sm ? "w-[138px] max-w-full gap-1.5 p-2" : "w-full max-w-[264px] gap-2 p-3",
         className,
       )}
     >
-      <div className="min-w-0">
-        <p className={cn("truncate text-slate-500", sm ? "text-[11px]" : "text-xs")}>{label}</p>
+      <div className="min-w-0 space-y-1.5">
+        <p className="flex min-w-0 items-start gap-1.5 border-b border-border-soft pb-1.5 text-xs font-bold text-heading">
+          <FileText className="mt-0.5 size-3.5 shrink-0 text-kpi-icon" strokeWidth={1.75} aria-hidden />
+          <span className="min-w-0 [overflow-wrap:anywhere]" title={label}>{label}</span>
+        </p>
         {displayName ? (
-          <p className={cn("truncate font-medium text-slate-800", sm ? "text-xs" : "text-sm")} title={displayName}>
-            {displayName}
-          </p>
+          <details className="group min-w-0 rounded-control border border-border-strong bg-control">
+            <summary className={cn("flex min-h-11 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-control px-2 py-1.5 font-semibold text-fg transition-colors hover:bg-primary-soft [&::-webkit-details-marker]:hidden", sm ? "text-xs" : "text-dense")} title={displayName}>
+              <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{displayName}</span>
+              <ChevronDown className="size-3.5 shrink-0 text-fg-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" strokeWidth={1.75} aria-hidden />
+            </summary>
+            <p className="border-t border-border-soft px-2 py-2 text-xs text-fg-muted [overflow-wrap:anywhere]">{displayName}</p>
+          </details>
         ) : null}
-        {facts ? <p className={cn("tabular-nums text-slate-500", sm ? "text-[11px]" : "text-xs")}>{facts}</p> : null}
+        {type || pageCount ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-fg-muted">
+            {type ? <span className="whitespace-nowrap rounded-tag border border-primary/20 bg-primary-soft px-1.5 py-0.5 font-bold text-primary-soft-foreground">{type}</span> : null}
+            {pageCount ? <span className="whitespace-nowrap">{pageCount} {pageCount === 1 ? "page" : "pages"}</span> : null}
+          </div>
+        ) : null}
       </div>
 
       {empty || !source ? (
-        <div className={cn(box, "border-dashed border-slate-300")}>
-          <Placeholder icon={FileText} text={source === null ? emptyText : "No pages stored"} />
+        <div className={cn(box, "border-dashed border-border-strong")}>
+          <Placeholder icon={FileText} text={source === null ? emptyText : "No pages stored"} scrollable />
         </div>
       ) : failed ? (
-        <div className={cn(box, "border-slate-200")}>
+        <div className={cn(box, "border-border")}>
           <PageContent source={source} view={thumb.view} page={page} alt={alt} />
         </div>
       ) : (
@@ -426,17 +444,19 @@ export function DocPreview({
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`Open ${label} page ${page} full size`}
+          aria-haspopup="dialog"
+          aria-expanded={open}
           className={cn(
             box,
-            "border-slate-200 transition-colors duration-150 hover:border-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
+            "cursor-pointer border-border-strong transition-colors duration-150 hover:border-primary focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus",
           )}
         >
           <PageContent source={source} view={thumb.view} page={page} alt={alt} />
           <span
             aria-hidden
-            className="absolute right-1 bottom-1 inline-flex items-center gap-1 rounded-sm bg-slate-800/85 px-1.5 py-0.5 text-[11px] font-medium text-white"
+            className="absolute right-1.5 bottom-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-control bg-secondary px-2 py-1 text-xs font-semibold text-secondary-foreground"
           >
-            <Maximize2 className="h-3 w-3" />
+            <Maximize2 className="size-3 shrink-0" strokeWidth={1.75} />
             {sm ? null : "Full size"}
           </span>
         </button>
@@ -449,9 +469,9 @@ export function DocPreview({
           open={open}
           onClose={() => setOpen(false)}
           size="xl"
-          eyebrow={label}
-          title={displayName ?? label}
-          description={multi ? `Page ${page} of ${pageCount}. Use ← / → to change page, Esc to close.` : "Esc to close."}
+          eyebrow={<span className="[overflow-wrap:anywhere]">{label}</span>}
+          title={<span className="block max-w-[48ch] [overflow-wrap:anywhere]">{displayName ?? label}</span>}
+          description={multi ? `Page ${page} of ${pageCount}. Use the left and right arrow keys to change page, Esc to close.` : "Esc to close."}
           footer={multi ? <Stepper page={page} count={pageCount} label={label} compact={false} onGo={go} /> : undefined}
         >
           <FullSizePage source={source} page={page} alt={`${alt}, full size`} onStep={(delta) => go(page + delta)} />

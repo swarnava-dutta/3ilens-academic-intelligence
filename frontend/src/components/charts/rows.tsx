@@ -3,8 +3,8 @@
 import {
   AXIS,
   bar,
+  categoryColor,
   CONTEXT,
-  CRITICAL,
   delta,
   type Domain,
   Empty,
@@ -12,13 +12,19 @@ import {
   INK,
   Legend,
   nice,
+  ORDINAL,
   Plot,
   scale,
   SERIES,
+  seriesColor,
+  type Series,
+  subjectSeries,
+  SURFACE,
   Text,
   textWidth,
   tickCount,
   tipBody,
+  token,
   useChart,
   VGrid,
 } from "./core";
@@ -44,13 +50,23 @@ function layout(w: number, labels: string[], domain: Domain) {
 
 type Layout = ReturnType<typeof layout>;
 
+/** Value gridlines (line-soft) plus the zero baseline in line-strong. */
 function Axis({ L, domain, unit, n }: { L: Layout; domain: Domain; unit?: string; n: number }) {
-  return <VGrid x={L.x} domain={domain} y0={0} y1={L.h - 22} unit={unit} n={Math.min(n, tickCount(L.x1 - L.x0))} />;
+  const zero = L.x(Math.min(Math.max(0, domain[0]), domain[1]));
+  return (
+    <>
+      <VGrid x={L.x} domain={domain} y0={0} y1={L.h - 22} unit={unit} n={Math.min(n, tickCount(L.x1 - L.x0))} />
+      <line x1={zero} x2={zero} y1={0} y2={L.h - 22} stroke={AXIS} shapeRendering="crispEdges" />
+    </>
+  );
 }
 
 function RowLabel({ L, i, text }: { L: Layout; i: number; text: string }) {
+  // Narrow rows put the label above the bar, over the gridlines: a white halo keeps it legible.
   return L.narrow ? (
-    <Text x={0} y={i * L.rowH + 12} width={L.x1} text={text} anchor="start" max={1} fill={INK} />
+    <g stroke={SURFACE} strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">
+      <Text x={0} y={i * L.rowH + 12} width={L.x1} text={text} anchor="start" max={1} fill={INK} />
+    </g>
   ) : (
     <Text x={L.labelW} y={L.cy(i)} dy="0.32em" width={L.labelW} text={text} anchor="end" max={1} fill={INK} />
   );
@@ -98,9 +114,9 @@ export function Dumbbell({
             <g key={i} {...c.mark(tip)}>
               <Hit L={L} i={i} w={c.w} />
               <RowLabel L={L} i={i} text={r.label} />
-              <line x1={L.x(r.a)} x2={L.x(r.b)} y1={y} y2={y} stroke={CONTEXT} strokeWidth={2} />
-              <circle cx={L.x(r.b)} cy={y} r={5.5} fill={CONTEXT} stroke="#fff" strokeWidth={2} />
-              <circle cx={L.x(r.a)} cy={y} r={5.5} fill={SERIES[0]} stroke="#fff" strokeWidth={2} />
+              <line x1={L.x(r.a)} x2={L.x(r.b)} y1={y} y2={y} stroke={token("table-head")} strokeWidth={5} strokeLinecap="round" />
+              <circle cx={L.x(r.b)} cy={y} r={5.5} fill={CONTEXT} stroke={SURFACE} strokeWidth={2} />
+              <circle cx={L.x(r.a)} cy={y} r={5.5} fill={SERIES[0]} stroke={SURFACE} strokeWidth={2} />
             </g>
           );
         })}
@@ -129,7 +145,7 @@ export function Waterfall({
       label: s.label,
       from: run,
       to: run + s.value,
-      color: s.value < 0 ? CRITICAL : SERIES[0],
+      color: s.value < 0 ? token("bad-600") : token("ok-500"),
       note: delta(s.value, unit),
       step: true,
     });
@@ -156,7 +172,7 @@ export function Waterfall({
             <Hit L={L} i={i} w={c.w} />
             <RowLabel L={L} i={i} text={b.label} />
             <path d={bar(lo, y - 6, Math.max(hi - lo, 1), 12, b.to < b.from ? "left" : "right")} fill={b.color} />
-            <text x={right ? hi + 6 : lo - 6} y={y} dy="0.32em" textAnchor={right ? "start" : "end"} fill={INK} fontWeight={500}>
+            <text x={right ? hi + 6 : Math.max(textWidth(b.note), hi - 6)} y={y} dy="0.32em" textAnchor={right ? "start" : "end"} fill={INK} fontWeight={600} stroke={SURFACE} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
               {b.note}
             </text>
             {i < bars.length - 1 && !L.narrow && (
@@ -174,19 +190,28 @@ export function StackedBars({
   seriesOrder,
   unit,
   rest,
+  series,
 }: {
   rows: { label: string; segments: { name: string; value: number }[] }[];
   seriesOrder: string[];
   unit?: string;
   /** Name of a catch-all series, drawn in the context grey. */
   rest?: string;
+  /** Series slot per name; without it, subject names take their subject colour and anything else ORDINAL. */
+  series?: Record<string, Series>;
 }) {
   const c = useChart();
   if (!rows.length) return <Empty />;
-  // Three coloured series at most; the catch-all (context grey) may come on top as a fourth.
-  const coloured = seriesOrder.filter((n) => n !== rest).slice(0, 3);
+  const slot = (n: string) => series?.[n] ?? subjectSeries(n);
+  const subjectNames = seriesOrder.filter((n) => n !== rest);
+  // Named subjects and error causes stay visible; general categories retain the compact view.
+  const coloured = subjectNames.every((n) => slot(n) !== undefined || categoryColor(n) !== undefined) ? subjectNames : subjectNames.slice(0, 3);
   const names = rest && seriesOrder.includes(rest) ? [...coloured, rest] : coloured;
-  const color = (k: number) => (names[k] === rest ? CONTEXT : SERIES[k]);
+  // Subjects keep their fixed colour; other names take the blue ramp in order.
+  const color = (k: number) => {
+    const subject = slot(names[k]);
+    return names[k] === rest ? CONTEXT : subject !== undefined ? seriesColor(subject) : categoryColor(names[k]) ?? ORDINAL[Math.min(k, ORDINAL.length - 1)];
+  };
   const stacks = rows.map((r) => {
     const segs: { name: string; color: string; value: number; from: number; to: number }[] = [];
     let acc = 0;
@@ -215,6 +240,7 @@ export function StackedBars({
             <g key={i} {...c.mark(tip)}>
               <Hit L={L} i={i} w={c.w} />
               <RowLabel L={L} i={i} text={r.label} />
+              <rect x={L.x0} y={y - 6} width={Math.max(0, L.x1 - L.x0)} height={12} rx={5} fill={token("table-head")} fillOpacity={0.55} />
               {r.segs.map((s, k) => {
                 const last = k === r.segs.length - 1;
                 const x = L.x(s.from);

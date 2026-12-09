@@ -1,6 +1,6 @@
 # 3iLens PoC - Project status
 
-_Last updated: 2026-11-27._
+_Last updated: 2026-12-09._
 
 Repo: https://github.com/swarnava-dutta/3ilens-academic-intelligence
 Run: double-click `start.bat` (installs anything missing, starts API + web, opens the browser). Stop: `stop.bat`.
@@ -9,17 +9,56 @@ Planning notes used while building the requirements are kept in local planning n
 
 ## Verification state
 
+The older live checks below are dated evidence from the previous PoC round. The current
+integration verification covers offline backend tests and frontend lint, types and production build.
+The full suite ran once to completion; failures were repaired and the affected files rechecked,
+without repeating the full suite. The initial default Windows pytest temporary directory was
+inaccessible, so completed verification used isolated temporary directories under `.run/codex`.
+
 | Check | Result |
 |---|---|
-| Backend tests (`cd backend && .venv\Scripts\python -m pytest -q`) | **1556 passed**, 0 failed (offline; AI and transcription calls are faked) |
-| Frontend `npx tsc --noEmit` + `npm run lint` | clean |
-| Frontend `npm run build` | passes (all 8 routes) |
+| Backend tests (portable CPython, `-q -p no:cacheprovider`, isolated temporary storage) | Full run: **2,027 passed, 39 failed**; all 39 resolved. Affected suites: **370 unique checks passing across targeted rechecks**, including contract checks. |
+| Frontend `npx tsc --noEmit` + `npm run lint` | passed (2026-12-09) |
+| Frontend `npx next build` | passed (Next.js 16.4.6, 38 static pages; 2026-12-09) |
 | Live AI end-to-end, base pipeline | done: 26 test pages, 23 COMPLETED / 3 HUMAN_REVIEW / 0 FAILED (see `test-pages/README.md`) |
 | Live AI checks, newer features | partial: two fallback drills (Claude primary 3.0/4 in 9.4 s, Rs 1.85; simulated outage served by gpt-4o 3.5/4 in 4.0 s, Rs 0.76), one live transcription of the Hindi-English voice sample (`gpt-transcribe`, 30 s), live result rows showing their AI routes; one upload of `neat_02` (#71): OCR cache hit (no vision call), graded 13/20 for Rs 4.28, then re-evaluated from the stored OCR (cache read 6,802 tokens, Rs 3.03) into version 2; the real 19-page AIPMT 2016 ticked sheet with its key-only answer key: Rs 20.50, 63 s, 4 AI calls (was Rs 27.24, 73.6 s) |
 | Live UI checks | headless Edge screenshots at 1440 px and 390 px (device emulation) of `/`, a completed live report, a demo report, a human-review report, a superseded report version, `/students`, `/cohort`, `/owner`, `/integrations` and `/journey`: no horizontal scroll and no console errors. Report analytics: takeaways checked against the API for a live and two demo reports, hover tooltips and every "Show data" table open. Student PDF chart pages rendered to PNG and checked |
 | Full end-to-end walkthrough with the `insights` sample set in the live database | not done (see Pending 1) |
 
 ## Done
+
+### Student and institute journey integration (2026-12-09)
+
+- Student report reads use session-gated web routes and the backend's `/api/me` ownership checks.
+  Institute-graded reports and assignments with `after_release` results are hidden until faculty
+  release them. Release report 3 to show it to the sample student. Own practice stays private
+  until shared; staff listings, cohort figures and export bundles exclude private practice.
+- Mock tests remain available to students (Student Journey H14) and faculty. Faculty generation,
+  approval to lock the paper, and assignment follow blueprint I22-I25, a proposal awaiting client
+  confirmation. Assignment policies, server deadlines, autosave, browser restore and withheld
+  results are implemented. Printed-sheet counts include completed grading only.
+- Saved-paper uploads use their stored key and paper code; students can record unverified timing
+  and review their own reading. Completed corrections archive marks before re-grading. Worked
+  solutions are staff-only; student results, reports and PDFs do not show them.
+- Actions carry reasons, priority, estimates and completion evidence. Incomplete attempts stay
+  apart from full-test figures; cohort chapters show evidence confidence and small-group suppression,
+  questions list wrong/blank students, and owner batches label mixed tests.
+- Follow-up checks: a student opens a test only when it is their own practice or assigned to their
+  batch, and a timed online test's paper opens only after it can no longer be started; an attempt
+  running on another device shows before Start. Online answers cannot be re-typed by the student
+  (only scanned uploads can be self-reviewed). Kept actions stay listed when their report is
+  withheld again, and one chapter deferred from two reports is one action. Sheets graded before
+  the hard-to-read count existed get it at start-up. Incomplete attempts are left out of averages,
+  risk bands and trends, and their priorities use the answered questions only. Short tests are
+  compared only on the same chapters. Private practice keys are left out of the staff key list.
+- Regression coverage adds 17 cases for restoration, eligibility, solution redaction, scoped uploads/actions,
+  reading confirmations, release links, completed-sheet counts, action evidence, duplicate actions,
+  mixed papers and private/incomplete peer baselines.
+- PoC limit: the FastAPI API on :8000 is open. Staff pages and uploads still call it from the browser;
+  the web app gates access. Student report data, own-practice uploads and plan changes go through the session-gated web server, which
+  calls `/api/me` with the internal token. Set the same private `INTERNAL_API_TOKEN` for backend
+  and frontend before any deployment. The backend adds the new columns on its next start;
+  restart the backend and `next dev` after updating.
 
 ### Base PoC (original brief, `docs/POC_SPEC.md`)
 - FastAPI + SQLite backend: upload -> BackgroundTasks queue -> pre-processing -> Claude vision OCR (call 1) -> Claude rubric grading (call 2) -> deterministic insights and Preparation ROI -> persistence. Failures go to `FAILED` with a dead-letter artifact.
@@ -78,7 +117,7 @@ All 34 P0 functional requirements, the P1 items FR-1.7, FR-4.9, FR-4.12 and FR-5
 - **FR-4.10 fatigue** in the final third of the paper (cohort-adjusted when at least 5 results share the rubric) and **FR-4.11 memorisation vs transfer** per concept, for students and the class.
 - **FR-4.13 intervention outcomes.** Log an intervention from the report; the outcome comes from the student's next test on that topic (improved / flat / declined / not assessed / pending). Effectiveness compares treated and untreated topics (labelled observational, not causal) and gives a per-institution calibration factor once 5 outcomes are measured.
 - **FR-4.14 what-if.** Projects extra study hours with the illustrative linear model on the NEET matrix, optionally calibrated; shown on `/owner`.
-- **FR-5.9 owner dashboard.** `/owner`: a "needs your attention" list, KPIs against the Rs 5 cost target, batches with an editable faculty lead and their latest test, then tabs for progress, topics, exam behaviour, faculty, intervention effectiveness, what-if and cost & operations (redesigned 2026-11-27). No login in this PoC.
+- **FR-5.9 owner dashboard.** `/owner`: a "needs your attention" list, KPIs against the Rs 5 cost target, batches with an editable faculty lead and their latest test, then tabs for progress, topics, exam behaviour, faculty, intervention effectiveness, what-if and cost & operations (redesigned 2026-11-27). Faculty/admin demo sessions gate the web app; the staff API remains open in this PoC.
 - **FR-5.10 LMS export.** Read-only JSON and CSV (`/api/lms/v1/*`) behind `X-API-Key`; keys stored only as SHA-256 and shown once; released results only by default; CSVs with a UTF-8 BOM and formula-injection guard; key management and a preview on `/integrations`.
 - **Sample data (only with `SEED_DEMO_DATA=1`; off by default since 2026-11-26):** `POST /api/demo/seed?set=insights` adds batch `NEET-C (sample)` with the NEET MCQ Mock 09 / Mock 10 (sample) papers, 25 submissions, 24 interventions (22 measured) and a voice sample row, all labelled as sample data and scored by the real engine. `set=all` is unchanged (27 rows). A synthetic MCQ answer sheet for Mock 09 is in `samples/`.
 
@@ -111,7 +150,7 @@ Built for two kinds of PDF the client will upload: a scanned NEET question paper
 - **Chapter-level topics.** For a key with no question text, the tick reader also names each question's NCERT chapter from the NEET-UG list (`syllabus` in `backend/data/weightage/neet.json`: 80 chapters - Physics 28, Chemistry 20, Biology 32), so mastery, focus rows and the study plan are per chapter instead of per subject.
 - **Measured on the real 19-page AIPMT 2016 ticked sheet** with the publisher's key-only answer key: Rs 27.24 and 73.6 s before these changes, **Rs 20.50 and 63 s** after, 4 AI calls.
 - **Redesigned pages.**
-  - Report: a student view and a teacher view. Key insights come first (score card with band and target, "In short", three key insights), then subjects, where to focus and a question grid; the study plan, exam technique, chapters, question details, sheet pages and batch comparison are folded under "More details". Review and release, re-grade / re-run, the key's source files, the study-plan lab, teaching actions, reading quality and the audit trail are teacher-view only. The student PDF follows the same order, with the faculty material last (`sair-pdf-v6`).
+  - Report: a student view and a teacher view. Key insights come first (score card with band and target, "In short", three key insights), then subjects, where to focus and a question grid; the study plan, exam technique, chapters, question details, sheet pages and batch comparison are folded under "More details". Review and release, re-grade / re-run, the key's source files, the study-plan lab, teaching actions, reading quality and the audit trail are teacher-view only. The student PDF follows the same order, with the faculty material last (`sair-pdf-v7`).
   - `/students`: one row per student, "Act on first", a student drawer, a Topics view and CSV export.
   - `/cohort`: one batch and test at a time, headline tiles, an action strip and tabs (Students, Chapters, Questions, Exam behaviour, Progress).
   - `/owner`: a "needs your attention" list, KPIs, batches and tabs (Progress, Topics, Exam behaviour, Faculty, Interventions, What-if, Cost & operations).
@@ -193,7 +232,7 @@ Every lever was measured against today's reader (Sonnet 5.5, effort medium, 1800
 - Audio decoding for MP3 / M4A / OGG durations: they come from the transcription response; WAV is measured locally.
 
 ## Out of scope for the PoC (infrastructure / legal)
-AWS (S3 multipart, ECS, SQS, RDS), multi-tenant RLS, authentication and roles (the owner view has no login), India-only data residency (the OpenAI routes are PoC only), a residency-approved speech-to-text engine (Whisper large-v3 / Sarvam Saarika), the 99% uptime SLO, real WhatsApp Business API, Google Vision OCR (Claude vision is the stand-in), causal measurement of intervention effects, and the pilot quality instruments (expert top-5 overlap, +/-15% faculty agreement).
+AWS (S3 multipart, ECS, SQS, RDS), multi-tenant RLS, production authentication and API authorization (the web app has demo roles; the staff API remains open), India-only data residency (the OpenAI routes are PoC only), a residency-approved speech-to-text engine (Whisper large-v3 / Sarvam Saarika), the 99% uptime SLO, real WhatsApp Business API, Google Vision OCR (Claude vision is the stand-in), causal measurement of intervention effects, and the pilot quality instruments (expert top-5 overlap, +/-15% faculty agreement).
 
 ## Open decisions for the client
 - Real NEET exam date (currently assumed 2027-05-02).

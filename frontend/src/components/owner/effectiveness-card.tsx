@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { CircleCheck, Clock3, HandHeart } from "lucide-react";
+import { Notice } from "@/components/ui/notice";
+import { Tag } from "@/components/ui/tag";
 import { IllustrativePill } from "@/components/shared/illustrative-pill";
 import { getInterventionEffectiveness } from "@/lib/api";
 import type { EffectRow, InterventionEffectiveness } from "@/lib/types";
@@ -9,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { fmt, signed } from "./format";
 import { Figure, stripCls } from "./kpis";
 import { Disclosure, signed1 } from "./owner-ui";
-import { CardSkeleton, EmptyNote, ErrorNote, Panel, SamplePill, tagCls } from "./states";
+import { CardSkeleton, EmptyNote, ErrorNote, Panel, SamplePill } from "./states";
 
 const MIN_CALIBRATION_N = 5;
 /** Owner view: rows measured on fewer actions than this are drawn quietly and tagged. */
@@ -46,31 +49,32 @@ function UpliftBar({ row, scale, owner = false }: { row: EffectRow; scale: numbe
           : "grid-cols-[minmax(0,9rem)_1fr_auto] sm:grid-cols-[minmax(0,12rem)_1fr_auto]",
       )}
     >
-      <span className="min-w-0 text-slate-800" title={row.label}>
+      <span className="min-w-0 text-fg" title={row.label}>
         <span className="block truncate">
-          {row.label} <span className="text-xs tabular-nums text-slate-500">n={row.n}</span>
+          {row.label} <span className="text-xs tabular-nums text-fg-muted">n={row.n}</span>
         </span>
         {small ? (
-          <span className={cn(tagCls, "bg-slate-100 font-normal text-slate-600")}>small sample</span>
+          <Tag tone="neutral" className="font-normal">Small sample</Tag>
         ) : improved ? (
-          <span className="block text-xs text-slate-600">{improved}</span>
+          <span className="block text-xs text-fg-muted">{improved}</span>
         ) : null}
       </span>
-      <span className={cn("relative h-2 bg-slate-100", owner && "order-last col-span-2 sm:order-none sm:col-span-1")} aria-hidden>
-        <span className="absolute inset-y-[-3px] left-1/2 w-px bg-slate-400" />
+      <span className={cn("relative h-2.5 bg-border-soft", owner && "order-last col-span-2 sm:order-none sm:col-span-1")} aria-hidden>
+        <span className="absolute inset-y-[-3px] left-1/2 w-px bg-border-strong" />
         {uplift !== null ? (
           <span
             className={cn(
               "absolute inset-y-0",
-              u >= 0 ? "left-1/2" : "right-1/2",
-              small ? "bg-slate-300" : u >= 0 ? "bg-brand-lime-600" : "bg-rose-600",
+              u >= 0 ? "left-1/2 rounded-r-tag" : "right-1/2 rounded-l-tag",
+              // Better is series-1, worse is series-2; a small sample is drawn in the context colour.
+              small ? "bg-series-context" : u >= 0 ? "bg-series-1" : "bg-series-2",
             )}
             style={{ width: `${width}%` }}
           />
         ) : null}
       </span>
       <span
-        className={cn("w-28 text-right text-xs tabular-nums", small ? "text-slate-500" : "text-slate-700")}
+        className={cn("w-28 text-right text-xs tabular-nums", small ? "text-fg-muted" : "text-fg")}
         title={`Treated ${sgn(row.mean_change)} pts vs untreated ${sgn(row.control_change)} pts`}
       >
         {uplift === null ? "not measured" : `${sgn(uplift)} pts uplift`}
@@ -93,6 +97,7 @@ function EffectivenessBody({
   atRiskFollowThrough: { actioned: number; total: number } | null;
 }) {
   const [topicsOpen, setTopicsOpen] = useState(false);
+  const [kindsOpen, setKindsOpen] = useState(false);
   if (data.records === 0) {
     return (
       <EmptyNote>
@@ -101,7 +106,7 @@ function EffectivenessBody({
     );
   }
   const kinds = (data.by_kind ?? []).filter((r) => r.n > 0);
-  const topics = (data.by_topic ?? []).filter((r) => r.n > 0).slice(0, compact ? 0 : owner ? undefined : 5);
+  const topics = compact ? [] : (data.by_topic ?? []).filter((r) => r.n > 0);
   const scaleRows = owner ? [...kinds, ...topics].filter((r) => r.n >= MIN_ROW_N) : [...kinds, ...topics];
   const scale = Math.max(
     5,
@@ -118,7 +123,7 @@ function EffectivenessBody({
       <div
         className={cn(
           stripCls,
-          "grid-cols-1 sm:grid-cols-3",
+          "grid-cols-2 sm:grid-cols-3",
           followThrough && "grid-cols-2 sm:grid-cols-4",
           compact && "xl:grid-cols-1",
         )}
@@ -145,70 +150,65 @@ function EffectivenessBody({
             value={
               <>
                 {followThrough.actioned}
-                <span className="text-sm font-normal text-slate-500"> of {followThrough.total}</span>
+                <span className="text-sm font-normal text-fg-muted"> of {followThrough.total}</span>
               </>
             }
             hint="with an action since their latest test"
           />
         ) : null}
       </div>
-      <p className="text-xs tabular-nums text-slate-500">
-        {data.records} logged · {data.measured} measured · {data.pending} pending (waiting for a follow-up test)
-      </p>
+      <div className="flex flex-wrap gap-2 tabular-nums">
+        <Tag tone="neutral">{data.records} logged</Tag>
+        <Tag tone="ok" icon={CircleCheck}>{data.measured} measured</Tag>
+        <Tag tone={data.pending ? "warn" : "neutral"} icon={Clock3}>{data.pending} awaiting reassessment</Tag>
+      </div>
 
       {kinds.length ? (
         <div>
-          <h3 className="text-[13px] font-semibold text-slate-700">By kind</h3>
-          <ul className="mt-2 space-y-2">
-            {kinds.map((r) => (
+          <h3 className="text-sm font-semibold text-heading">By kind of action</h3>
+          <ul id="effect-by-kind" className="mt-2 space-y-2">
+            {(kindsOpen ? kinds : kinds.slice(0, 5)).map((r) => (
               <UpliftBar key={r.key} row={r} scale={scale} owner={owner} />
             ))}
           </ul>
+          {kinds.length > 5 ? <Disclosure open={kindsOpen} onToggle={() => setKindsOpen((v) => !v)} controls="effect-by-kind">{kindsOpen ? "Show fewer" : `View all ${kinds.length} action kinds`}</Disclosure> : null}
         </div>
       ) : null}
 
-      {topics.length && owner ? (
+      {topics.length ? (
         <div>
-          <Disclosure open={topicsOpen} onToggle={() => setTopicsOpen((v) => !v)} controls="effect-by-topic">
-            {topicsOpen ? "Hide by topic" : `Show by topic (${topics.length})`}
-          </Disclosure>
-          <ul id="effect-by-topic" hidden={!topicsOpen} className="mt-2 space-y-2">
-            {topicsOpen ? topics.map((r) => <UpliftBar key={r.key} row={r} scale={scale} owner />) : null}
-          </ul>
-        </div>
-      ) : topics.length ? (
-        <div>
-          <h3 className="text-[13px] font-semibold text-slate-700">By topic (top 5)</h3>
-          <ul className="mt-2 space-y-2">
-            {topics.map((r) => (
-              <UpliftBar key={r.key} row={r} scale={scale} />
+          <h3 className="text-sm font-semibold text-heading">By topic</h3>
+          <ul id="effect-by-topic" className="mt-2 space-y-2">
+            {(topicsOpen ? topics : topics.slice(0, 5)).map((r) => (
+              <UpliftBar key={r.key} row={r} scale={scale} owner={owner} />
             ))}
           </ul>
+          {topics.length > 5 ? <Disclosure open={topicsOpen} onToggle={() => setTopicsOpen((v) => !v)} controls="effect-by-topic">{topicsOpen ? "Show fewer" : `View all ${topics.length} topics`}</Disclosure> : null}
         </div>
       ) : null}
 
       {!compact && !hideCalibration && data.by_institution?.length ? (
         <div>
-          <h3 className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-slate-700">
+          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-heading">
             Calibration factor per institution
             <IllustrativePill
               title="Ratio of measured to predicted mastery gain; used by the what-if simulator when you tick 'Use calibration'. Not a validated forecast."
             />
           </h3>
-          <ul className="mt-2 divide-y divide-slate-200 border-y border-slate-200">
+          <ul className="mt-2 divide-y divide-line-soft border-y border-border-soft">
             {data.by_institution.map((inst) => {
               const ready = inst.calibration_factor !== null && inst.calibration_n >= MIN_CALIBRATION_N;
               return (
                 <li key={inst.institution_id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                  <span className="text-slate-800">{inst.institution_name}</span>
-                  <span className="text-slate-700 tabular-nums">
+                  <span className="text-fg">{inst.institution_name}</span>
+                  <span className="text-fg tabular-nums">
                     {ready ? (
                       <>
-                        <span className="font-medium text-slate-900">×{fmt(inst.calibration_factor, 2)}</span> (from{" "}
+                        <span className="font-medium text-heading">×{fmt(inst.calibration_factor, 2)}</span> (from{" "}
                         {inst.calibration_n} of {inst.measured} measured actions that had a prediction)
                       </>
                     ) : (
-                      <span className="text-slate-500">
+                      <span className="text-fg-muted">
                         needs &ge; {MIN_CALIBRATION_N} measured interventions (n = {inst.calibration_n})
                       </span>
                     )}
@@ -221,15 +221,15 @@ function EffectivenessBody({
       ) : null}
 
       {owner ? (
-        <p className="border-t border-slate-200 pt-3 text-xs text-slate-600" title={caveatTip}>
+        <Notice><span title={caveatTip}>
           {PLAIN_CAVEAT}
           {data.is_demo ? " Sample data." : ""}
-        </p>
+        </span></Notice>
       ) : (
-        <p className="border-t border-slate-200 pt-3 text-xs text-slate-600">
-          <span className="font-medium text-slate-700">Caveat: </span>
+        <Notice>
+          <span className="font-medium text-fg">Caveat: </span>
           {data.caveat}
-        </p>
+        </Notice>
       )}
     </div>
   );
@@ -273,8 +273,9 @@ export function EffectivenessCard({
     <Panel
       id={`effect-title-${compact ? "c" : "o"}`}
       className={className}
-      title={compact ? "Intervention effect (this view)" : "Intervention effectiveness"}
-      subtitle="Logged actions vs the change at the next test. Observational, not causal."
+      title={compact ? "Action Effectiveness" : "Intervention Effectiveness"}
+      icon={HandHeart}
+      subtitle="Mastery change at the next test for topics with an action, against topics without one. Observational, not causal."
       action={data?.is_demo ? <SamplePill /> : null}
     >
       {error ? <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} /> : null}

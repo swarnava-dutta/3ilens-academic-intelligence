@@ -23,13 +23,23 @@ interface SingleUploadSettings {
   /** With rubricSourceFile: what that file is (question paper, rubric file, marked copy). */
   rubricSourceRole?: RubricSourceRole;
   languages: LanguageHint[];
-  batchId: number | null;
+  batchId?: number | null;
+  origin?: "student";
   /** Question numbers of the answer key (a voice_question outside them is not sent). */
   questionNumbers?: number[];
   /** The upload created the snapshot from rubricJson. */
   onRubricCreated?: (rubricId: number, rubricHash?: string | null) => void;
   /** 422 unknown_rubric: the snapshot is gone (data reset) - the next upload sends the key inline. */
   onRubricLost?: () => void;
+}
+
+/**
+ * A fixed identity for a student's own upload: the name (and roll no) come from the session and
+ * cannot be changed on the page. Student upload handlers derive the submitted identity and batch.
+ */
+export interface SheetIdentity {
+  studentName: string;
+  rollNo?: string | null;
 }
 
 /**
@@ -43,7 +53,10 @@ export function useSingleIntake(
   maxBytes: number = MAX_UPLOAD_BYTES,
   voiceEnabled = true,
   rubricId: number | null = null,
+  identity: SheetIdentity | null = null,
 ) {
+  const fixedName = identity?.studentName.trim() || null;
+  const fixedRoll = fixedName ? (identity?.rollNo?.trim() ?? "") : null;
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [signature, setSignature] = useState<SignatureCheck | null>(null);
@@ -58,10 +71,12 @@ export function useSingleIntake(
   /** Faculty chose to upload an answer-key paper as a student sheet anyway. */
   const [paperNoticeDismissed, setPaperNoticeDismissed] = useState(false);
 
-  const [studentName, setStudentNameState] = useState("");
+  const [typedName, setStudentNameState] = useState("");
+  const studentName = fixedName ?? typedName;
   const [nameTouched, setNameTouched] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
-  const [rollNo, setRollNo] = useState("");
+  const [typedRoll, setRollNo] = useState("");
+  const rollNo = fixedRoll ?? typedRoll;
   /** Voice answers: the rubric question a per-question recording answers (null = whole recording). */
   const [voiceQuestion, setVoiceQuestion] = useState<number | null>(null);
 
@@ -132,7 +147,7 @@ export function useSingleIntake(
     setFileMessage(extraNote ? { tone: "info", text: extraNote } : null);
     // The audio player's source (documents and images get a DocPreview thumbnail).
     setPreviewUrl(isAudio(next) ? URL.createObjectURL(next) : null);
-    if (!nameTouched || !studentName.trim()) {
+    if (!fixedName && (!nameTouched || !studentName.trim())) {
       setStudentNameState(deriveStudentName(next.name));
       setNameTouched(false);
     }
@@ -257,6 +272,7 @@ export function useSingleIntake(
       const submission = await uploadSubmission({
         file,
         studentName: name,
+        origin: settings.origin,
         rollNo: rollNo.trim() || undefined,
         rubricId: settings.rubricId,
         rubricHash: settings.rubricHash,
@@ -317,6 +333,8 @@ export function useSingleIntake(
     uploading,
     /** Upload was clicked and waits to start. */
     waiting,
+    /** The name and roll no come from the signed-in student (shown read-only). */
+    identityFixed: fixedName !== null,
     /** Uploading or waiting to: the sheet's file, name and options are fixed. */
     locked: uploading || waiting,
     hold,

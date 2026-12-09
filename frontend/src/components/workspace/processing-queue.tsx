@@ -1,27 +1,36 @@
 "use client";
 
-import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { CircleCheck, CircleX, ClipboardCheck, Files, LoaderCircle, RefreshCw } from "lucide-react";
 import { FilterBar, useDashboardFilters } from "@/components/shared/filter-bar";
+import { btn, EmptyState, ErrorState, iconBtn, Panel, PanelSkeleton, Skeleton, Tab, TabList, TabPanel, Tabs, th } from "@/components/ui";
 import { errorCode, errorMessage, retrySubmission } from "@/lib/api";
 import type { Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { countByFilter, matchesFilter, type QueueFilter } from "./format";
+import { countByFilter, FILTER_LABEL, hasAnswersToConfirm, matchesFilter, needsTeacher, SHEET_STATE_LABEL, sheetCount, sheetStage, type QueueFilter } from "./format";
 import { IntakeBanner } from "./intake-banner";
 import { DESKTOP_ONLY, NUMERIC_COLUMNS, QUEUE_COLUMNS, QueueRow, retryErrorText, WIDE_ONLY, XL_ONLY, type RowAction } from "./queue-row";
 import { hasDashboardFilters, queueBusy, useSubmissions, type SubmissionsQueue } from "./use-submissions";
 
-const FILTERS: { value: QueueFilter; label: string; countClass?: string }[] = [
-  { value: "ALL", label: "All" },
-  { value: "PROCESSING", label: "Processing" },
-  { value: "COMPLETED", label: "Completed" },
-  { value: "HUMAN_REVIEW_REQUIRED", label: "Human review", countClass: "text-amber-700" },
-  { value: "FAILED", label: "Failed", countClass: "text-rose-700" },
-];
+const FILTERS: { value: QueueFilter; label: string }[] = (
+  ["ALL", "PROCESSING", "HUMAN_REVIEW_REQUIRED", "COMPLETED", "FAILED"] as const
+).map((value) => ({ value, label: FILTER_LABEL[value] }));
 
-const DESKTOP_CELL = "hidden md:table-cell";
-const BTN_SECONDARY =
-  "inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1 disabled:opacity-60";
+/** Links from the summary band ("#queue-review") pick a status and scroll to the queue. */
+const HASH_FILTERS: Record<string, QueueFilter> = {
+  "#queue": "ALL",
+  "#queue-processing": "PROCESSING",
+  "#queue-completed": "COMPLETED",
+  "#queue-review": "HUMAN_REVIEW_REQUIRED",
+  "#queue-review-all": "HUMAN_REVIEW_REQUIRED",
+  "#queue-failed": "FAILED",
+};
+
+const QUEUE_ID = "queue";
+const PREVIEW_ROWS = 5;
+const FILTER_ICONS = { ALL: Files, PROCESSING: LoaderCircle, HUMAN_REVIEW_REQUIRED: ClipboardCheck, COMPLETED: CircleCheck, FAILED: CircleX };
 
 interface ProcessingQueueProps {
   /** Unfiltered queue polled by the workspace (reused when no dashboard filter is set). */
@@ -32,11 +41,24 @@ interface ProcessingQueueProps {
   batchTargetSeconds?: number;
 }
 
+function columnClass(c: string, i: number): string {
+  return cn(
+    th,
+    NUMERIC_COLUMNS.has(c) && "text-right",
+    DESKTOP_ONLY.has(c) &&
+      (WIDE_ONLY.has(c) ? "hidden 2xl:table-cell" : XL_ONLY.has(c) ? "hidden xl:table-cell" : "hidden md:table-cell"),
+    i === 0 && "w-full pl-4 md:w-auto",
+    (c === "Score" || c === QUEUE_COLUMNS.at(-1)) && "w-px",
+    c === QUEUE_COLUMNS.at(-1) && "pr-4 text-right",
+  );
+}
+
 /**
- * Processing queue with status chips plus batch / test / urgency filters (URL params). Uses
- * useSearchParams, so it must render inside <Suspense>.
+ * The uploaded sheets: status tabs, batch / test / urgency filters (URL params) and the table.
+ * Uses useSearchParams, so it must render inside <Suspense>.
  */
 export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTargetSeconds }: ProcessingQueueProps) {
+  const staff = useStaffRoutes();
   const query = useDashboardFilters();
   const filtered = hasDashboardFilters(query);
   // A filtered view polls fast while any sheet is processing, so a new upload shows up as before.
@@ -45,12 +67,62 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
   const { submissions, error, fetchedAt } = view;
 
   const [filter, setFilter] = useState<QueueFilter>("ALL");
+  const [expandedFilter, setExpandedFilter] = useState<QueueFilter | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [actions, setActions] = useState<Record<number, RowAction>>({});
 
+  // Links to "#queue-review" and the like (band figures, the review panel) pick that status, bring the
+  // queue into view and move focus to the selected tab. Clicks are caught here rather than through
+  // "hashchange", so the same link works every time; the hash on load (a shared link) works too.
+  useEffect(() => {
+    function show(hash: string): boolean {
+      const next = HASH_FILTERS[hash];
+      if (!next) return false;
+      setFilter(next);
+      if (hash === "#queue-review-all") setExpandedFilter(next);
+      document.getElementById(QUEUE_ID)?.scrollIntoView({ block: "start" });
+      window.setTimeout(() => {
+        const selected = document
+          .getElementById(QUEUE_ID)
+          ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+        selected?.focus({ preventScroll: true });
+        selected?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }, 0);
+      return true;
+    }
+    function onClick(e: MouseEvent) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const href = (e.target as Element | null)?.closest?.("a[href]")?.getAttribute("href") ?? "";
+      if (show(href)) e.preventDefault();
+    }
+    const fromHash = () => void show(window.location.hash);
+    const timer = window.setTimeout(fromHash, 0);
+    document.addEventListener("click", onClick);
+    window.addEventListener("hashchange", fromHash);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("click", onClick);
+      window.removeEventListener("hashchange", fromHash);
+    };
+  }, []);
+
   const counts = submissions ? countByFilter(submissions) : null;
-  const visible = submissions?.filter((s) => matchesFilter(s.status, filter)) ?? [];
+  const visible = submissions?.filter((s) =>
+    filter === "HUMAN_REVIEW_REQUIRED" ? needsTeacher(s)
+      : filter === "COMPLETED" ? s.status === "COMPLETED" && !hasAnswersToConfirm(s)
+        : matchesFilter(s.status, filter),
+  ) ?? [];
   const reconnecting = error !== null && submissions !== null;
+  // Uniform stages get a short summary; each row retains its colour-coded status.
+  const states = new Set(visible.map((s) => needsTeacher(s) ? "needs_input" : sheetStage(s).state));
+  const toConfirm = visible.filter(hasAnswersToConfirm).length;
+  const graded = visible.filter((s) => s.status === "COMPLETED").length;
+  const [onlyState] = states;
+  const sameState =
+    !toConfirm && visible.length > 1 && states.size === 1 && onlyState !== "received" && onlyState !== "validating" && onlyState !== "scoring"
+      ? onlyState
+      : null;
+  const showStatus = true;
 
   async function refreshAll() {
     await Promise.all([queue.refresh(), filtered ? own.refresh() : Promise.resolve()]);
@@ -81,37 +153,49 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
   }
 
   return (
-    <section aria-labelledby="queue-title" className="rounded-md border border-slate-200 bg-white">
-      {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-baseline gap-x-3">
-            <h2 id="queue-title" className="text-base font-semibold text-brand-navy">
-              Processing queue
-            </h2>
-            <p className="text-xs text-slate-500" aria-live="polite">
-              {reconnecting ? (
-                <span className="font-medium text-amber-800">Reconnecting - showing last known status</span>
-              ) : (
-                <>Refreshes every {view.pollMs / 1000} s</>
-              )}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={manualRefresh}
-              disabled={refreshing}
-              className={BTN_SECONDARY}
-              aria-label="Refresh the queue now"
-            >
-              <RefreshCw className={cn("h-4 w-4", refreshing && "motion-safe:animate-spin")} aria-hidden />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-          </div>
-        </div>
-
-        {intakeBatchId ? (
+    <Panel
+      id={QUEUE_ID}
+      titleId="queue-title"
+      title="Processing and review queue"
+      icon={Files}
+      action={
+        <>
+          <Link href={staff.reports} className={cn(btn.link, "max-w-full px-0 text-xs max-[700px]:min-h-11!")}>
+            All results &amp; release →
+          </Link>
+          <button
+            type="button"
+            onClick={manualRefresh}
+            disabled={refreshing}
+            className={cn(iconBtn, "max-[700px]:size-11!")}
+            aria-label="Refresh the list now"
+            title="Refresh the list now"
+          >
+            <RefreshCw className={cn("size-4 shrink-0", refreshing && "motion-safe:animate-spin")} strokeWidth={1.75} aria-hidden />
+          </button>
+        </>
+      }
+      description={
+        <span aria-live="polite">
+          {reconnecting ? (
+            <span className="font-medium text-warning">Reconnecting. The list shows the last known status.</span>
+          ) : toConfirm ? (
+            <>
+              <span className="whitespace-nowrap tabular-nums">{graded} graded</span>{" · "}
+              <span className="whitespace-nowrap tabular-nums">{toConfirm} {toConfirm === 1 ? "needs" : "need"} review</span>{" "}
+              before release. Results stay provisional until you release them from the report.
+            </>
+          ) : sameState ? (
+            `${filter === "ALL" ? `All ${sheetCount(visible.length)}` : `These ${sheetCount(visible.length)}`}: ${sameState === "needs_input" ? "need review" : SHEET_STATE_LABEL[sameState].toLowerCase()}. Results stay provisional until you release them from the report.`
+          ) : (
+            "Results stay provisional until you release them from the report."
+          )}
+        </span>
+      }
+      flush
+    >
+      {intakeBatchId ? (
+        <div className="px-4 pb-3">
           <IntakeBanner
             intakeBatchId={intakeBatchId}
             submissions={queue.submissions}
@@ -119,167 +203,143 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
             targetSeconds={batchTargetSeconds}
             onDismiss={onDismissIntake}
           />
-        ) : null}
+        </div>
+      ) : null}
 
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          {/* Status chips */}
-          <div className="flex flex-wrap gap-1 xl:shrink-0" role="group" aria-label="Filter by status">
-            {FILTERS.map(({ value, label, countClass }) => {
-              const active = filter === value;
+      <Tabs value={filter} onValueChange={(v) => setFilter(v as QueueFilter)}>
+        <div className="px-3 pb-3">
+          <TabList label="Show sheets by status" className="min-w-0 max-[700px]:grid! max-[700px]:grid-cols-3! max-[700px]:gap-2">
+            {FILTERS.map(({ value, label }) => {
               const count = counts?.[value];
               return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setFilter(value)}
-                  className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm transition-colors duration-150",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1",
-                    active
-                      ? "border-brand-navy bg-brand-navy font-medium text-white"
-                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
-                  )}
-                >
-                  {label}
-                  <span
-                    className={cn(
-                      "tabular-nums",
-                      active ? "text-white/80" : (count ?? 0) > 0 && countClass ? cn("font-semibold", countClass) : "text-slate-500",
-                    )}
-                  >
-                    {count ?? "–"}
+                <Tab key={value} value={value} icon={FILTER_ICONS[value]} className="max-[700px]:min-h-11! max-[700px]:flex-col! max-[700px]:gap-1! max-[700px]:px-1.5!">
+                  <span className="inline-flex max-w-full flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                    {label}
+                    <span className={cn("inline-flex shrink-0 items-center rounded-tag px-1.5 py-0.5 text-xs font-medium tabular-nums", filter === value ? "bg-secondary-foreground/15 text-secondary-foreground" : "bg-border-soft text-fg-muted")}>
+                      {count ?? "–"}
+                    </span>
                   </span>
-                </button>
+                </Tab>
               );
             })}
-          </div>
-          {/* Batch / test / urgency (URL params; hidden while /api/filters is unavailable) */}
-          <FilterBar show={["batch", "test", "urgency"]} />
+          </TabList>
         </div>
 
-        {filtered ? (
-          <p className="text-xs text-slate-500">
-            Filtered view{query.urgency ? " - urgency applies to completed sheets only" : ""}. Clear the filters to see
-            every sheet.
-          </p>
-        ) : null}
-      </div>
-
-      {/* Body */}
-      {submissions === null ? (
-        error ? (
-          <QueueError message={error} onRetry={manualRefresh} retrying={refreshing} />
-        ) : (
-          <QueueSkeleton />
-        )
-      ) : submissions.length === 0 && !filtered ? (
-        <EmptyQueue />
-      ) : visible.length === 0 ? (
-        <div className="px-6 py-12 text-center text-sm text-slate-500">
-          No submissions in this view.{" "}
-          {filter !== "ALL" ? (
-            <button
-              type="button"
-              onClick={() => setFilter("ALL")}
-              className="font-medium text-brand-cyan-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
-            >
-              Show all statuses
-            </button>
+        {/* Batch / test / urgency (URL params; hidden while /api/filters is unavailable) */}
+        <div className="border-b border-border-soft px-4 py-3 empty:hidden">
+          <FilterBar show={["batch", "test", "urgency"]} />
+          {filtered ? (
+            <p className="mt-2 text-xs text-fg-muted">
+              Filtered view{query.urgency ? "; urgency applies to graded sheets only" : ""}. Clear the filters to see
+              every sheet.
+            </p>
           ) : null}
         </div>
-      ) : (
-        <div className="relative overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm md:min-w-[900px]">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                {QUEUE_COLUMNS.map((c, i) => (
-                  <th
-                    key={c}
-                    scope="col"
-                    className={cn(
-                      "whitespace-nowrap px-3 py-2 md:px-4",
-                      NUMERIC_COLUMNS.has(c) && "text-right",
-                      DESKTOP_ONLY.has(c) &&
-                        (WIDE_ONLY.has(c) ? "hidden 2xl:table-cell" : XL_ONLY.has(c) ? "hidden xl:table-cell" : DESKTOP_CELL),
-                      i === 0 && "pl-4 sm:pl-5",
-                      i === QUEUE_COLUMNS.length - 1 && "pr-4 text-right sm:pr-5",
-                    )}
-                  >
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((s) => (
-                <QueueRow key={s.id} submission={s} now={fetchedAt} action={actions[s.id]} onRetry={(row) => void retry(row)} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
+
+        <TabPanel value={filter} className="pt-0">
+          {submissions === null ? (
+            error ? (
+              <div className="p-4">
+                <ErrorState
+                  what="Could not load the uploaded sheets."
+                  onRetry={manualRefresh}
+                  retrying={refreshing}
+                  detail={error}
+                />
+              </div>
+            ) : (
+              <QueueSkeleton />
+            )
+          ) : submissions.length === 0 && !filtered ? (
+            <div className="p-4">
+              <EmptyState
+                title="No answer sheets uploaded yet."
+                body="Add the answer key and the first answer sheet above. The key is drafted from the paper and each sheet is graded against it straight away."
+                action={
+                  <a href="#upload" className={btn.secondary}>
+                    Go to the upload panel
+                  </a>
+                }
+              />
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="p-4">
+              <EmptyState
+                title={filtered ? "No sheets match these filters." : "No sheets with this status."}
+                action={
+                  filter !== "ALL" ? (
+                    <button type="button" onClick={() => setFilter("ALL")} className={btn.secondary}>
+                      Show all sheets
+                    </button>
+                  ) : null
+                }
+              />
+            </div>
+          ) : (
+            <div className="min-w-0">
+            <div className="relative max-w-full overflow-x-auto rounded-b-panel">
+              <table className="w-full border-collapse text-left">
+                <caption className="sr-only">Answer sheets with their evidence, processing status, score and review actions.</caption>
+                <thead>
+                  <tr>
+                    {QUEUE_COLUMNS.filter((c) => showStatus || c !== "Status").map((c, i) => (
+                      <th key={c} scope="col" className={columnClass(c, i)}>
+                        {c === QUEUE_COLUMNS.at(-1) ? <span className="sr-only">{c}</span> : c}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(expandedFilter === filter ? visible : visible.slice(0, PREVIEW_ROWS)).map((s) => (
+                    <QueueRow
+                      key={s.id}
+                      submission={s}
+                      now={fetchedAt}
+                      action={actions[s.id]}
+                      onRetry={(row) => void retry(row)}
+                      showStatus={showStatus}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {visible.length > PREVIEW_ROWS ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-soft px-4 py-3 text-xs text-fg-muted">
+                <span>{expandedFilter === filter ? `All ${visible.length} sheets` : `Showing ${PREVIEW_ROWS} of ${visible.length} sheets`}</span>
+                <button type="button" className={btn.secondary} onClick={() => setExpandedFilter(expandedFilter === filter ? null : filter)} aria-expanded={expandedFilter === filter}>
+                  {expandedFilter === filter ? "Show Fewer" : "View All"}
+                </button>
+              </div>
+            ) : null}
+            </div>
+          )}
+        </TabPanel>
+      </Tabs>
+    </Panel>
   );
 }
 
 /* ------------------------------------------------------------------ */
 
-/** Card-shaped placeholder (also the Suspense fallback while URL filters are read). */
+/** Panel-shaped placeholder (also the Suspense fallback while URL filters are read). */
 export function QueueSkeletonCard() {
-  return (
-    <section className="rounded-md border border-slate-200 bg-white" aria-label="Processing Queue">
-      <div className="border-b border-slate-200 px-4 py-3 sm:px-5">
-        <div className="h-5 w-40 motion-safe:animate-pulse rounded bg-slate-200" />
-      </div>
-      <QueueSkeleton />
-    </section>
-  );
+  return <PanelSkeleton rows={4} label="Loading the processing and review queue" />;
 }
 
 function QueueSkeleton() {
   return (
-    <div className="space-y-3 p-5 sm:p-6" aria-busy="true" aria-label="Loading the processing queue">
+    <div className="space-y-3 p-4" aria-busy="true">
+      <span role="status" className="sr-only">
+        Loading the processing and review queue
+      </span>
       {Array.from({ length: 4 }, (_, i) => (
-        <div key={i} className="flex motion-safe:animate-pulse items-center gap-4">
-          <div className="h-4 w-32 rounded bg-slate-200" />
-          <div className="h-4 flex-1 rounded bg-slate-100" />
-          <div className="h-6 w-24 rounded-sm bg-slate-100" />
-          <div className="hidden h-4 w-20 rounded bg-slate-100 sm:block" />
+        <div key={i} className="flex items-center gap-4">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-4 flex-1" />
+          <Skeleton className="h-5 w-24" />
+          <Skeleton className="hidden h-4 w-20 sm:block" />
         </div>
       ))}
-    </div>
-  );
-}
-
-function QueueError({ message, onRetry, retrying }: { message: string; onRetry: () => void; retrying: boolean }) {
-  return (
-    <div className="flex flex-col items-center gap-3 px-6 py-12 text-center" role="alert">
-      <div className="space-y-1">
-        <p className="font-semibold text-slate-800">Can&apos;t load the processing queue</p>
-        <p className="max-w-md text-sm text-slate-500">{message}</p>
-      </div>
-      <button
-        type="button"
-        onClick={onRetry}
-        disabled={retrying}
-        className={BTN_SECONDARY}
-      >
-        <RefreshCw className={cn("h-4 w-4", retrying && "motion-safe:animate-spin")} aria-hidden />
-        Try again
-      </button>
-    </div>
-  );
-}
-
-function EmptyQueue() {
-  return (
-    <div className="space-y-1 px-4 py-10 sm:px-5">
-      <p className="text-[15px] font-semibold text-brand-navy">No answer sheets yet</p>
-      <p className="max-w-xl text-sm text-slate-600">
-        Upload the question paper (with its answer key, if it is a separate file) and the answer sheets above. The key
-        is drafted from the paper and the sheets are graded against it straight away.
-      </p>
     </div>
   );
 }

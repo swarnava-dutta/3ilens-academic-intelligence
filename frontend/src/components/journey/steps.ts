@@ -1,3 +1,4 @@
+import type { staffRoutes } from "@/lib/staff-routes";
 // The 12-step journey of the V5 Unified Interactive report (.run/v5_payload.json "steps"),
 // copied as data, plus what this PoC actually does at each step ("In this PoC").
 // The BRD text (mechanics, API, gate) describes the PROPOSED production architecture.
@@ -6,7 +7,7 @@ export type PocStatus = "implemented" | "stand_in" | "mocked" | "out_of_scope";
 
 export const POC_STATUS_LABEL: Record<PocStatus, string> = {
   implemented: "Implemented",
-  stand_in: "Implemented - stand-in",
+  stand_in: "Stand-in",
   mocked: "Mocked",
   out_of_scope: "Out of scope",
 };
@@ -17,7 +18,7 @@ interface PocNote {
   secondary?: PocStatus;
   text: string;
   /** Where to see it in this app. */
-  href?: string;
+  href?: (staff: ReturnType<typeof staffRoutes>) => string;
   linkLabel?: string;
 }
 
@@ -38,7 +39,7 @@ interface JourneyStep {
 export const JOURNEY_STEPS: JourneyStep[] = [
   {
     id: "identity",
-    title: "Institute onboarding & permissions",
+    title: "Institute onboarding and permissions",
     person: "Institute owner / admin",
     summary:
       "Create tenant, authorise users, record institution permissions and configure access before any student paper enters the platform.",
@@ -57,14 +58,14 @@ export const JOURNEY_STEPS: JourneyStep[] = [
     poc: {
       status: "mocked",
       text:
-        "Single seeded tenant (one institution, one or more batches). An institute-owner view aggregates batches, faculty and trends, but there is no login, roles or row-level security in the PoC: anyone who opens it sees the owner view.",
-      href: "/owner",
+        "Single seeded tenant (one institution, one or more batches). An institute-owner view aggregates batches, faculty and trends, with demo sign-in only (hardcoded accounts, no roles database or row-level security); the API behind it stays open in the PoC.",
+      href: (staff) => staff.owner,
       linkLabel: "Open the owner view",
     },
   },
   {
     id: "test",
-    title: "Create test, rubric & exam context",
+    title: "Create the test, answer key and exam context",
     person: "Faculty / authorised admin",
     summary:
       "Attach question paper, marking scheme, test maximum marks, topic tags, exam date and candidate batch before evaluation.",
@@ -83,13 +84,13 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "implemented",
       text:
         "No saved rubrics: every intake drafts its own answer key from one drop zone - the question paper (PDF/DOCX - the student's printed paper works too), its answer-key file, or both - and grades straight away; a key file added after the paper is applied to the draft without reading the paper again. The draft stays visible and editable, and questions the key cannot settle (more than one answer, bonus, no key) stay flagged. Each intake's key is hashed and kept with its sheets; the exam date is editable on the Cohort page.",
-      href: "/#upload",
+      href: (staff) => `${staff.intake()}#upload`,
       linkLabel: "Open intake",
     },
   },
   {
     id: "upload",
-    title: "Answer sheet intake & validation",
+    title: "Answer sheet intake and validation",
     person: "Faculty / admin",
     summary:
       "Safely accept PDFs, JPGs, PNGs and DOCX files; show per-file state and isolate bad or incomplete files.",
@@ -110,13 +111,13 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       secondary: "stand_in",
       text:
         "Single sheet or batch / folder upload (3 at a time, per-file progress, retry / replace), magic-byte checks in the browser and on the server, SHA-256 custody hash with in-batch duplicate detection, DOCX accepted. Files go to local storage (S3 stand-in) in one streamed upload. Voice answers (MP3 / WAV / M4A / OGG, one recording per question or for the whole paper) are implemented: OpenAI gpt-transcribe stands in for Whisper large-v3 / Sarvam Saarika (not residency-approved - PoC only; transcription cost shown as unknown).",
-      href: "/#upload",
+      href: (staff) => `${staff.intake()}#upload`,
       linkLabel: "Try a folder upload",
     },
   },
   {
     id: "queue",
-    title: "Queue, worker & job lifecycle",
+    title: "Queue, worker and job lifecycle",
     person: "Processing service",
     summary:
       "Keep one student failure from stopping other students and make processing observable and repeatable.",
@@ -136,13 +137,13 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "stand_in",
       text:
         "FastAPI BackgroundTasks stand in for SQS + Fargate. One job per student, transient failures retried up to 3 times with backoff, then dead-lettered with a Retry button in the queue. Model calls record cost and latency.",
-      href: "/",
+      href: (staff) => staff.intake(),
       linkLabel: "See the processing queue",
     },
   },
   {
     id: "ocr",
-    title: "Pre-process, OCR & human review",
+    title: "Pre-processing, OCR and human review",
     person: "Document intelligence worker",
     summary:
       "Improve scan quality, extract text with confidence and stop unsafe grading when a page is unreadable.",
@@ -162,16 +163,16 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "stand_in",
       text:
         "Claude vision stands in for Google Vision. Real pre-processing (200 DPI render, deskew, contrast - 1.4 by default - and sharpen); any page below 0.70 confidence goes to faculty review with no grading call. OCR results are cached by SHA-256: a repeat file makes no vision call (Rs 0.00). Try a file name containing \"blurry\".",
-      href: "/#upload",
+      href: (staff) => `${staff.intake()}#upload`,
       linkLabel: "Run the review-gate demo",
     },
   },
   {
     id: "map",
-    title: "AI stage 1 — question / answer mapping",
-    person: "Lightweight model + schema validation",
+    title: "AI stage 1: question and answer mapping",
+    person: "A lightweight model with schema validation",
     summary:
-      "Convert OCR text into a trusted question-number → answer-text structure, without awarding marks yet.",
+      "Convert OCR text into a trusted question-number to answer-text structure, without awarding marks yet.",
     action: "Inspect sample extraction mapping and confidence.",
     input: "OCR blocks, page offsets, question paper and rubric question IDs.",
     mechanics: [
@@ -187,14 +188,14 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "implemented",
       text:
         "The OCR call returns schema-validated answers per rubric question with source pages and uncertain words; unknown question numbers are dropped and reported. Mapping coverage is shown in each report, and faculty can correct a transcript in the review editor before grading.",
-      href: "/",
+      href: (staff) => staff.intake(),
       linkLabel: "Open a report from the queue",
     },
   },
   {
     id: "evaluate",
-    title: "AI stage 2 — rubric-grounded evaluation",
-    person: "Claude Sonnet + validation layer",
+    title: "AI stage 2: grading against the answer key",
+    person: "Claude Sonnet with a validation layer",
     summary:
       "Score each structured answer against the same frozen rubric and generate auditable reasons for estimated marks.",
     action: "Inspect one fictional student and score breakdown.",
@@ -213,14 +214,14 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "implemented",
       text:
         "Claude grades each answer against the rubric (structured output, marks bounded per question), writes strengths, gaps and teaching nudges, and the urgency tag follows one deterministic rule. A consistency re-grade checks the ±2-mark goal. Scores stay provisional until a teacher releases them. Also implemented: per-question marking schemes with partial credit, NEET MCQs scored +4 / -1 server-side, Bloom levels K1-K5 (faculty, AI-suggested or heuristic), and a Claude -> GPT-4o fallback when Claude fails, with the route shown on each report (the fallback is not residency-approved - PoC only).",
-      href: "/students",
+      href: (staff) => staff.students(),
       linkLabel: "See student cards",
     },
   },
   {
     id: "cohort",
-    title: "AI stage 3 — cohort intelligence",
-    person: "Synthesis service + group analytics",
+    title: "AI stage 3: batch patterns",
+    person: "Synthesis service with group analytics",
     summary:
       "Aggregate only completed, review-cleared student evaluations and identify patterns the faculty can act upon.",
     action: "Filter fictional students by urgency/topic in the dashboard.",
@@ -238,14 +239,14 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "implemented",
       text:
         "Cohort dashboard with batch / test / urgency / topic filters: ranking, at-risk students, common errors, concept confusions, class interventions, and the excluded (review / failed / processing) students listed separately. Exam-behaviour patterns are implemented: negative-marking risk with a skip threshold per topic, end-of-paper fatigue, and memorisation vs transfer (thresholds are defaults - confirm with the academic lead).",
-      href: "/cohort",
+      href: (staff) => staff.cohort(),
       linkLabel: "Open the cohort dashboard",
     },
   },
   {
     id: "roi",
     title: "Deterministic preparation optimisation",
-    person: "Rule engine — no LLM ranking",
+    person: "Rule engine, no language-model ranking",
     summary:
       "Rank the next study effort by expected value, not just lowest marks, and show why each recommendation exists.",
     action: "Use the ROI Lab: change student, days to exam, weekly study hours and mastery.",
@@ -263,17 +264,17 @@ export const JOURNEY_STEPS: JourneyStep[] = [
     poc: {
       status: "implemented",
       text:
-        "Deterministic ROI engine with a versioned, illustrative chapter-weightage matrix (labelled sample data, not calibrated), four quadrants, strategy modes by days to exam and a visible calculation trace. No LLM ranks topics. Per-student negative-marking, fatigue and transfer advice sits next to the plan, and the owner view has an illustrative what-if simulator (extra hours on a topic -> projected NEET marks with a range).",
-      href: "/students",
+        "Deterministic ROI engine with a versioned chapter-weightage matrix measured from the NEET 2022-2026 main papers in the question bank, four quadrants, strategy modes by days to exam and a visible calculation trace. No LLM ranks topics. Per-student negative-marking, fatigue and transfer advice sits next to the plan, and the owner view has an illustrative what-if simulator (extra hours on a topic -> projected NEET marks with a range).",
+      href: (staff) => staff.students(),
       linkLabel: "Open the ROI view",
     },
   },
   {
     id: "deliver",
-    title: "Report, dashboard & governed delivery",
+    title: "Report, dashboard and governed delivery",
     person: "Faculty / institute owner",
     summary:
-      "Turn student insights and cohort patterns into readable PDF, web views and — when approved — WhatsApp delivery.",
+      "Turn student insights and cohort patterns into readable PDF and web views and, when approved, WhatsApp delivery.",
     action: "Open the print-ready sample student report; inspect delivery status.",
     input: "Reviewed evaluations, recommendation version, institution branding, selected recipients.",
     mechanics: [
@@ -290,13 +291,13 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       secondary: "mocked",
       text:
         "Branded student and cohort PDFs plus a ZIP of every report. WhatsApp delivery is simulated: each attempt is recorded as BLOCKED / NOT sent with a signed, time-limited download link - no message is ever sent. LMS export API (JSON / CSV, API key) implemented: read-only, released results only by default, keys stored hashed.",
-      href: "/integrations",
+      href: (staff) => staff.integrations,
       linkLabel: "Open LMS export",
     },
   },
   {
     id: "rerun",
-    title: "Rubric revision → selective reprocessing",
+    title: "Answer key revision and selective regrading",
     person: "Authorised reviewer",
     summary:
       "Correct a rubric without paying OCR cost again; preserve all versions for audit and invalidate dependent insights.",
@@ -316,13 +317,13 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "implemented",
       text:
         "Edit an intake's answer key on the Cohort page (Answer keys used) and save it as the next version. After a confirmation that shows the number of students and the estimated cost, every report is re-graded from the stored OCR (0 vision calls); earlier versions are archived and their PDFs marked superseded. On a report page a single sheet can be re-graded (or, when held, re-run) with a key drafted from the right question paper.",
-      href: "/cohort",
-      linkLabel: "Open Answer keys used",
+      href: (staff) => staff.cohort(),
+      linkLabel: "Open the answer keys used",
     },
   },
   {
     id: "feedback",
-    title: "Intervention impact & learning loop",
+    title: "Intervention impact and the learning loop",
     person: "Faculty / academic head",
     summary:
       "Compare future test scores and recommended actions to see whether learning interventions worked.",
@@ -341,7 +342,7 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       status: "implemented",
       text:
         "Intervention log + outcome tracking built; effects shown on sample data; observational, not causal. Faculty log an action per student and topic, the next test measures the change, and the owner view compares treated with untreated topics and derives a calibration factor for the what-if simulator.",
-      href: "/owner",
+      href: (staff) => staff.owner,
       linkLabel: "See intervention effectiveness",
     },
   },

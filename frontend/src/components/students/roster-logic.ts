@@ -1,7 +1,7 @@
 // URL state, filtering and sorting for the /students roster. Pure functions: the table, the
 // mobile cards and the CSV export all read the same filtered, sorted list.
 import { URGENCIES, URGENCY_LABELS } from "@/components/shared/urgency-badge";
-import type { RosterRow, Urgency } from "@/lib/types";
+import type { RosterRow, RosterTopic, Urgency } from "@/lib/types";
 import { WEAK_MASTERY } from "./format";
 
 type RosterView = "trend" | "technique" | "waiting" | "flagged" | "ungraded";
@@ -31,7 +31,7 @@ export const SORT_LABELS: Record<RosterSort, string> = {
 };
 
 const VIEW_LABELS: Record<RosterView, string> = {
-  trend: "moved 5+ pts since a comparable paper",
+  trend: "moved 5+ points since a comparable paper",
   technique: "exam technique flagged",
   waiting: "a sheet held, failed or being marked",
   flagged: "flagged to act on",
@@ -187,7 +187,7 @@ export function segmentCounts(rows: RosterRow[], p: RosterParams): Record<"all" 
   };
 }
 
-/** "At risk · Electrostatics below 60% · matching “riya”" for the narrowed-roster line. */
+/** "At risk", "Electrostatics below 60%", "matching “riya”" for the narrowed-roster line. */
 export function describeNarrowing(p: RosterParams): string[] {
   const parts: string[] = [];
   if (p.urgency) parts.push(URGENCY_LABELS[p.urgency]);
@@ -205,4 +205,34 @@ export function isNarrowed(p: RosterParams): boolean {
 /** Rows to act on first: flagged rows (tier 1-4) in priority order. */
 export function actFirstRows(rows: RosterRow[]): RosterRow[] {
   return rows.filter((r) => r.priority.tier !== null).sort(byPriority);
+}
+
+/** Questions on each chapter in the latest papers (the most any one paper has), keyed by folded name. */
+export function questionsPerTopic(rows: RosterRow[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    if (!r.latest) continue;
+    for (const t of r.topics) {
+      const key = fold(t.topic);
+      out.set(key, Math.max(out.get(key) ?? 0, t.n));
+    }
+  }
+  return out;
+}
+
+/** Shared-gap order (Shared weak chapters and the Topics tab): most students below 60% first, then
+ * the lower mean, then the chapter with more questions on the paper (a 4-question 0% before a
+ * 1-question 0%). */
+export function gapOrder(questions: Map<string, number>) {
+  const qs = (topic: string) => questions.get(fold(topic)) ?? 0;
+  return (a: RosterTopic, b: RosterTopic): number =>
+    b.below_60 - a.below_60 ||
+    (a.mean_mastery ?? 101) - (b.mean_mastery ?? 101) ||
+    qs(b.topic) - qs(a.topic) ||
+    a.topic.localeCompare(b.topic, undefined, { sensitivity: "base" });
+}
+
+/** Questions on a chapter, from questionsPerTopic (0 when unknown). */
+export function questionsOn(questions: Map<string, number>, topic: string): number {
+  return questions.get(fold(topic)) ?? 0;
 }

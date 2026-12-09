@@ -1,13 +1,19 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { Panel } from "@/components/ui/panel";
 import { clampPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** White bordered panel: title row over a hairline divider. `icon` is accepted but not drawn. `id` is the section anchor (and the heading id prefix). */
+/**
+ * Panel with an icon-titled header row (`Panel` in components/ui); `icon` is drawn before the title.
+ * `id` is the section anchor (and the heading id prefix); scroll targets stop below the shell bar and
+ * the report's sticky section nav (md and up).
+ */
 export function SectionCard({
   id,
   title,
   description,
+  icon,
   action,
   className,
   children,
@@ -21,33 +27,26 @@ export function SectionCard({
   children: ReactNode;
 }) {
   return (
-    <section
+    <Panel
       id={id}
-      aria-labelledby={`${id}-title`}
-      className={cn(
-        "min-w-0 scroll-mt-[11.5rem] rounded-md border border-slate-200 bg-white md:scroll-mt-[8.5rem]",
-        className,
-      )}
+      titleId={`${id}-title`}
+      title={title}
+      description={description}
+      icon={icon}
+      action={action}
+      className={cn("scroll-mt-[calc(var(--shell-top)+1rem)] md:scroll-mt-[calc(var(--shell-top)+4.75rem)]", className)}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-slate-200 px-4 py-3 sm:px-5">
-        <div className="min-w-0">
-          <h2 id={`${id}-title`} className="text-[15px] font-semibold leading-snug text-brand-navy">
-            {title}
-          </h2>
-          {description ? <p className="mt-0.5 text-[13px] text-slate-500">{description}</p> : null}
-        </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
-      </div>
-      <div className="p-4 sm:p-5">{children}</div>
-    </section>
+      {children}
+    </Panel>
   );
 }
 
+/** Small rectangular tag; pair with a tone such as "bg-ok-50 text-ok-600" (or use tag(tone) from components/ui). */
 export function Pill({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-medium tabular-nums",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-tag px-1.5 py-0.5 text-xs font-medium tabular-nums",
         className,
       )}
     >
@@ -61,8 +60,8 @@ export function MeterBar({
   percent,
   label,
   valueText,
-  fillClass = "bg-brand-navy-700",
-  trackClass = "bg-slate-100",
+  fillClass = "bg-series-1",
+  trackClass = "bg-line-soft",
   markerPercent,
   markerLabel,
   className,
@@ -88,21 +87,21 @@ export function MeterBar({
       aria-valuenow={Math.round(p)}
       aria-valuetext={valueText ?? `${Math.round(p)}%`}
       className={cn(
-        "relative w-full rounded-sm [print-color-adjust:exact]",
+        "relative w-full rounded-tag [print-color-adjust:exact]",
         size === "sm" ? "h-1.5" : size === "lg" ? "h-2.5" : "h-2",
         trackClass,
         className,
       )}
     >
       <div
-        className={cn("h-full rounded-sm", fillClass)}
+        className={cn("h-full rounded-tag", fillClass)}
         style={{ width: `${p}%` }}
       />
       {markerPercent !== undefined ? (
         <div
           aria-hidden
           title={markerLabel}
-          className="absolute -top-1 -bottom-1 w-0.5 bg-slate-900"
+          className="absolute -top-1 -bottom-1 w-0.5 bg-ink-900"
           style={{ left: `calc(${clampPct(markerPercent)}% - 1px)` }}
         />
       ) : null}

@@ -1,17 +1,22 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { getRubrics } from "@/lib/api";
-import type { Rubric } from "@/lib/types";
+import type { Rubric, RubricRef } from "@/lib/types";
 
 /**
  * Looks up a rubric (name, version, question prompts) by id. Optional enrichment only:
  * returns null until loaded and stays null on any error, so callers must render without it.
  */
 export function useRubric(rubricId: number | null | undefined): Rubric | null {
+  const staff = useStaffRoutes();
+  const pathname = usePathname();
+  const inStaffArea = pathname === staff.home || pathname.startsWith(`${staff.home}/`);
   const [rubric, setRubric] = useState<Rubric | null>(null);
   useEffect(() => {
-    if (rubricId === null || rubricId === undefined) return;
+    if (!inStaffArea || rubricId === null || rubricId === undefined) return;
     let cancelled = false;
     getRubrics()
       .then((rubrics) => {
@@ -24,19 +29,32 @@ export function useRubric(rubricId: number | null | undefined): Rubric | null {
     return () => {
       cancelled = true;
     };
-  }, [rubricId]);
-  return rubric && rubric.id === rubricId ? rubric : null;
+  }, [rubricId, inStaffArea]);
+  return inStaffArea && rubric && rubric.id === rubricId ? rubric : null;
 }
 
 /**
- * "Physics · v2" (a numeric version gets a "v", with or without one already) / "NEET Mock 12 · custom-3"
- * (any other version is shown as it is: never "vcustom-3").
+ * "Physics (v2)" for a numeric version (with or without its "v"). The internal codes of a first key
+ * ("custom-3", "Mock-07") are never shown: they mean nothing to a reader, so only the name is.
  */
 export function rubricLabel(rubric: { name: string; version?: string | null }): string {
   const version = String(rubric.version ?? "").trim();
-  if (!version) return rubric.name;
   const numeric = /^v?\d+(?:\.\d+)*$/i.test(version);
-  return `${rubric.name} · ${numeric ? `v${version.replace(/^v/i, "")}` : version}`;
+  return numeric ? `${rubric.name} (v${version.replace(/^v/i, "")})` : rubric.name;
+}
+
+/**
+ * The key was drafted from an uploaded paper and no teacher has approved it yet. A saved test's key is
+ * never a draft: it holds the question bank's answers, read from the past papers' printed keys.
+ */
+export function keyIsDraft(rubric: Pick<RubricRef, "status" | "source">): boolean {
+  return rubric.status === "AUTHOR_DRAFT" && rubric.source !== "saved_test";
+}
+
+/** Where the key came from, for a mid-sentence clause ("..., drafted from the paper"). */
+export function keyOrigin(rubric: Pick<RubricRef, "status" | "source">): string {
+  if (rubric.source === "saved_test") return "a verified bank key (the past papers' printed answers)";
+  return rubric.status === "AUTHOR_DRAFT" ? "drafted from the paper" : "approved by faculty";
 }
 
 /** Question number -> prompt text from the rubric content. */

@@ -2,11 +2,11 @@
 
 import { Loader2 } from "lucide-react";
 import { useId, useState } from "react";
-import { Modal, Notice, btnPrimary, btnSecondary, inputClass } from "@/components/report/dialog";
+import { Modal, Notice, inputClass } from "@/components/report/dialog";
+import { btn, helper, label as labelClass } from "@/components/ui/styles";
 import { createIntervention, errorCode, errorMessage } from "@/lib/api";
-import { pct1 } from "@/lib/format";
 import type { ContentSource, InterventionKind, InterventionRecord, RosterRow, TeachingNudge } from "@/lib/types";
-import { fmtDay, isoDay, KIND_LABELS, shortOf, todayIst } from "./format";
+import { fmtDay, isoDay, KIND_LABELS, pct0, shortOf, todayIst } from "./format";
 
 /** Same key as the report's Record-intervention dialog, so the name is remembered across both. */
 const APPLIED_BY_KEY = "3ilens.intervention.appliedBy";
@@ -77,9 +77,8 @@ export function LogActionDialog({
     <Modal
       open={target !== null}
       onClose={onClose}
-      eyebrow="Intervention log"
-      title={target ? `Log action · ${target.row.student_name}` : "Log action"}
-      description={latest ? `Baseline: ${latest.test_name} (uploaded ${fmtDay(latest.date)})` : undefined}
+      title={target ? `Log an action for ${target.row.student_name}` : "Log an action"}
+      description={latest ? `Measured against ${latest.test_name}, uploaded ${fmtDay(latest.date)}.` : undefined}
       size="lg"
     >
       {target && latest ? (
@@ -139,7 +138,7 @@ function LogForm({
   }
 
   function validate(): string | null {
-    if (!topic) return "Choose a topic.";
+    if (!topic) return "Choose a chapter.";
     if (!action.trim()) return "Describe the action.";
     if (action.trim().length > 1000) return "Action: at most 1000 characters.";
     if (!appliedBy.trim()) return "Enter who applied it.";
@@ -183,7 +182,7 @@ function LogForm({
   }
 
   if (topics.length === 0) {
-    return <Notice tone="info">The latest paper has no topic breakdown, so an action cannot be tied to a topic.</Notice>;
+    return <Notice tone="info">The latest paper has no chapter breakdown, so an action cannot be tied to a chapter.</Notice>;
   }
 
   return (
@@ -196,22 +195,22 @@ function LogForm({
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <label htmlFor={`${ids}-topic`} className="text-sm font-medium text-slate-700">
-            Topic
+          <label htmlFor={`${ids}-topic`} className={labelClass}>
+            Chapter
           </label>
           <select id={`${ids}-topic`} className={inputClass} value={topic} onChange={(e) => chooseTopic(e.target.value)}>
             {topics.map((t) => (
               <option key={t.topic} value={t.topic}>
-                {t.topic} ({pct1(t.mastery)})
+                {t.topic} ({pct0(t.mastery)})
               </option>
             ))}
           </select>
           {mastery !== undefined ? (
-            <p className="text-xs text-slate-500">Baseline mastery {pct1(mastery)} on the latest paper.</p>
+            <p className={helper}>Starting score {pct0(mastery)} on the latest paper.</p>
           ) : null}
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-kind`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-kind`} className={labelClass}>
             Kind
           </label>
           <select
@@ -230,7 +229,7 @@ function LogForm({
       </div>
 
       <div className="space-y-1">
-        <label htmlFor={`${ids}-action`} className="text-sm font-medium text-slate-700">
+        <label htmlFor={`${ids}-action`} className={labelClass}>
           Action
         </label>
         <textarea
@@ -242,18 +241,18 @@ function LogForm({
           onChange={(e) => setAction(e.target.value)}
           placeholder="What was done, e.g. two worked examples on X-linked crosses plus 10 practice items"
         />
-        <p className="text-xs text-slate-500">
+        <p className={helper}>
           {prefilled
-            ? "Prefilled from the teaching nudge for this topic - edit it to describe what was actually done."
+            ? "Prefilled from the teaching nudge for this chapter. Edit it to describe what was actually done."
             : suggestion
-              ? "Edited - recorded as written by faculty."
-              : "No nudge for this topic - describe the action."}
+              ? "Edited, so it is recorded as written by faculty."
+              : "No nudge for this chapter. Describe the action."}
         </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1">
-          <label htmlFor={`${ids}-by`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-by`} className={labelClass}>
             Applied by
           </label>
           <input
@@ -267,7 +266,7 @@ function LogForm({
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-at`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-at`} className={labelClass}>
             Date
           </label>
           <input
@@ -279,15 +278,15 @@ function LogForm({
             onChange={(e) => setAppliedAt(e.target.value)}
           />
           {row.latest && appliedAt && appliedAt < isoDay(row.latest.date) ? (
-            <p className="text-xs text-amber-800">
+            <p className="text-xs text-warn-700">
               Before {shortOf(row.latest)} (uploaded {fmtDay(row.latest.date)}): it will not count as an action since the
               latest paper.
             </p>
           ) : null}
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-hours`} className="text-sm font-medium text-slate-700">
-            Hours <span className="font-normal text-slate-500">(optional)</span>
+          <label htmlFor={`${ids}-hours`} className={labelClass}>
+            Hours (optional)
           </label>
           <input
             id={`${ids}-hours`}
@@ -306,11 +305,11 @@ function LogForm({
       {error ? <Notice tone="error">{error}</Notice> : null}
 
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className={btnSecondary} onClick={onClose} disabled={busy}>
+        <button type="button" className={btn.secondary} onClick={onClose} disabled={busy}>
           Cancel
         </button>
-        <button type="submit" className={btnPrimary} disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+        <button type="submit" className={btn.primary} disabled={busy}>
+          {busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.75} aria-hidden /> : null}
           {busy ? "Logging…" : "Log action"}
         </button>
       </div>

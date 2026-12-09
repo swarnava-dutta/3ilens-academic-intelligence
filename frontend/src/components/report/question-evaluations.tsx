@@ -1,11 +1,15 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleHelp, CircleMinus, Lock, Star } from "lucide-react";
+import { DetailDisclosure, DetailPanel } from "./analytics/shared";
+import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, CircleHelp, CircleMinus, Lock, Star, TriangleAlert } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { BloomBadge } from "@/components/shared/bloom-badge";
+import { MathText } from "@/components/tests/math-text";
+import { getOcrReview } from "@/lib/api";
 import { formatConfidence } from "@/lib/format";
-import type { QuestionEvaluation } from "@/lib/types";
+import { onlineTestId } from "@/lib/student-api";
+import type { QuestionEvaluation, Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   NET_TOTAL_TITLE,
@@ -20,10 +24,25 @@ import {
   resultLabel,
   toneFor,
 } from "./format";
-import { MeterBar, Pill, SectionCard } from "./primitives";
+import { MeterBar } from "./primitives";
+import { DetailTag as Pill } from "./analytics/shared";
+import { DetailPanel as FoldSection } from "./analytics/shared";
+import { scrollMargin } from "./section-nav";
 import { SHOW_QUESTION_EVENT, openSourcePage, takePendingQuestion } from "./report-events";
 import { focusRing } from "./summary/tokens";
 import { UncertainText } from "./uncertain-text";
+import { AnswerCheck } from "./answer-check";
+import { useReportView } from "./report-view-mode";
+
+export function answerLabel(q: QuestionEvaluation): string | null {
+  const selected = (q.selected_option ?? "").trim().toUpperCase();
+  const raw = q.student_answer.trim().toUpperCase();
+  const multiple = selected === "MULTI" || (q.question_type === "mcq" && /^[A-F1-6](?:\s*(?:,|;|\/|&|OR|\s)\s*[A-F1-6])+$/.test(raw));
+  if (multiple) return `Multiple marked${raw && raw !== "MULTI" ? `: ${q.student_answer}` : ""}`;
+  if (selected === "UNKNOWN") return "Hard to read";
+  if (!selected && !raw) return "Blank";
+  return null;
+}
 
 /** "p. 2" chip that opens the page in the source-page viewer (the "Original pages" section). */
 function SourcePageChip({ page, className }: { page: number; className?: string }) {
@@ -33,7 +52,7 @@ function SourcePageChip({ page, className }: { page: number; className?: string 
       onClick={() => openSourcePage(page)}
       title={`Open page ${page} of the original scan`}
       className={cn(
-        "inline-flex items-center rounded-sm border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-brand-cyan-600 transition-colors duration-150 hover:bg-brand-cyan-50 hover:text-brand-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
+        "inline-flex min-h-11 sm:min-h-0 items-center rounded-tag border border-line-strong bg-surface px-1.5 py-0.5 text-xs text-accent-700 transition-colors duration-150 hover:bg-accent-50 hover:text-accent-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         className,
       )}
     >
@@ -47,9 +66,9 @@ export function OutcomeBadge({ q, className }: { q: QuestionEvaluation; classNam
   const kind = q.result_kind ?? "partial";
   const look = RESULT_LOOK[kind];
   return (
-    <Pill className={cn("text-xs ring-1 ring-inset", look.pill, className)}>
-      {kind === "bonus" ? <Star className="h-3 w-3" aria-hidden /> : null}
-      {resultLabel(q)}
+    <Pill className={cn("text-xs", look.pill, className)}>
+      {kind === "bonus" ? <Star className="size-3" aria-hidden strokeWidth={1.75} /> : null}
+      {answerLabel(q) ?? resultLabel(q)}
     </Pill>
   );
 }
@@ -76,22 +95,22 @@ function acceptedText(q: QuestionEvaluation): string {
 
 const signedMarks = (n: number) => (n > 0 ? `+${fmtMarks(n)}` : fmtMarks(n));
 
-/** MCQ outcome line: "Marked B · Accepted B · +4", "Marked A · Accepted B or C · −1", "Not answered · Accepted B · 0"... */
+/** MCQ outcome line: "Marked B, Accepted B, +4", "Marked A, Accepted B or C, −1", "Not answered, Accepted B, 0"... */
 function mcqOutcome(q: QuestionEvaluation): { text: string; Icon: LucideIcon; look: string } {
   const sel = (q.selected_option ?? "").trim().toUpperCase();
   const marks = signedMarks(q.estimated_marks);
-  const marked = !sel ? "Not answered" : sel === "MULTI" ? "More than one option marked" : sel === "UNKNOWN" ? "Mark unclear" : `Marked ${sel}`;
+  const marked = answerLabel(q) ?? `Marked ${sel}`;
   if (q.result_kind === "bonus" || q.bonus || mcqKeyNote(q.marking_note).bonus) {
-    return { text: `${marked} · Bonus question · ${marks}`, Icon: CircleCheck, look: "text-sky-800" };
+    return { text: `${marked}, Bonus question, ${marks}`, Icon: CircleCheck, look: "text-accent-800" };
   }
   const key = `Accepted ${acceptedText(q)}`;
-  if (!sel) return { text: `${marked} · ${key} · ${marks}`, Icon: CircleDashed, look: "text-slate-700" };
-  if (sel === "UNKNOWN") return { text: `${marked} · ${key} · ${marks} (check the sheet)`, Icon: CircleHelp, look: "text-amber-800" };
+  if (!sel) return { text: `${marked}, ${key}, ${marks}`, Icon: CircleDashed, look: "text-fg" };
+  if (sel === "UNKNOWN") return { text: `${marked}, ${key}, ${marks} (check the sheet)`, Icon: CircleHelp, look: "text-warn-700" };
   const right = q.result_kind === "right";
   return {
-    text: `${marked} · ${key} · ${marks}`,
+    text: `${marked}, ${key}, ${marks}`,
     Icon: right ? CircleCheck : CircleMinus,
-    look: right ? "text-[#1E40AF]" : "text-red-700",
+    look: right ? "text-accent-700" : "text-bad-600",
   };
 }
 
@@ -100,9 +119,9 @@ function MarkingBreakdown({ q }: { q: QuestionEvaluation }) {
   return (
     <div className="mt-3">
       <div className="relative overflow-x-auto">
-        <table className="w-full text-left text-[13px]">
+        <table className="w-full text-left text-dense">
           <caption className="sr-only">Marks awarded per marking-scheme step for question {q.question}</caption>
-          <thead className="border-b border-slate-200 text-xs text-slate-500">
+          <thead className="border-b border-line text-xs text-fg-muted bg-table-head text-table-head-foreground [&_th]:px-2.5 [&_th]:font-bold [&_tr]:text-table-head-foreground">
             <tr>
               <th scope="col" className="py-1.5 pr-2 font-medium">
                 Marking step
@@ -116,23 +135,23 @@ function MarkingBreakdown({ q }: { q: QuestionEvaluation }) {
             {q.marking_breakdown.map((m, i) => {
               const missed = m.required && m.marks > 0 && m.awarded < m.marks / 2;
               return (
-                <tr key={i} className="border-t border-slate-100">
-                  <td className="py-1.5 pr-2 text-slate-700">
+                <tr key={i} className="border-t border-line-soft">
+                  <td className="py-1.5 pr-2 text-fg">
                     {m.criterion}
                     {m.required ? (
                       <span
                         className={cn(
-                          "ml-1.5 inline-flex items-center gap-0.5 rounded-sm px-1 py-px text-[11px] font-medium",
-                          missed ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-600",
+                          "ml-1.5 inline-flex items-center gap-0.5 rounded-tag px-1 py-px text-xs font-medium",
+                          missed ? "bg-bad-50 text-bad-600" : "bg-sunken text-fg-muted",
                         )}
                         title="Required step: below 50% of its marks the whole question scores 0"
                       >
-                        <Lock className="h-2.5 w-2.5" aria-hidden />
+                        <Lock className="size-2.5" aria-hidden strokeWidth={1.75} />
                         required{missed ? " - missed" : ""}
                       </span>
                     ) : null}
                   </td>
-                  <td className="whitespace-nowrap py-1.5 pl-2 text-right tabular-nums text-slate-800">
+                  <td className="whitespace-nowrap py-1.5 pl-2 text-right tabular-nums text-heading">
                     {fmtNumber(m.awarded, 2)} / {fmtNumber(m.marks, 2)}
                   </td>
                 </tr>
@@ -149,40 +168,32 @@ function MarkingBreakdown({ q }: { q: QuestionEvaluation }) {
 function McqCard({ q, prompt, threshold, isDemo }: { q: QuestionEvaluation; prompt?: string; threshold: number; isDemo: boolean }) {
   const mcq = mcqOutcome(q);
   const answered = Boolean(q.selected_option);
-  const hardToRead = !isDemo && answered && q.confidence > 0 && q.confidence < threshold;
+  const hardToRead = !isDemo && !q.review_confirmed && !q.corrected_by_faculty && answered && (q.confidence < threshold || q.selected_option === "UNKNOWN");
   return (
-    <article
-      id={`q-${q.question}`}
-      aria-labelledby={`q-${q.question}-title`}
-      className="flex min-w-0 scroll-mt-28 flex-col rounded-md border border-slate-200 bg-white p-3 md:scroll-mt-36 print:break-inside-avoid"
-    >
+    <DetailPanel id={`q-${q.question}`} titleId={`q-${q.question}-title`} title={`Q${q.question} · ${q.topic}`} icon={CircleHelp} className={cn("print:break-inside-avoid [&>div:first-child_h3]:text-base", scrollMargin)}>
       <header className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h3 id={`q-${q.question}-title`} className="text-[15px] font-semibold leading-snug text-[#1E3A8A]">
-            <span className="mr-1.5 font-mono tabular-nums text-slate-500">Q{q.question}</span>
-            {q.topic}
-          </h3>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <OutcomeBadge q={q} />
             {q.bloom_source && q.bloom_source !== "heuristic" ? (
               <BloomBadge level={q.bloom_level} source={q.bloom_source} demonstrated={q.demonstrated_level} size="sm" />
             ) : null}
-            {q.corrected_by_faculty ? <Pill className="bg-slate-100 text-xs text-slate-700">Corrected by faculty</Pill> : null}
+            {q.corrected_by_faculty ? <Pill className="bg-sunken text-xs text-fg">Corrected after review</Pill> : null}
           </div>
         </div>
         <p className="shrink-0 text-right" title={q.estimated_marks < 0 ? NET_TOTAL_TITLE : undefined}>
-          <span className={cn("font-mono text-lg font-semibold tabular-nums", q.estimated_marks < 0 ? "text-red-700" : "text-[#1E3A8A]")}>
+          <span className={cn("text-base font-semibold tabular-nums", q.estimated_marks < 0 ? "text-bad-600" : "text-heading")}>
             {fmtMarks(q.estimated_marks)}
           </span>
-          <span className="font-mono text-sm tabular-nums text-slate-500"> / {fmtMarks(q.max_marks)}</span>
+          <span className="text-sm tabular-nums text-fg-muted"> / {fmtMarks(q.max_marks)}</span>
         </p>
       </header>
-      {prompt ? <p className="mt-2 text-sm leading-normal text-slate-600">{prompt}</p> : null}
+      {prompt ? <p className="mt-2 text-sm leading-normal text-fg-muted"><MathText text={prompt} /></p> : null}
       <p className={cn("mt-2 flex items-center gap-1.5 text-sm font-medium", mcq.look)}>
-        <mcq.Icon className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="font-mono text-[13px] tabular-nums">{mcq.text}</span>
+        <mcq.Icon className="size-4 shrink-0" aria-hidden />
+        <span className="text-dense tabular-nums">{mcq.text}</span>
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-fg-muted">
         {!isDemo && q.source_pages.length ? (
           <>
             <span>Page</span>
@@ -191,12 +202,15 @@ function McqCard({ q, prompt, threshold, isDemo }: { q: QuestionEvaluation; prom
             ))}
           </>
         ) : null}
-        {hardToRead ? <span className="text-[#B45309]">Hard to read: may change after teacher review.</span> : null}
+        {hardToRead ? <span className="text-warn-700">Hard to read: may change after teacher review.</span> : null}
       </div>
       {q.marking_note && /examiner/i.test(q.marking_note) ? (
-        <p className="mt-2 border-l-2 border-amber-400 pl-2.5 text-xs text-amber-900">{q.marking_note}</p>
+        <p className="mt-2 flex items-start gap-1.5 text-xs text-warn-700">
+          <TriangleAlert className="mt-px size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+          {q.marking_note}
+        </p>
       ) : null}
-    </article>
+    </DetailPanel>
   );
 }
 
@@ -211,41 +225,34 @@ function QuestionCard({
   threshold: number;
   isDemo: boolean;
 }) {
+  const { teacher } = useReportView();
   if (q.question_type === "mcq") return <McqCard q={q} prompt={prompt} threshold={threshold} isDemo={isDemo} />;
   const pct = ratioPct(q.estimated_marks, q.max_marks);
   const tone = TONE[toneFor(pct)];
   const ocrTone = TONE[confidenceTone(q.confidence, threshold)];
   const answer = (q.student_answer ?? "").trim();
-  const lowOcr = typeof q.confidence === "number" && q.confidence > 0 && q.confidence < threshold;
+  const lowOcr = typeof q.confidence === "number" && q.confidence < threshold;
   const negative = q.estimated_marks < 0;
 
   return (
-    <article
-      id={`q-${q.question}`}
-      aria-labelledby={`q-${q.question}-title`}
-      className="flex min-w-0 scroll-mt-28 flex-col rounded-md border border-slate-200 bg-white p-4 md:scroll-mt-36 print:break-inside-avoid"
-    >
+    <DetailPanel id={`q-${q.question}`} titleId={`q-${q.question}-title`} title={`Q${q.question} · ${q.topic}`} icon={CircleHelp} className={cn("print:break-inside-avoid [&>div:first-child_h3]:text-base", scrollMargin)}>
       <header className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h3 id={`q-${q.question}-title`} className="text-[15px] font-semibold leading-snug text-[#1E3A8A]">
-            <span className="mr-1.5 font-mono tabular-nums text-slate-500">Q{q.question}</span>
-            {q.topic}
-          </h3>
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <OutcomeBadge q={q} />
             {q.bloom_source && q.bloom_source !== "heuristic" ? (
               <BloomBadge level={q.bloom_level} source={q.bloom_source} demonstrated={q.demonstrated_level} size="sm" />
             ) : null}
-            {q.corrected_by_faculty ? <Pill className="bg-slate-100 text-xs text-slate-700">Corrected by faculty</Pill> : null}
+            {q.corrected_by_faculty ? <Pill className="bg-sunken text-xs text-fg">Corrected after review</Pill> : null}
             {isDemo ? null : q.source_pages.map((p) => <SourcePageChip key={p} page={p} className="print:hidden" />)}
           </div>
         </div>
         <p className="shrink-0 text-right" title={negative ? NET_TOTAL_TITLE : undefined}>
-          <span className={cn("font-mono text-lg font-semibold tabular-nums", negative ? "text-red-700" : "text-[#1E3A8A]")}>
+          <span className={cn("text-base font-semibold tabular-nums", negative ? "text-bad-600" : "text-heading")}>
             {fmtMarks(q.estimated_marks)}
           </span>
-          <span className="font-mono text-sm tabular-nums text-slate-500"> / {fmtMarks(q.max_marks)}</span>
-          <span className="block text-xs text-slate-500">marks</span>
+          <span className="text-sm tabular-nums text-fg-muted"> / {fmtMarks(q.max_marks)}</span>
+          <span className="block text-xs text-fg-muted">marks</span>
         </p>
       </header>
 
@@ -255,52 +262,55 @@ function QuestionCard({
         label={`Question ${q.question} marks`}
         valueText={`${fmtNumber(q.estimated_marks)} of ${fmtNumber(q.max_marks)} marks`}
         fillClass={tone.fill}
-        trackClass="bg-slate-100"
+        trackClass="bg-sunken"
         size="sm"
       />
 
-      {prompt ? <p className="mt-3 text-sm leading-normal text-slate-600">{prompt}</p> : null}
+      {prompt ? <p className="mt-3 text-sm leading-normal text-fg-muted"><MathText text={prompt} /></p> : null}
 
       <div className="mt-3">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-xs font-medium text-slate-500">{isDemo ? "Sample answer" : "Answer as read"}</h4>
+          <h4 className="text-xs font-medium text-fg-muted">{isDemo ? "Sample answer" : "Answer as read"}</h4>
           {/* No confidence badge on a blank: there was nothing to read. */}
           {isDemo || !answer ? null : (
             <Pill className={cn("text-xs", ocrTone.pill)}>
               Read with {formatConfidence(q.confidence)} confidence
-              {lowOcr ? " · low" : ""}
+              {lowOcr ? ", low" : ""}
             </Pill>
           )}
         </div>
         {answer ? (
-          <blockquote className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-slate-300 bg-slate-50 px-3 py-2 text-sm leading-normal text-slate-700 [print-color-adjust:exact] print:max-h-none print:overflow-visible">
+          <blockquote className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-tag bg-sunken px-3 py-2 text-sm leading-normal text-fg [print-color-adjust:exact] print:max-h-none print:overflow-visible">
             <UncertainText text={answer} words={q.uncertain_words} />
           </blockquote>
         ) : (
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-fg-muted">
             {q.result_kind === "bonus"
               ? "No answer was detected for this question; as a bonus question it still scores full marks."
               : "No answer was detected for this question, so it received zero marks."}
           </p>
         )}
         {q.uncertain_words.length > 0 ? (
-          <p className="mt-1 text-xs text-amber-800">
+          <p className="mt-1 text-xs text-warn-700">
             {q.uncertain_words.length} hard-to-read {q.uncertain_words.length === 1 ? "word" : "words"} underlined (hover
             for the reading confidence).
           </p>
         ) : null}
       </div>
 
-      {q.marking_breakdown.length > 0 ? <MarkingBreakdown q={q} /> : null}
+      {teacher && q.marking_breakdown.length > 0 ? <DetailDisclosure summary="Marking Breakdown"><MarkingBreakdown q={q} /></DetailDisclosure> : null}
 
       {q.marking_note ? (
-        <p className="mt-3 border-l-2 border-amber-400 pl-2.5 text-xs text-amber-900">{q.marking_note}</p>
+        <p className="mt-3 flex items-start gap-1.5 text-xs text-warn-700">
+        <TriangleAlert className="mt-px size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+        {q.marking_note}
+      </p>
       ) : null}
 
       {q.evidence ? (
         <div className="mt-3">
-          <h4 className="mb-1 text-xs font-medium text-slate-500">Evaluator evidence</h4>
-          <p className="text-sm leading-normal text-slate-700">{q.evidence}</p>
+          <h4 className="mb-1 text-xs font-medium text-fg-muted">Evaluator evidence</h4>
+          <p className="text-sm leading-normal text-fg">{q.evidence}</p>
         </div>
       ) : null}
 
@@ -308,8 +318,8 @@ function QuestionCard({
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
           {q.strengths.length > 0 ? (
             <>
-              <dt className="text-xs font-medium leading-5 text-lime-800">Strengths</dt>
-              <dd className="text-slate-700">
+              <dt className="text-xs font-medium leading-5 text-ok-600">Strengths</dt>
+              <dd className="text-fg">
                 <ul className="space-y-0.5">
                   {q.strengths.map((s, i) => (
                     <li key={`s-${i}`}>{s}</li>
@@ -320,8 +330,8 @@ function QuestionCard({
           ) : null}
           {q.gaps.length > 0 ? (
             <>
-              <dt className="text-xs font-medium leading-5 text-amber-800">Gaps</dt>
-              <dd className="text-slate-700">
+              <dt className="text-xs font-medium leading-5 text-warn-700">Gaps</dt>
+              <dd className="text-fg">
                 <ul className="space-y-0.5">
                   {q.gaps.map((g, i) => (
                     <li key={`g-${i}`}>{g}</li>
@@ -332,11 +342,11 @@ function QuestionCard({
           ) : null}
         </dl>
       ) : null}
-    </article>
+    </DetailPanel>
   );
 }
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 5;
 
 function PageButton({
   onClick,
@@ -356,7 +366,7 @@ function PageButton({
       disabled={disabled}
       aria-label={label}
       className={cn(
-        "inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40",
+        "inline-flex min-h-11 sm:min-h-9 cursor-pointer items-center gap-1 rounded-control border border-line-strong bg-surface px-2.5 text-dense font-medium text-fg transition-colors duration-150 hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40",
         focusRing,
       )}
     >
@@ -365,19 +375,42 @@ function PageButton({
   );
 }
 
-/** Question cards, 20 at a time; a question asked for by a chip or #q-n opens on its page. */
+/** Question cards, 5 at a time; a question asked for by a chip or #q-n opens on its page. */
 export function QuestionEvaluationsCard({
   questions,
   prompts,
   threshold,
   isDemo = false,
+  submission,
+  onChanged,
 }: {
   questions: QuestionEvaluation[];
   prompts: Record<number, string>;
   /** Reading-confidence review line (0-1) from the result's extraction block. */
   threshold: number;
   isDemo?: boolean;
+  submission?: Submission;
+  onChanged?: () => void;
 }) {
+  const { teacher, area } = useReportView();
+  // Self-review is for the student's own scanned uploads only: an online attempt's answers are
+  // recorded as submitted, so there is nothing to re-read.
+  const own = area === "student" && submission?.origin === "student" && !!submission && onlineTestId(submission) === null;
+  const [confirmed, setConfirmed] = useState<Set<number>>(new Set());
+  const submissionId = submission?.id;
+  // Staff confirmations come from the staff OCR endpoint; the student area never calls it.
+  const staffArea = area !== "student";
+  useEffect(() => {
+    if (!submissionId || isDemo || !staffArea) return;
+    let live = true;
+    getOcrReview(submissionId).then((data) => {
+      if (live) setConfirmed(new Set(data.answers.filter((a) => a.confidence === 1).map((a) => a.question)));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [submissionId, isDemo, staffArea]);
+  const hard = (q: QuestionEvaluation) => !isDemo && !!q.student_answer.trim()
+    && (q.confidence < threshold || q.selected_option === "UNKNOWN") && !q.review_confirmed && !confirmed.has(q.question);
+  const count = questions.filter(hard).length;
   const sorted = [...questions].sort((a, b) => a.question - b.question);
   const order = sorted.map((q) => q.question);
   const pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
@@ -403,52 +436,58 @@ export function QuestionEvaluationsCard({
   const pager = (where: string) =>
     pages > 1 ? (
       <nav aria-label={`Question pages (${where})`} className="flex flex-wrap items-center gap-2 print:hidden">
-        <PageButton onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0} label="Previous 20 questions">
-          <ChevronLeft className="h-4 w-4" aria-hidden />
+        <PageButton onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={page === 0} label="Previous 5 questions">
+          <ChevronLeft className="size-4" aria-hidden strokeWidth={1.75} />
           Previous
         </PageButton>
-        <span className="font-mono text-[13px] tabular-nums text-slate-700">
+        <span className="text-dense tabular-nums text-fg">
           Q{first}–Q{last} of {sorted.length}
         </span>
         <PageButton
           onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}
           disabled={page >= pages - 1}
-          label="Next 20 questions"
+          label="Next 5 questions"
         >
           Next
-          <ChevronRight className="h-4 w-4" aria-hidden />
+          <ChevronRight className="size-4" aria-hidden strokeWidth={1.75} />
         </PageButton>
       </nav>
     ) : null;
 
   return (
-    <SectionCard
+    <FoldSection
       id="question-cards"
-      title="Question by question"
+      title="Question Evaluations"
       description={
         isDemo
           ? "Sample answers with the marks for each (no scan, no AI call)."
-          : "The marked option, the key and the marks for every question, 20 at a time."
+          : "The marked option, the key and the marks for every question, 5 at a time."
       }
       action={
-        <span className="text-sm tabular-nums text-slate-500">
+        <span className="text-sm tabular-nums text-fg-muted">
           {sorted.length} {sorted.length === 1 ? "question" : "questions"}
         </span>
       }
     >
       {sorted.length === 0 ? (
-        <p className="py-6 text-sm text-slate-500">No question-level evaluations were recorded.</p>
+        <p className="py-6 text-sm text-fg-muted">No question-level evaluations were recorded.</p>
       ) : (
         <div className="space-y-3">
+          {teacher && count > 0 ? <Pill tone="warn">{count} hard-to-read answers to confirm</Pill> : null}
           {pager("top")}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 print:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 min-[701px]:grid-cols-2 print:grid-cols-2">
             {shown.map((q) => (
-              <QuestionCard key={q.question} q={q} prompt={prompts[q.question]} threshold={threshold} isDemo={isDemo} />
+              <div key={q.question} className="space-y-2">
+                <QuestionCard q={q} prompt={prompts[q.question]} threshold={threshold} isDemo={isDemo} />
+                {submission?.status === "COMPLETED" && !isDemo && (own || (teacher && hard(q))) ? (
+                  <AnswerCheck q={q} submission={submission} self={own} onChanged={onChanged} />
+                ) : null}
+              </div>
             ))}
           </div>
           {pager("bottom")}
         </div>
       )}
-    </SectionCard>
+    </FoldSection>
   );
 }

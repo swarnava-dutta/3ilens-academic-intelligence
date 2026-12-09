@@ -51,3 +51,14 @@ def test_report1_projected_steps_add_up_to_the_projection():
     # Broad-mode plan actions follow the diagnosis; the calendar never sends a weak topic to 'maintenance'.
     actions = {t["topic"]: t["action"] for t in plan["topics"]}
     assert actions == {"Physics": "learn", "Chemistry": "learn", "Biology": "maintain"}
+
+
+def test_saved_test_notice_names_the_verified_bank_key():
+    result = SimpleNamespace(
+        release=SimpleNamespace(status="PROVISIONAL"),
+        scoring_controls=SimpleNamespace(key_source="saved_test", rubric_status="AUTHOR_DRAFT"),
+    )
+    notice = reports._plain_notice(result)
+    assert "saved test's verified key (the past papers' printed answers)" in notice
+    assert "draft" not in notice.lower()
+    assert "VERIFIED_BANK_KEY" in reports._release_text(result)

@@ -17,6 +17,30 @@ import analytics  # noqa: E402
 from database import EvaluationResult, StudentSubmission, SubmissionStatus, ist_today  # noqa: E402
 from tests.test_contract import check_interface  # noqa: E402
 
+
+def test_single_chapter_stays_at_chapter_level():
+    assert analytics._chapter_level([{"topic": "Genetics", "subject": "Biology"}])
+    assert not analytics._chapter_level([{"topic": "Biology", "subject": "Biology"}])
+
+
+def test_batch_median_excludes_partial_and_private_practice(upload, fake_ai, client, db_session):
+    from sqlalchemy import select
+    sheets = [upload(student_name=f"Student {i}", roll_number=str(i)).json() for i in range(7)]
+    subject = db_session.get(StudentSubmission, sheets[0]["id"])
+    assert analytics.batch_median_marks(db_session, subject) == 14
+    private = db_session.get(StudentSubmission, sheets[1]["id"])
+    private.origin = "student"
+    private.shared_with_institute = False
+    partial = db_session.get(StudentSubmission, sheets[2]["id"])
+    partial.result.question_evaluations = [
+        {**q, "student_answer": "", "selected_option": None, "result_kind": "blank", "outcome": "BLANK"}
+        for q in partial.result.question_evaluations
+    ]
+    db_session.commit()
+    assert analytics.batch_median_marks(db_session, subject) is None
+    assert analytics.batch_median_marks(db_session, private) is None
+    assert analytics.batch_median_marks(db_session, partial) is None
+
 # V5 spec sample students: (score %, mastery over the 10 sample topics, expected urgency).
 V5_TOPICS = [
     "Genetics", "Human Physiology", "Cell Biology", "Organic Chemistry", "Ecology",
@@ -122,6 +146,9 @@ def test_result_for_a_demo_row_carries_the_narrative_and_the_plan(seeded):
     assert controls["item_sum"] == controls["reported_total"] == body["total_score"]
     assert controls["marking_rule"] == analytics.MARKING_RULE
     assert body["roi_basis"]["forecast_status"] == "UNAVAILABLE" and body["roi_basis"]["calibrated"] is False
+    assert body["roi_basis"]["calculation_version"] == "roi-engine-v2-measured-weightage"
+    assert body["roi_basis"]["matrix_version"] == "neet-pyq-2022-2026-5p"
+    assert body["roi_basis"]["weightage_source"] == analytics.load_matrix("NEET")["source"]
 
     plan = body["study_plan"]
     assert len(plan["focus"]) == 5 and len(plan["weekly_calendar"]) == 7 and len(plan["roadmap"]) == 4
@@ -135,7 +162,7 @@ def test_result_for_a_demo_row_carries_the_narrative_and_the_plan(seeded):
         assert p["gain_low"] <= p["projected_gain_marks"] <= p["gain_high"]
         assert p["trigger_questions"] and p["intervention"]["check_criterion"].startswith("≥4/5")
         assert p["qualitative_rank"] in range(1, len(priorities) + 1)
-        assert "Illustrative matrix:" in p["rationale"]
+        assert "Measured" in p["rationale"] and "neet-pyq-2022-2026-5p" in p["rationale"]
     ranks = [t["priority_rank"] for t in body["topic_mastery"] if t["priority_rank"] is not None]
     assert sorted(ranks) == list(range(1, len(priorities) + 1))
 
@@ -306,17 +333,19 @@ def test_common_errors_group_normalised_text_and_confusions_are_order_insensitiv
 def test_weightage_and_exams_endpoints(client):
     matrix = client.get("/api/weightage").json()
     check_interface(matrix, "WeightageMatrix")
-    assert matrix["exam"] == "NEET" and matrix["illustrative"] is True and matrix["confidence"] == 0.3
-    assert matrix["version"] == "neet-matrix-illustrative-2026.11" and matrix["total_marks"] == 720
+    assert matrix["exam"] == "NEET" and matrix["illustrative"] is False and matrix["confidence"] == 0.84
+    assert matrix["version"] == "neet-pyq-2022-2026-5p" and matrix["total_marks"] == 720
     names = {c["chapter"]: c for c in matrix["chapters"]}
-    payload_topics = {"Genetics": 24, "Human Physiology": 26, "Cell Biology": 18, "Organic Chemistry": 23,
-                      "Ecology": 13, "Electrostatics": 21, "Plant Physiology": 17, "Mechanics": 25,
-                      "Thermodynamics": 12, "Chemical Bonding": 17}
+    payload_topics = {"Genetics": 42.76, "Human Physiology": 37.84, "Cell Biology": 28.44,
+                      "Organic Chemistry": 23.4, "Ecology": 22.04, "Electrostatics": 28.4,
+                      "Plant Physiology": 31.4, "Mechanics": 32.4, "Thermodynamics": 3.08,
+                      "Chemical Bonding": 12.64}
     for name, marks in payload_topics.items():
         assert names[name]["avg_marks"] == marks
     genetics_parts = ["Mendelian Inheritance", "Incomplete Dominance & Codominance", "Molecular Basis of Inheritance",
                       "Sex-linked Inheritance", "Chromosomal Disorders"]
-    assert sum(names[n]["avg_marks"] for n in genetics_parts) == 24
+    # Keyword splits only cover part of Principles of Inheritance and Variation.
+    assert sum(names[n]["avg_marks"] for n in genetics_parts) == pytest.approx(32.92)
     assert len({names[n]["avg_marks"] for n in genetics_parts}) >= 4  # the seeded topics no longer tie
     missing = client.get("/api/weightage", params={"exam": "JEE Main"})
     assert missing.status_code == 404 and missing.json()["code"] == "exam_not_available"
@@ -325,6 +354,7 @@ def test_weightage_and_exams_endpoints(client):
     for exam in exams:
         check_interface(exam, "ExamOption")
     assert [e["exam"] for e in exams if e["enabled"]] == ["NEET"]
+    assert next(e["note"] for e in exams if e["exam"] == "NEET") == f"{matrix['version']}: {matrix['source']}"
     assert {e["exam"] for e in exams} == {"NEET", "JEE Main", "JEE Advanced", "CAT", "UPSC"}
     assert all(e["note"] == "Matrix not loaded in this PoC" for e in exams if not e["enabled"])
 

@@ -1,19 +1,25 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import { TrendingUp, Users, Building2, ClipboardCheck } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BarList, ChartFrame, Dumbbell, LineChart } from "@/components/charts";
+import { BarList, DataTable, Dumbbell, LineChart } from "@/components/charts";
+import { EmptyState, ErrorState, link, Notice, Panel, td, th, tr } from "@/components/ui";
 import { errorMessage, getInterventionEffectiveness } from "@/lib/api";
 import { pct1, plural } from "@/lib/format";
 import type { Cohort, InterventionEffectiveness } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { dayMonth, FOCUS_RING, fullDate, LINK_TEXT, pts } from "./format";
+import { dayMonth, fullDate, pts } from "./format";
 
 function BatchTrend({ cohort }: { cohort: Cohort }) {
+  const [all, setAll] = useState(false);
   const scope = cohort.scope;
   if (!scope || scope.batch_id === null) {
     return (
-      <p className="text-sm text-slate-600">Pick a batch to see its class average test by test.</p>
+      <Panel icon={TrendingUp} title="The Batch Over Time">
+        <EmptyState title="Pick a batch to see its class average test by test." />
+      </Panel>
     );
   }
   const points = (cohort.sittings ?? [])
@@ -21,10 +27,12 @@ function BatchTrend({ cohort }: { cohort: Cohort }) {
     .sort((a, b) => (a.date < b.date ? -1 : 1));
   if (points.length < 2) {
     return (
-      <p className="text-sm text-slate-600">
-        {scope.batch_name ?? "This batch"} has {points.length === 1 ? "one class test" : "no class test"} so far - the
-        trend appears after the second.
-      </p>
+      <Panel icon={TrendingUp} title={`${scope.batch_name ?? "This batch"} over time`}>
+        <EmptyState
+          title={`${scope.batch_name ?? "This batch"} has ${points.length === 1 ? "one class test" : "no class test"} so far.`}
+          body="The trend appears after the second class test (3 or more students on one test)."
+        />
+      </Panel>
     );
   }
   const label = (s: (typeof points)[number]) => `${s.short_name} ${dayMonth(s.date)}`;
@@ -33,65 +41,83 @@ function BatchTrend({ cohort }: { cohort: Cohort }) {
   // A change line only between comparable papers (backend sittings.comparable); otherwise the sittings are listed.
   const notComparable = points.slice(1).filter((s) => s.comparable_previous === false).length;
   return (
-    <ChartFrame
-      title={`${scope.batch_name} over time`}
-      takeaway={
+    <Panel icon={TrendingUp}
+      title="Class Trend"
+      action={points.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All Tests"}</button> : null}
+      description={
         notComparable
-          ? `${plural(points.length, "class test")}, ${plural(notComparable, "of them", "of them")} not comparable with the test before (a different paper), so the class averages are listed, not charted as a change.`
-          : `Class average ${pct1(firstPoint.average_pct)} on ${firstPoint.short_name} to ${pct1(last.average_pct)} on ${last.short_name}, over ${plural(points.length, "class test")}.`
+          ? `${plural(points.length, "class paper")} · ${notComparable} not comparable · Averages listed separately`
+          : `${firstPoint.short_name} ${pct1(firstPoint.average_pct)} · ${last.short_name} ${pct1(last.average_pct)} · Class average`
       }
     >
-      {notComparable ? null : (
-        <LineChart
-          unit="%"
-          yDomain={[0, 100]}
-          series={[
-            { name: "Class average", series: 1, points: points.map((s) => ({ x: label(s), y: s.average_pct ?? 0 })) },
-            { name: "Median", series: "context", points: points.map((s) => ({ x: label(s), y: s.median_pct ?? 0 })) },
-          ]}
-        />
-      )}
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[30rem] border-collapse text-[13px] tabular-nums">
+      <Notice className="mb-3">
+        {notComparable
+          ? "Different papers need at least 45 questions, the same subjects and total marks to compare."
+          : "Different papers vary in difficulty. Compare class averages with care."}
+      </Notice>
+      <div className="space-y-4">
+        {notComparable ? null : (
+          <LineChart
+            unit="%"
+            yDomain={[0, 100]}
+            series={[
+              { name: "Class average", series: 1, points: points.map((s) => ({ x: label(s), y: s.average_pct ?? 0 })) },
+              { name: "Median", series: "context", points: points.map((s) => ({ x: label(s), y: s.median_pct ?? 0 })) },
+            ]}
+          />
+        )}
+        <div className="min-w-0 max-w-full overflow-x-auto">
+        <table className="w-full border-collapse">
           <caption className="sr-only">Class tests of this batch</caption>
-          <thead className="border-b border-slate-200 text-xs text-slate-500">
+          <thead>
             <tr>
-              <th scope="col" className="py-1.5 pr-3 text-left font-medium">Date</th>
-              <th scope="col" className="py-1.5 pr-3 text-left font-medium">Test</th>
-              <th scope="col" className="py-1.5 pr-3 text-right font-medium">Students</th>
-              <th scope="col" className="py-1.5 pr-3 text-right font-medium">Average</th>
-              <th scope="col" className="py-1.5 text-right font-medium">At risk</th>
+              <th scope="col" className={th}>
+                Date
+              </th>
+              <th scope="col" className={th}>
+                Paper
+              </th>
+              <th scope="col" className={cn(th, "hidden text-right sm:table-cell")}>
+                Students
+              </th>
+              <th scope="col" className={cn(th, "text-right")}>
+                Average
+              </th>
+              <th scope="col" className={cn(th, "text-right")}>
+                At risk
+              </th>
             </tr>
           </thead>
           <tbody>
-            {[...points].reverse().map((s) => {
+            {(all ? [...points].reverse() : [...points].reverse().slice(0, 5)).map((s) => {
               const current = s.test_id === scope.test_id;
               return (
-                <tr key={s.test_id} className={cn("border-b border-slate-100", current && "bg-brand-cyan-50 font-medium")}>
-                  <td className="py-1.5 pr-3 text-slate-600">{dayMonth(s.date)}</td>
-                  <th scope="row" className="py-1.5 pr-3 text-left font-normal text-slate-800">
+                <tr key={s.test_id} className={tr} data-selected={current || undefined}>
+                  <td className={cn(td, "whitespace-nowrap text-fg-muted")}>{dayMonth(s.date)}</td>
+                  <th scope="row" className={cn(td, "text-left font-normal")}>
                     {s.test_name}
-                    {current ? <span className="sr-only"> (this test)</span> : null}
+                    {current ? <span className="ml-1.5 text-xs text-fg-muted">(this test)</span> : null}
                     {s.comparable_previous === false ? (
-                      <span className="block text-xs font-normal text-slate-500">not comparable with the test before</span>
+                      <span className="block text-xs text-fg-muted">not comparable with the test before</span>
                     ) : null}
                   </th>
-                  <td className="py-1.5 pr-3 text-right">{s.students}</td>
-                  <td className="py-1.5 pr-3 text-right">{pct1(s.average_pct)}</td>
-                  <td className="py-1.5 text-right">{s.urgency_counts.at_risk}</td>
+                  <td className={cn(td, "hidden text-right sm:table-cell")}>{s.students}</td>
+                  <td className={cn(td, "text-right")}>{pct1(s.average_pct)}</td>
+                  <td className={cn(td, "text-right")}>{s.urgency_counts.at_risk}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        </div>
       </div>
-      <p className="text-xs text-slate-500">Different papers - difficulty varies, so compare with care.</p>
-    </ChartFrame>
+    </Panel>
   );
 }
 
 /** Each student against the test they sat just before (backend sittings.pairs), in every view. */
 function Paired({ cohort }: { cohort: Cohort }) {
+  const [all, setAll] = useState(false);
   const paired = cohort.paired_change;
   const scope = cohort.scope;
   if (!paired || !scope) return null;
@@ -102,77 +128,89 @@ function Paired({ cohort }: { cohort: Cohort }) {
   const names = [...new Set(same.map((r) => r.prev_test ?? ""))];
   const prevName = names.length === 1 && names[0] ? names[0] : "Previous test";
   const notComparable = other.length ? (
-    <p className="text-xs text-slate-500">
-      Not comparable ({plural(other.length, "student")}, previous test a different paper):{" "}
-      {other.map((r) => `${r.name} (${r.prev_test || "previous test"} ${pct1(r.prev)} → ${pct1(r.now)})`).join(", ")}.
-    </p>
+    <details className="text-xs text-fg-muted">
+      <summary className={cn(link, "min-h-11 cursor-pointer py-2 sm:min-h-0")}>Not comparable · {plural(other.length, "student")}</summary>
+      <Notice className="mb-2">Different subjects, total marks or a paper under 45 questions.</Notice>
+      <ul className="divide-y divide-line-soft">
+        {other.map((r) => <li key={r.submission_id} className="py-1.5">{r.name} · {r.prev_test || "Previous paper"} {pct1(r.prev)} · Now {pct1(r.now)}</li>)}
+      </ul>
+    </details>
   ) : null;
+  if (!same.length && !other.length) return null;
   if (paired.paired < 3) {
-    return notComparable || same.length ? (
-      <section className="space-y-1">
-        <h3 className="text-sm font-semibold text-slate-900">Same students, previous test → {now}</h3>
-        {same.length ? (
-          <p className="text-sm text-slate-600">
-            {plural(same.length, "student")} with a comparable earlier test: mean {pts(paired.mean_change)} (too few to chart).
-          </p>
-        ) : null}
-        {notComparable}
-      </section>
-    ) : null;
+    return (
+      <Panel icon={Users} title="Student Progress">
+        <div className="space-y-2">
+          {same.length ? (
+            <p className="text-sm text-fg">
+              {plural(same.length, "student")} with a comparable earlier test: mean change {pts(paired.mean_change)}. Too few to
+              chart; the overview lists them.
+            </p>
+          ) : null}
+          {notComparable}
+        </div>
+      </Panel>
+    );
   }
   return (
-    <ChartFrame
-      title={`Same students, ${prevName === "Previous test" ? "previous test" : prevName} → ${now}`}
-      takeaway={`${paired.improved} up 5+ · ${paired.declined} down 5+ · ${paired.steady} steady · mean ${pts(paired.mean_change)}${other.length ? ` · ${other.length} not comparable` : ""}`}
-      table={{
-        columns: ["Student", prevName, now, "Change"],
-        rows: same.map((r) => [r.name, `${pct1(r.prev)}${prevName === "Previous test" && r.prev_test ? ` (${r.prev_test})` : ""}`, pct1(r.now), pts(r.change)]),
-      }}
+    <Panel icon={Users}
+      title="Student Progress"
+      action={same.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All Students"}</button> : null}
+      description={`${prevName} · ${now} · Mean change ${pts(paired.mean_change)}`}
     >
-      <Dumbbell
-        unit="%"
-        domain={[0, 100]}
-        aLabel={now}
-        bLabel={prevName}
-        rows={same.map((r) => ({ label: r.name, a: r.now, b: r.prev }))}
-      />
-      {notComparable}
-    </ChartFrame>
+      <div className="space-y-3">
+        <Notice>{paired.improved} up 5 or more · {paired.declined} down 5 or more · {paired.steady} steady{other.length ? ` · ${other.length} not comparable` : ""}</Notice>
+        <Dumbbell unit="%" domain={[0, 100]} aLabel={now} bLabel={prevName} rows={(all ? same : same.slice(0, 5)).map((r) => ({ label: r.name, a: r.now, b: r.prev }))} />
+        {notComparable}
+        <DataTable
+          table={{
+            columns: ["Student", prevName, now, "Change"],
+            rows: (all ? same : same.slice(0, 5)).map((r) => [
+              r.name,
+              `${pct1(r.prev)}${prevName === "Previous test" && r.prev_test ? ` (${r.prev_test})` : ""}`,
+              pct1(r.now),
+              pts(r.change),
+            ]),
+          }}
+        />
+      </div>
+    </Panel>
   );
 }
 
 function Batches({ cohort }: { cohort: Cohort }) {
+  const [all, setAll] = useState(false);
   const rows = cohort.batch_comparison ?? [];
   if (rows.length < 2) return null;
   const thin = rows.filter((r) => r.thin);
   return (
-    <ChartFrame
-      title={`Batches on ${cohort.scope?.short_name ?? "this test"}`}
-      takeaway={rows.map((r) => `${r.batch_name} ${pct1(r.average_pct)} (${r.students})`).join(" vs ")}
+    <Panel icon={Building2}
+      title="Comparable batch view"
+      action={rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All Batches"}</button> : null}
+      description={`${cohort.scope?.short_name ?? "Current paper"} · ${plural(rows.length, "batch")}`}
     >
+      <Notice className="mb-3">Compare the same paper/version only. No teacher ranking or causal attribution.</Notice>
+      {thin.length ? <Notice tone="warn" className="mb-3">{thin.map((r) => r.batch_name).join(", ")}: fewer than 3 students · Limited comparison evidence.</Notice> : null}
       <BarList
         unit="%"
-        items={rows.map((r) => ({
-          label: `${r.batch_name}${r.is_current ? " (this batch)" : ""} · ${plural(r.students, "student")}`,
+        items={(all ? rows : rows.slice(0, 5)).map((r) => ({
+          label: `${r.batch_name}${r.is_current ? " (this batch)" : ""}, ${plural(r.students, "student")}`,
           value: r.average_pct ?? 0,
           max: 100,
           tone: r.thin ? "context" : "default",
           valueLabel: pct1(r.average_pct),
         }))}
       />
-      {thin.length ? (
-        <p className="text-xs text-slate-500">
-          {thin.map((r) => r.batch_name).join(", ")}: fewer than 3 students, so not a fair comparison yet.
-        </p>
-      ) : null}
-    </ChartFrame>
+    </Panel>
   );
 }
 
 function Effect({ cohort, canLog }: { cohort: Cohort; canLog: boolean }) {
+  const staff = useStaffRoutes();
   const batchId = cohort.scope?.batch_id ?? null;
   const [data, setData] = useState<InterventionEffectiveness | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const logged = cohort.interventions_logged ?? 0;
 
   useEffect(() => {
@@ -190,53 +228,63 @@ function Effect({ cohort, canLog }: { cohort: Cohort; canLog: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [batchId, logged]);
+  }, [batchId, logged, attempt]);
 
   const where = batchId !== null ? cohort.scope?.batch_name ?? "this batch" : "all batches";
   const sign = (v: number | null | undefined) => (v === null || v === undefined ? "—" : pts(v));
   return (
-    <section aria-labelledby="effect-title" className="space-y-2">
-      <h3 id="effect-title" className="text-sm font-semibold text-slate-900">
-        Intervention effect · {where}
-      </h3>
-      {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      {data ? (
+    <Panel icon={ClipboardCheck}
+      title="Intervention Effect"
+      description={
+        data && data.records > 0
+          ? `${plural(logged, "intervention")} logged · ${data.measured} reassessed · ${data.pending} awaiting evidence`
+          : undefined
+      }
+      action={
+        data && data.records > 0 ? (
+          <Link href={staff.owner} className={link}>
+            Full breakdown on Owner
+          </Link>
+        ) : null
+      }
+    >
+      {error ? (
+        <ErrorState what="Could not load the intervention effect." detail={error} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : data ? (
         data.records === 0 ? (
-          <p className="text-sm text-slate-600">
-            No interventions logged for {where} yet.{" "}
-            {canLog
-              ? "Use \u201cLog class intervention\u201d on a chapter in the Re-teach card above; the change shows at the students\u2019 next test."
-              : batchId === null
-                ? "Pick a batch: class interventions are logged per batch, on a re-teach chapter."
-                : "When a chapter qualifies for a re-teach, log what you did from the Re-teach card; the change shows at the students\u2019 next test."}
-          </p>
+          <EmptyState
+            title={`No interventions logged for ${where} yet.`}
+            body={
+              canLog
+                ? "Use “Log class intervention” on a chapter in Re-teach next; the change shows at the students’ next test."
+                : batchId === null
+                  ? "Pick a batch: class interventions are logged per batch, on a re-teach chapter."
+                  : "When a chapter qualifies for a re-teach, log what you did from Re-teach next; the change shows at the students’ next test."
+            }
+          />
         ) : (
           <>
-            <dl className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-slate-200 bg-slate-200 text-center">
-              {[
-                ["Treated chapters", sign(data.mean_change_treated)],
-                ["Untreated", sign(data.mean_change_control)],
-                ["Uplift", sign(data.uplift)],
-              ].map(([label, value]) => (
-                <div key={label} className="bg-white px-2 py-2">
-                  <dt className="text-xs text-slate-500">{label}</dt>
-                  <dd className="text-base font-semibold tabular-nums text-brand-navy">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="text-xs text-slate-500">
-              {plural(logged, "intervention")} logged for {where} · {data.measured} measured at a later test ·{" "}
-              {data.pending} waiting for one. Mean mastery change at the next test; observational, not causal.{" "}
-              <Link href="/owner" className={cn("rounded-sm font-medium hover:underline", LINK_TEXT, FOCUS_RING)}>
-                Full breakdown on the Owner page
-              </Link>
-            </p>
+          <Notice className="mb-3">Mean mastery change at the next paper · Observational, not causal.</Notice>
+          <dl className="grid grid-cols-3 divide-x divide-line-soft">
+            {[
+              ["Treated chapters", sign(data.mean_change_treated)],
+              ["Untreated", sign(data.mean_change_control)],
+              ["Uplift", sign(data.uplift)],
+            ].map(([labelText, value], i) => (
+              <div key={labelText} className={cn("min-w-0", i ? "pl-4" : "pr-4")}>
+                <dt className="text-xs text-fg-muted">{labelText}</dt>
+                <dd className="text-figure tabular-nums text-heading">{value}</dd>
+              </div>
+            ))}
+          </dl>
           </>
         )
-      ) : !error ? (
-        <p className="text-sm text-slate-500">Loading…</p>
-      ) : null}
-    </section>
+      ) : (
+        <p className="text-sm text-fg-muted" aria-busy="true">
+          Loading
+        </p>
+      )}
+    </Panel>
   );
 }
 
@@ -245,20 +293,26 @@ export function ProgressTab({ cohort }: { cohort: Cohort }) {
   const scope = cohort.scope;
   const notClass = scope?.mode === "sitting" && !scope.is_class;
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
+      <Notice>Incomplete attempts left out: {cohort.excluded?.incomplete?.length ?? 0}</Notice>
+      {cohort.previous?.comparable === false && cohort.previous.note ? (
+        <Notice>Not comparable with {cohort.previous.short_name}: {cohort.previous.note}.</Notice>
+      ) : null}
       {notClass ? (
-        <p className="rounded-md bg-slate-50 px-3 py-2 text-[13px] text-slate-600">
+        <Notice>
           Not a class sitting ({plural(scope?.students ?? 0, "student")}), so it is not compared with the batch&apos;s other
           tests{scope?.date ? ` (sat ${fullDate(scope.date)})` : ""}.
-        </p>
+        </Notice>
       ) : null}
-      <BatchTrend cohort={cohort} />
-      {!notClass ? <Paired cohort={cohort} /> : null}
-      <Batches cohort={cohort} />
-      <Effect
-        cohort={cohort}
-        canLog={scope?.batch_id != null && (cohort.chapters ?? []).some((c) => c.reteach_rank !== null)}
-      />
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[701px]:grid-cols-2">
+        <BatchTrend cohort={cohort} />
+        {!notClass ? <Paired cohort={cohort} /> : null}
+        <Batches cohort={cohort} />
+        <Effect
+          cohort={cohort}
+          canLog={scope?.batch_id != null && (cohort.chapters ?? []).some((c) => c.reteach_rank !== null)}
+        />
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // Report-only helpers (generic helpers live in src/lib).
-import { clampPct } from "@/lib/format";
-import type { ResultKind } from "@/lib/types";
+import { clampPct, pct1 } from "@/lib/format";
+import type { Result, ResultKind } from "@/lib/types";
 import { masteryTone } from "@/lib/utils";
 
 // Exam weightage comes from the API (Priority.weightage, StudyPlan topics' exam_marks and RoiBasis);
@@ -15,30 +15,30 @@ export const TONE: Record<
 > = {
   good: {
     label: "Strong",
-    fill: "bg-brand-lime",
-    track: "bg-lime-100",
-    stroke: "text-brand-lime",
-    trackStroke: "text-lime-100",
-    pill: "bg-brand-lime-50 text-lime-800 ring-brand-lime/50",
-    text: "text-lime-700",
+    fill: "bg-ok-600",
+    track: "bg-ok-50",
+    stroke: "text-ok-600",
+    trackStroke: "text-ok-50",
+    pill: "bg-ok-50 text-ok-600",
+    text: "text-ok-600",
   },
   ok: {
     label: "Developing",
-    fill: "bg-amber-400",
-    track: "bg-amber-100",
-    stroke: "text-amber-400",
-    trackStroke: "text-amber-100",
-    pill: "bg-amber-50 text-amber-800 ring-amber-200",
-    text: "text-amber-700",
+    fill: "bg-warn-500",
+    track: "bg-warn-50",
+    stroke: "text-warn-500",
+    trackStroke: "text-warn-50",
+    pill: "bg-warn-50 text-warn-700",
+    text: "text-warn-700",
   },
   weak: {
     label: "Needs focus",
-    fill: "bg-rose-500",
-    track: "bg-rose-100",
-    stroke: "text-rose-500",
-    trackStroke: "text-rose-100",
-    pill: "bg-rose-50 text-rose-700 ring-rose-200",
-    text: "text-rose-700",
+    fill: "bg-bad-600",
+    track: "bg-bad-50",
+    stroke: "text-bad-600",
+    trackStroke: "text-bad-50",
+    pill: "bg-bad-50 text-bad-600",
+    text: "text-bad-600",
   },
 };
 
@@ -70,8 +70,9 @@ export function fmtNumber(n: unknown, maxDigits = 1): string {
 }
 
 /**
- * The report's one percentage format: 1 decimal, computed from score and max (never from a stored
- * rounded value): 402/720 -> "55.8%", 72/180 -> "40.0%". "—" when max is 0.
+ * The report's one percentage format, the same whole percentage as every other page (pct1 in
+ * lib/format), computed from score and max (never from a stored rounded value): 402/720 -> "56%",
+ * 72/180 -> "40%". "—" when max is 0. (The name is kept for its callers.)
  */
 export function fmtPct1(score: unknown, max: unknown): string {
   const m = safeNumber(max);
@@ -79,17 +80,13 @@ export function fmtPct1(score: unknown, max: unknown): string {
   return fmtPctValue((safeNumber(score) / m) * 100);
 }
 
-/** A percentage the server already computed (0-100), in the same 1-decimal format: 55.833 -> "55.8%". */
+/** A percentage the server already computed (0-100), in the same whole-percent format: 55.833 -> "56%". */
 export function fmtPctValue(pct: unknown): string {
   if (typeof pct !== "number" || !Number.isFinite(pct)) return "—";
-  // Round half away from zero on the decimal string, not the binary value (85.05 -> 85.1).
-  const abs = Math.abs(pct);
-  const shifted = Number(`${abs}e1`);
-  const rounded = Math.round(Number.isFinite(shifted) ? shifted : abs * 10) / 10;
-  return `${pct < 0 && rounded !== 0 ? "−" : ""}${rounded.toFixed(1)}%`;
+  return pct1(pct);
 }
 
-/** A 0-1 fraction as a 1-decimal percentage: 0.802 -> "80.2%". */
+/** A 0-1 fraction as a whole percentage: 0.802 -> "80%". */
 export function fmtFraction1(fraction: unknown): string {
   return typeof fraction === "number" && Number.isFinite(fraction) ? fmtPctValue(fraction * 100) : "—";
 }
@@ -222,7 +219,7 @@ const IST_DATE_TIME = new Intl.DateTimeFormat("en-IN", {
 });
 const IST_DATE = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
-  day: "2-digit",
+  day: "numeric",
   month: "short",
   year: "numeric",
 });
@@ -307,24 +304,24 @@ export const OUTCOME_LOOK: Record<
   FULL: {
     label: "Full credit",
     short: "Full",
-    pill: "bg-brand-lime-50 text-lime-800 ring-brand-lime/50",
-    fill: "bg-brand-lime",
-    dot: "bg-brand-lime",
+    pill: "bg-ok-50 text-ok-600",
+    fill: "bg-ok-600",
+    dot: "bg-ok-600",
   },
   PARTIAL: {
     label: "Partial credit",
     short: "Partial",
-    pill: "bg-amber-50 text-amber-800 ring-amber-200",
-    fill: "bg-amber-400",
-    dot: "bg-amber-400",
+    pill: "bg-warn-50 text-warn-700",
+    fill: "bg-warn-500",
+    dot: "bg-warn-500",
   },
-  ZERO: { label: "Zero marks", short: "Zero", pill: "bg-rose-50 text-rose-700 ring-rose-200", fill: "bg-rose-500", dot: "bg-rose-500" },
+  ZERO: { label: "Zero marks", short: "Zero", pill: "bg-bad-50 text-bad-600", fill: "bg-bad-600", dot: "bg-bad-600" },
   BLANK: {
     label: "Not attempted",
     short: "Blank",
-    pill: "bg-slate-100 text-slate-600 ring-slate-300",
-    fill: "bg-slate-400",
-    dot: "bg-slate-400",
+    pill: "bg-line-soft text-fg-muted",
+    fill: "bg-line-strong",
+    dot: "bg-line-strong",
   },
 };
 
@@ -334,12 +331,12 @@ export const OUTCOME_LOOK: Record<
  * `pill` pairs a tint with text, so colour is never the only cue.
  */
 export const RESULT_LOOK: Record<ResultKind, { label: string; pill: string }> = {
-  right: { label: "Right", pill: "bg-blue-50 text-[#1E40AF] ring-blue-200" },
-  wrong: { label: "Wrong", pill: "bg-red-50 text-red-700 ring-red-200" },
-  blank: { label: "Blank", pill: "bg-slate-100 text-slate-700 ring-slate-300" },
-  bonus: { label: "Bonus", pill: "bg-sky-50 text-sky-800 ring-sky-200" },
-  partial: { label: "Partial credit", pill: "bg-amber-50 text-amber-800 ring-amber-200" },
-  zero: { label: "Zero marks", pill: "bg-red-50 text-red-700 ring-red-200" },
+  right: { label: "Right", pill: "bg-ok-50 text-ok-600" },
+  wrong: { label: "Wrong", pill: "bg-bad-50 text-bad-600" },
+  blank: { label: "Blank", pill: "bg-line-soft text-fg" },
+  bonus: { label: "Bonus", pill: "bg-seq-1 text-heading" },
+  partial: { label: "Partial credit", pill: "bg-warn-50 text-warn-700" },
+  zero: { label: "Zero marks", pill: "bg-bad-50 text-bad-600" },
 };
 
 /** "Wrong −1", "Right +4", "Bonus +4", "Blank 0"; written answers: "Full credit", "Partial credit"... */
@@ -364,9 +361,9 @@ export function acceptedFromNote(note: string | null | undefined): string[] {
 }
 
 export const NUDGE_LOOK: Record<"high" | "medium" | "low", { label: string; pill: string }> = {
-  high: { label: "High priority", pill: "bg-rose-50 text-rose-700 ring-rose-200" },
-  medium: { label: "Medium priority", pill: "bg-amber-50 text-amber-800 ring-amber-200" },
-  low: { label: "Low priority", pill: "bg-slate-100 text-slate-600 ring-slate-200" },
+  high: { label: "High priority", pill: "bg-bad-50 text-bad-600" },
+  medium: { label: "Medium priority", pill: "bg-warn-50 text-warn-700" },
+  low: { label: "Low priority", pill: "bg-line-soft text-fg-muted" },
 };
 
 export const SOURCE_LABEL: Record<"ai" | "template" | "faculty", string> = {
@@ -374,3 +371,22 @@ export const SOURCE_LABEL: Record<"ai" | "template" | "faculty", string> = {
   template: "Rule template",
   faculty: "Faculty",
 };
+
+/**
+ * Answers read below the reading-confidence line and not yet confirmed. The stored count
+ * (submission.low_confidence_answers) is kept by the server; the per-question count covers a sheet
+ * whose stored count is missing. The larger of the two is shown, so neither can hide the other.
+ */
+export function hardToReadCount(result: Pick<Result, "submission" | "question_evaluations" | "extraction">): number {
+  if (result.submission.is_demo) return 0;
+  const threshold = result.extraction?.threshold ?? 0;
+  const unconfirmed = result.question_evaluations.filter(
+    (q) =>
+      (q.student_answer ?? "").trim() &&
+      q.result_kind !== "blank" &&
+      q.result_kind !== "bonus" &&
+      !q.review_confirmed &&
+      q.confidence < threshold,
+  ).length;
+  return Math.max(result.submission.low_confidence_answers ?? 0, unconfirmed);
+}

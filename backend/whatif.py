@@ -23,11 +23,12 @@ from analytics import num as _num
 from database import Batch, Institution, StudentSubmission, SubmissionStatus
 from errors import ApiError
 from hashing import student_key
-from sittings import is_completed, r1
+from sittings import is_institute_complete as is_completed, r1
+from visibility import staff_visible_clause
 
 FALLBACK_HOURS = 6.0
 DEFAULT_CONFIDENCE = 0.3
-LABEL = "Illustrative - linear effort-response model on the illustrative NEET matrix; not a calibrated forecast"
+LABEL = "Illustrative - linear effort-response model using measured NEET chapter weights; not a calibrated forecast"
 
 
 def hours_to_target(
@@ -68,7 +69,8 @@ def _confidence(topic: str, subject: str | None, chapter: str | None) -> float:
     if row is not None and row.get("confidence") is not None:
         return max(0.0, min(1.0, _num(row.get("confidence"), DEFAULT_CONFIDENCE)))
     matrix = analytics.load_matrix("NEET") or {}
-    return max(0.0, min(1.0, _num(matrix.get("confidence"), DEFAULT_CONFIDENCE)))
+    confidence = DEFAULT_CONFIDENCE if matrix.get("measured_fields") else _num(matrix.get("confidence"), DEFAULT_CONFIDENCE)
+    return max(0.0, min(1.0, confidence))
 
 
 # --------------------------------------------------------------------------- #
@@ -82,7 +84,7 @@ def scope(
         select(StudentSubmission)
         .options(selectinload(StudentSubmission.result), selectinload(StudentSubmission.rubric),
                  selectinload(StudentSubmission.batch))
-        .where(StudentSubmission.status == SubmissionStatus.COMPLETED)
+        .where(StudentSubmission.status == SubmissionStatus.COMPLETED, staff_visible_clause())
     )
     if batch_id is not None:
         query = query.where(StudentSubmission.batch_id == batch_id)
@@ -281,11 +283,13 @@ def run(db: Session, body: Any) -> dict[str, Any]:
     assumptions = [
         f"Linear response: each extra hour closes an equal share of the gap to {analytics.TARGET_MASTERY:g}% "
         "mastery; nothing beyond the target.",
-        "Hours to target come from the illustrative NEET matrix effort bands for each student's current mastery "
+        "Hours to target come from the uncalibrated NEET matrix effort bands for each student's current mastery "
         f"(else the rubric effort hours, else {FALLBACK_HOURS:g} h).",
         "Every student in scope studies the full extra hours; topics do not interact.",
         "Exam marks use the matrix average marks per chapter on the "
         f"{analytics.EXAM_TOTAL_MARKS:g}-mark NEET scale; the range uses the matrix confidence.",
+        f"Chapter weightage: {(analytics.load_matrix() or {}).get('version', 'none')}; "
+        f"source: {(analytics.load_matrix() or {}).get('source', 'subject mark share')}.",
         calibration_line,
         "Each student's latest completed result is the baseline"
         + ("; the scope includes sample data." if any(s.is_demo for s in subs) else "."),
@@ -319,13 +323,12 @@ def options(db: Session, *, batch_id: int | None = None, institution_id: int | N
         batch = db.get(Batch, batch_id)
         if batch is None:
             raise ApiError(404, f"Batch {batch_id} not found.", "unknown_batch")
-    batch_query = (
-        select(Batch)
-        .join(StudentSubmission, StudentSubmission.batch_id == Batch.id)
-        .where(StudentSubmission.status == SubmissionStatus.COMPLETED)
-        .distinct()
-        .order_by(Batch.id)
-    )
+    eligible_sheets = db.scalars(
+        select(StudentSubmission).where(StudentSubmission.status == SubmissionStatus.COMPLETED, staff_visible_clause())
+        .options(selectinload(StudentSubmission.result))
+    ).all()
+    eligible_batches = {s.batch_id for s in eligible_sheets if is_completed(s)}
+    batch_query = select(Batch).where(Batch.id.in_(eligible_batches)).order_by(Batch.id)
     if institution_id is not None:
         batch_query = batch_query.where(Batch.institution_id == institution_id)
     import result_view  # local import: result_view -> outcomes -> whatif

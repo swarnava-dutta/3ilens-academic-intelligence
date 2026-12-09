@@ -1,7 +1,8 @@
 "use client";
 
-import { ListTree } from "lucide-react";
+import { BookOpen, FolderOpen, Grid3x3, LayoutDashboard, ListTree, Target, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { TabLabel, tab } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
   currentHash,
@@ -14,16 +15,22 @@ import {
   scrollToId,
 } from "./report-events";
 import { Menu } from "./summary/menu";
-import { focusRing, sectionTitle } from "./summary/tokens";
+import { sectionTitle } from "./summary/tokens";
 
-/** The report's five anchors: the summary, three compact sections, then the folds. */
-const REPORT_SECTIONS = [
-  { id: "summary", label: "Summary" },
-  { id: "subjects", label: "Subjects" },
-  { id: "focus", label: "Focus" },
-  { id: "questions", label: "Questions" },
-  { id: "more", label: "More details" },
-] as const;
+/** The report's five anchors: the summary band, three panels, then the folds. */
+const REPORT_SECTIONS: readonly { id: "summary" | "focus" | "subjects" | "questions" | "more"; label: string; Icon: LucideIcon }[] = [
+  { id: "summary", label: "Summary", Icon: LayoutDashboard },
+  { id: "focus", label: "Priorities", Icon: Target },
+  { id: "subjects", label: "Subjects", Icon: BookOpen },
+  { id: "questions", label: "Questions", Icon: Grid3x3 },
+  { id: "more", label: "Details", Icon: FolderOpen },
+];
+
+/**
+ * Scroll margin of anything the report scrolls to: below the shell's bar (--shell-top) and, from
+ * 768 px, below the sticky tab row (42 px plus 16 px of padding), with 16 px to spare.
+ */
+export const scrollMargin = "scroll-mt-[calc(var(--shell-top)+1rem)] md:scroll-mt-[calc(var(--shell-top)+4.75rem)]";
 
 type ReportSectionId = (typeof REPORT_SECTIONS)[number]["id"];
 
@@ -43,9 +50,10 @@ function go(id: ReportSectionId) {
 }
 
 /**
- * Section navigation. Desktop: a sticky row of the five anchors, the one in view highlighted and
- * kept in the URL hash (a deep link inside a section, #q-51 or #more-plan, is left alone). Phones: no
- * sticky row, a floating "Jump to" button instead. Deep links that arrive before the client-rendered
+ * Section navigation as the tab grid: five equal tabs with icons, the one in view highlighted (navy
+ * with a cyan underline) and kept in the URL hash (a deep link inside a section, #q-51 or #more-plan,
+ * is left alone). From 768 px the row sticks under the shell's bar; on phones it is three columns in
+ * place, plus a floating "Jump to" button once the summary has scrolled away. Deep links that arrive before the client-rendered
  * report exists (#q-51, #page-3, #more-plan) are applied once it has mounted.
  */
 export function SectionNav() {
@@ -123,13 +131,13 @@ export function SectionNav() {
     <>
       <nav
         aria-label="Report sections"
-        className="sair-section-nav sticky top-[5.5rem] z-30 hidden border-b border-slate-200 bg-[#f8fafc] md:block print:hidden"
+        className="sair-section-nav z-30 -mx-1 bg-canvas/95 px-1 py-2 backdrop-blur-sm md:sticky md:top-0 print:hidden"
       >
-        <ol className="flex">
+        <ol className="grid grid-cols-6 gap-2.5 sm:grid-cols-5 [&>li]:col-span-2 [&>li:nth-child(n+4)]:col-span-3 sm:[&>li]:col-span-1 sm:[&>li:nth-child(n+4)]:col-span-1">
           {REPORT_SECTIONS.map((s) => {
             const isActive = active === s.id;
             return (
-              <li key={s.id} className="shrink-0">
+              <li key={s.id} className="min-w-0">
                 <a
                   href={`#${s.id}`}
                   aria-current={isActive ? "location" : undefined}
@@ -139,15 +147,13 @@ export function SectionNav() {
                     go(s.id);
                   }}
                   className={cn(
-                    "-mb-px flex min-h-10 cursor-pointer items-center whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors duration-150",
-                    focusRing,
-                    "focus-visible:-outline-offset-2",
-                    isActive
-                      ? "border-[#1E40AF] text-[#1E3A8A]"
-                      : "border-transparent text-slate-600 hover:border-slate-300 hover:text-[#1E3A8A]",
+                    tab,
+                    "min-h-11 w-full whitespace-nowrap [&>span]:whitespace-nowrap",
+                    isActive && "border-transparent bg-tab-active text-white shadow-[inset_0_-3px_0_var(--color-tab-underline)] hover:border-transparent",
                   )}
                 >
-                  {s.label}
+                  <s.Icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />
+                  <TabLabel><span className="whitespace-nowrap">{s.label}</span></TabLabel>
                 </a>
               </li>
             );
@@ -156,7 +162,7 @@ export function SectionNav() {
       </nav>
       <div
         className={cn(
-          "fixed bottom-4 right-4 z-40 transition-opacity duration-200 md:hidden print:hidden",
+          "fixed right-4 bottom-4 z-40 transition-opacity duration-150 ease-out md:hidden print:hidden",
           pastSummary ? "opacity-100" : "pointer-events-none opacity-0",
         )}
         inert={!pastSummary}
@@ -164,13 +170,8 @@ export function SectionNav() {
         <Menu
           label="Jump to a section"
           placement="above"
-          buttonClassName="min-h-11 min-w-11 rounded-full border-[#1E40AF] bg-[#1E40AF] px-3 text-white shadow-lg hover:bg-[#1E3A8A]"
-          button={
-            <>
-              <ListTree className="h-4 w-4" aria-hidden />
-              <span className="sr-only">Sections</span>
-            </>
-          }
+          buttonClassName="size-11 border-transparent bg-primary-gradient px-0 text-white shadow-overlay hover:border-transparent hover:brightness-95"
+          button={<ListTree className="size-5" strokeWidth={1.75} aria-hidden />}
           items={REPORT_SECTIONS.map((s) => ({ key: s.id, label: s.label, onSelect: () => go(s.id) }))}
         />
       </div>
@@ -178,18 +179,23 @@ export function SectionNav() {
   );
 }
 
-/** One report section: an h2 (visually hidden for the summary) and its anchor for the nav. */
+/**
+ * One report section: an anchor for the nav with an h2 (visually hidden with `hideTitle`, when the
+ * panels inside carry their own titles) and an optional one-line description.
+ */
 export function ReportSection({
   id,
   title,
   description,
   hideTitle = false,
+  className,
   children,
 }: {
   id: ReportSectionId;
   title?: string;
   description?: ReactNode;
   hideTitle?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const meta = REPORT_SECTIONS.find((s) => s.id === id)!;
@@ -198,7 +204,7 @@ export function ReportSection({
       id={id}
       data-report-section
       aria-labelledby={`${id}-heading`}
-      className="min-w-0 scroll-mt-28 space-y-3 md:scroll-mt-36 print:space-y-3"
+      className={cn("min-w-0 space-y-3 print:space-y-3", scrollMargin, className)}
     >
       <header
         className={cn(
@@ -208,7 +214,7 @@ export function ReportSection({
         <h2 id={`${id}-heading`} className={sectionTitle}>
           {title ?? meta.label}
         </h2>
-        {description ? <p className="text-[13px] text-slate-600">{description}</p> : null}
+        {description ? <p className="text-dense text-fg-muted">{description}</p> : null}
       </header>
       {children}
     </section>

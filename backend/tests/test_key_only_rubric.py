@@ -3,6 +3,7 @@ the key - no AI call - with multi-answer and bonus cells written as accepted_opt
 from __future__ import annotations
 
 import ai
+import pytest
 
 
 def test_a_key_only_text_becomes_an_mcq_rubric_without_ai(client, monkeypatch):
@@ -72,3 +73,20 @@ def test_the_answer_key_route_sends_multi_answer_and_bonus_entries(client):
     assert by_q[7]["accepted_options"] == ["B", "C"] and by_q[7]["option"] is None
     assert by_q[11]["bonus"] is True
     assert not any("by hand" in w for w in r.json()["warnings"])
+
+
+@pytest.mark.parametrize("total", [10, 20])
+@pytest.mark.parametrize("last", ["A or D", "Bonus"])
+def test_trailing_special_entries_count_toward_detection_and_rubric_length(client, monkeypatch, total, last):
+    monkeypatch.setattr(ai, "parse_rubric", lambda **_: (_ for _ in ()).throw(AssertionError("Unexpected drafting")))
+    text = "Answer key\n" + "\n".join([*(f"{n}. B" for n in range(1, total)), f"{total}. {last}"])
+    response = client.post("/api/rubrics/parse", data={"text": text})
+    assert response.status_code == 200, response.text
+    draft = response.json()["draft"]
+    assert len(draft["questions"]) == total
+    final = draft["questions"][-1]
+    assert final["question"] == total
+    if last == "Bonus":
+        assert final["bonus"] is True
+    else:
+        assert final["accepted_options"] == ["A", "D"]

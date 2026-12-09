@@ -1,11 +1,11 @@
 "use client";
 
-import { Check, Loader2, X } from "lucide-react";
+import { BrainCircuit, Check, Loader2, X } from "lucide-react";
 import { useState } from "react";
 import { BloomBadge } from "@/components/shared/bloom-badge";
+import { buttonClass, Notice, Panel, Tag } from "@/components/ui";
 import { detectBloomLevels, errorCode, errorMessage, errorStatus } from "@/lib/api";
 import type { BloomDetection, BloomDetectMode, RubricContent } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 type State =
   | { kind: "idle" }
@@ -30,6 +30,7 @@ export function BloomSuggestions({
   disabled?: boolean;
 }) {
   const [state, setState] = useState<State>({ kind: "idle" });
+  const [showAll, setShowAll] = useState(false);
 
   async function run() {
     setState({ kind: "loading" });
@@ -88,51 +89,46 @@ export function BloomSuggestions({
   const current = new Map(content.questions.map((q) => [q.question, q]));
 
   return (
-    <div className="rounded-md border border-slate-200 bg-white p-3">
+    <Panel title="Bloom Suggestions" icon={BrainCircuit}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-slate-700">
-          <span className="font-semibold text-brand-navy">Bloom levels (K1-K5)</span> · suggestions never change the
+        <p className="text-sm text-fg-muted">
+          <span className="font-semibold text-heading">Bloom levels (K1-K5).</span> Suggestions never change the
           answer key until you apply them and save a version.
         </p>
         <button
           type="button"
           onClick={() => void run()}
           disabled={disabled || state.kind === "loading"}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-cyan disabled:opacity-60"
+          className={buttonClass("secondary", "sm")}
         >
           {state.kind === "loading" ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden /> : null}
-          {state.kind === "loading" ? "Analysing questions… (~10-30 s)" : "Suggest Bloom levels (AI)"}
+          {state.kind === "loading" ? "Analysing the questions (10 to 30 s)…" : "Suggest Bloom levels"}
         </button>
       </div>
 
       <div aria-live="polite">
         {state.kind === "error" ? (
-          <p role="alert" className="mt-2 border-l-2 border-rose-600 pl-3 text-sm text-rose-800">
+          <Notice tone="bad" className="mt-2">
             {state.message}
-          </p>
+          </Notice>
         ) : null}
 
         {state.kind === "ready" ? (
           <div className="mt-3 space-y-2">
-            <p className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              <span
-                className={cn(
-                  "rounded-sm px-1.5 py-0.5 font-medium",
-                  state.fallback ? "bg-amber-50 text-amber-900" : "bg-slate-100 text-slate-700",
-                )}
-              >
-                {state.fallback ? "heuristic - no AI key" : "AI suggestion"}
-              </span>
+            <p className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
+              <Tag tone={state.fallback ? "warn" : "info"}>
+                {state.fallback ? "Rule-based suggestion" : "Suggested"}
+              </Tag>
               {state.data.warnings.map((w, i) => (
-                <span key={i} className="text-amber-800">
+                <span key={i} className="text-warning">
                   {w}
                 </span>
               ))}
             </p>
-            <div className="relative overflow-x-auto rounded-md border border-slate-200 bg-white">
+            <div className="relative overflow-x-auto rounded-control border border-border bg-surface">
               <table className="w-full min-w-[36rem] text-left text-sm">
                 <caption className="sr-only">Suggested Bloom levels per question</caption>
-                <thead className="bg-slate-50 text-[11px] text-slate-500">
+                <thead className="bg-table-head text-xs font-bold text-table-head-foreground">
                   <tr>
                     <th scope="col" className="w-12 px-3 py-2">
                       <span className="sr-only">Apply</span>
@@ -144,10 +140,10 @@ export function BloomSuggestions({
                   </tr>
                 </thead>
                 <tbody>
-                  {state.data.levels.map((tag) => {
+                  {(showAll ? state.data.levels : state.data.levels.slice(0, 5)).map((tag) => {
                     const q = current.get(tag.question);
                     return (
-                      <tr key={tag.question} className="border-t border-slate-100 align-top">
+                      <tr key={tag.question} className="border-t border-border-soft align-top">
                         <td className="px-3 py-2">
                           <input
                             type="checkbox"
@@ -155,32 +151,33 @@ export function BloomSuggestions({
                             onChange={() => toggle(tag.question)}
                             disabled={!q}
                             aria-label={`Apply ${tag.level} to Q${tag.question}`}
-                            className="h-4 w-4 rounded border-slate-300 text-brand-cyan focus:ring-brand-cyan"
+                            className="h-4 w-4 rounded-tag border-border-strong text-primary focus:ring-accent-600"
                           />
                         </td>
-                        <td className="px-2 py-2 font-medium text-slate-800">Q{tag.question}</td>
+                        <td className="px-2 py-2 font-medium text-heading">Q{tag.question}</td>
                         <td className="px-2 py-2">
                           {q?.bloom_level ? (
                             <BloomBadge level={q.bloom_level} source={q.bloom_source} size="sm" />
                           ) : (
-                            <span className="text-xs text-slate-500">Auto</span>
+                            <span className="text-xs text-fg-muted">Auto</span>
                           )}
                         </td>
                         <td className="px-2 py-2">
                           <BloomBadge level={tag.level} source={tag.source} size="sm" />
                         </td>
-                        <td className="px-3 py-2 text-xs text-slate-700">{tag.rationale || "—"}</td>
+                        <td className="px-3 py-2 text-xs text-fg-muted">{tag.rationale || "—"}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
+            {state.data.levels.length > 5 ? <button type="button" className={buttonClass("secondary", "sm")} onClick={() => setShowAll((value) => !value)} aria-expanded={showAll}>{showAll ? "Show Fewer" : `View All ${state.data.levels.length}`}</button> : null}
             <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setState({ kind: "idle" })}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-cyan"
+                className={buttonClass("secondary", "sm")}
               >
                 <X className="h-4 w-4" aria-hidden />
                 Dismiss
@@ -189,7 +186,7 @@ export function BloomSuggestions({
                 type="button"
                 onClick={apply}
                 disabled={state.selected.size === 0}
-                className="inline-flex items-center gap-1 rounded-md bg-brand-navy px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-navy-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan disabled:opacity-50"
+                className={buttonClass("primary", "sm")}
               >
                 <Check className="h-4 w-4" aria-hidden />
                 Apply selected ({state.selected.size})
@@ -198,6 +195,6 @@ export function BloomSuggestions({
           </div>
         ) : null}
       </div>
-    </div>
+    </Panel>
   );
 }

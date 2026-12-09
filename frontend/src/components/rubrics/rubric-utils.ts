@@ -13,7 +13,7 @@ import { hasGenericCriteria } from "./answer-key-apply";
 /** How a key's source file is labelled at intake and on the report. */
 const SOURCE_ROLE_LABEL: Record<RubricSourceRole, string> = {
   question_paper: "Question paper",
-  rubric_file: "Rubric file",
+  rubric_file: "Key file (JSON or text)",
   marked_copy: "Marked copy (ticks are the key)",
   answer_key: "Answer key file",
 };
@@ -88,7 +88,7 @@ export function versionLabel(version: string): string {
 }
 
 export function rubricLabel(r: Pick<Rubric, "name" | "version" | "total_marks">): string {
-  return `${r.name} · ${versionLabel(r.version)} · ${r.total_marks} marks`;
+  return `${r.name}, ${versionLabel(r.version)}, ${r.total_marks} marks`;
 }
 
 export function rubricStatusLabel(status: string | null | undefined): string {

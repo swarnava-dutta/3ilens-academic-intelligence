@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailPanel, DetailTag } from "./analytics/shared";
 import { FileText, Loader2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { KeyFilesDrop, sourceFileLabel } from "@/components/rubrics/key-files-drop";
@@ -223,7 +224,7 @@ export function KeyDraftFields({ state, disabled = false }: { state: KeyDraftSta
   const ids = useId();
   const locked = disabled || state.drafting;
   return (
-    <div className="space-y-2">
+    <DetailPanel title="Answer Key Draft" icon={FileText} description="Add the paper and key files to prepare a draft" className="[&>div:first-child_h3]:text-base" bodyClassName="space-y-2">
       <KeyFilesDrop
         id={`${ids}-files`}
         files={state.files}
@@ -247,7 +248,7 @@ export function KeyDraftFields({ state, disabled = false }: { state: KeyDraftSta
           onClick={() => void state.run()}
           disabled={locked || !state.files.length}
         >
-          {state.drafting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <FileText className="h-4 w-4" aria-hidden />}
+          {state.drafting ? <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> : <FileText className="size-4" aria-hidden strokeWidth={1.75} />}
           {state.reading
             ? "Reading the answer key…"
             : state.drafting
@@ -256,7 +257,7 @@ export function KeyDraftFields({ state, disabled = false }: { state: KeyDraftSta
                 ? "Draft again"
                 : "Draft the key"}
         </button>
-        <p className="text-xs text-slate-500" aria-live="polite">
+        <p className="text-xs text-fg-muted" aria-live="polite">
           {state.reading
             ? `Reading the answer key from "${state.reading.name}" - it is applied to the drafted key (the paper is not read again).`
             : state.drafting
@@ -268,7 +269,7 @@ export function KeyDraftFields({ state, disabled = false }: { state: KeyDraftSta
       </div>
       {state.error ? <Notice tone="error">{state.error}</Notice> : null}
       {state.draft ? <KeyDraftSummary draft={state.draft} /> : null}
-    </div>
+    </DetailPanel>
   );
 }
 
@@ -285,18 +286,18 @@ function KeyDraftSummary({ draft, className }: { draft: RubricDraft; className?:
       ? `all ${fmtNumber(facts.mcqs)} MCQs keyed`
       : `${fmtNumber(facts.keyed)} of ${fmtNumber(facts.mcqs)} MCQs keyed`;
   return (
-    <div className={cn("rounded-md border border-slate-200 bg-white p-3 text-sm", className)} aria-live="polite">
-      <p className="break-words font-medium text-slate-800">
+    <DetailPanel title="Draft Summary" icon={FileText} className={cn("[&>div:first-child_h3]:text-base", className)} action={<DetailTag tone="warn">Draft</DetailTag>}><div className="text-sm" aria-live="polite">
+      <p className="break-words font-medium text-heading">
         {content.name || "Untitled paper"}
-        {code ? <span className="font-normal text-slate-600"> · {code}</span> : null}
+        {code ? <span className="font-normal text-fg-muted">, {code}</span> : null}
       </p>
-      <p className="mt-0.5 text-xs text-slate-600">
-        {content.subject ? `${content.subject} · ` : ""}
-        {fmtNumber(facts.questions)} question{facts.questions === 1 ? "" : "s"} · {fmtNumber(facts.marks, 2)} marks ·{" "}
+      <p className="mt-0.5 text-xs text-fg-muted">
+        {content.subject ? `${content.subject}, ` : ""}
+        {fmtNumber(facts.questions)} question{facts.questions === 1 ? "" : "s"}, {fmtNumber(facts.marks, 2)} marks,{" "}
         {mcqText}
       </p>
       {facts.accepted.length ? (
-        <p className="mt-1 text-xs text-slate-600">
+        <p className="mt-1 text-xs text-fg-muted">
           More than one answer accepted (any of them scores full marks):{" "}
           {facts.accepted
             .slice(0, ACCEPTED_SHOWN)
@@ -306,42 +307,42 @@ function KeyDraftSummary({ draft, className }: { draft: RubricDraft; className?:
         </p>
       ) : null}
       {facts.bonus.length ? (
-        <p className="mt-1 text-xs text-slate-600">
+        <p className="mt-1 text-xs text-fg-muted">
           Bonus (full marks to everyone): {questionRefs(facts.bonus)}.
         </p>
       ) : null}
       {facts.unkeyed.length ? (
-        <p className="mt-1 text-xs text-amber-800">
+        <p className="mt-1 text-xs text-warn-700">
           No answer in the key for {questionRefs(facts.unkeyed)}. Add the answer-key file - the key cannot be used
           until every MCQ has an answer, accepted options or a bonus.
         </p>
       ) : null}
       {aiDrafted.length ? (
-        <p className="mt-1 text-xs text-slate-500">
+        <p className="mt-1 text-xs text-fg-muted">
           Expected answers drafted by AI for {questionRefs(aiDrafted)} - check them in the report.
         </p>
       ) : null}
       {warnings.length ? <DraftWarnings warnings={warnings} /> : null}
-    </div>
+    </div></DetailPanel>
   );
 }
 
 function DraftWarnings({ warnings }: { warnings: string[] }) {
   const rest = warnings.slice(WARNINGS_SHOWN);
   const item = (w: string, i: number) => (
-    <li key={i} className={cn("break-words", /^fix before/i.test(w) ? "text-rose-800" : "text-amber-900")}>
+    <li key={i} className={cn("break-words", /^fix before/i.test(w) ? "text-bad-600" : "text-warn-700")}>
       {w}
     </li>
   );
   return (
-    <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
-      <p className="font-medium text-amber-900">
+    <div className="mt-2 rounded-control border border-warn-500/40 bg-warn-50 px-3 py-2 text-xs">
+      <p className="font-medium text-warn-700">
         {warnings.length === 1 ? "Note from drafting" : `${warnings.length} notes from drafting`}
       </p>
       <ul className="mt-1 list-disc space-y-0.5 pl-4">{warnings.slice(0, WARNINGS_SHOWN).map(item)}</ul>
       {rest.length ? (
         <details className="mt-1">
-          <summary className="cursor-pointer text-amber-900 underline-offset-2 hover:underline">
+          <summary className="inline-flex min-h-11 sm:min-h-0 cursor-pointer items-center rounded-control text-warn-700 underline-offset-2 hover:underline focus-visible:outline-3 focus-visible:outline-focus">
             {rest.length} more
           </summary>
           <ul className="mt-1 list-disc space-y-0.5 pl-4">{rest.map((w, i) => item(w, i + WARNINGS_SHOWN))}</ul>

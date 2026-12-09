@@ -1,8 +1,9 @@
 "use client";
 
-import { Check, Copy, Link2, MessageCircle, ShieldAlert } from "lucide-react";
-import { useState } from "react";
-import { createDeliveries, downloadUrl, errorMessage } from "@/lib/api";
+import { Check, Copy, Link2, MessageCircle, TriangleAlert } from "lucide-react";
+import { useCallback, useState } from "react";
+import { createDeliveries, downloadUrl, errorMessage, getSubmissions } from "@/lib/api";
+import { useAsync } from "@/lib/use-async";
 import type { Delivery } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Modal, Notice, btnPrimary, btnSecondary, inputClass } from "./dialog";
@@ -28,8 +29,8 @@ function maskRecipient(raw: string): string {
 /** Never "sent": the PoC only records a blocked / simulated delivery and issues a signed link. */
 function deliveryHeadline(d: Pick<Delivery, "status">): string {
   return d.status === "BLOCKED_TEMPLATE_PENDING"
-    ? "Blocked - template awaiting Meta approval · NOT sent"
-    : "Simulated only · NOT sent";
+    ? "Blocked: the template is awaiting Meta approval, not sent"
+    : "Simulated only, not sent";
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -66,11 +67,11 @@ export function CopyButton({ text, label = "Copy link", className }: { text: str
         window.setTimeout(() => setState("idle"), 1800);
       }}
       className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
+        "inline-flex h-8 items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg transition-colors duration-150 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         className,
       )}
     >
-      {state === "copied" ? <Check className="h-3.5 w-3.5 text-lime-700" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
+      {state === "copied" ? <Check className="size-3.5 text-ok-600" aria-hidden strokeWidth={1.75} /> : <Copy className="size-3.5" aria-hidden strokeWidth={1.75} />}
       {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : label}
     </button>
   );
@@ -80,27 +81,27 @@ export function CopyButton({ text, label = "Copy link", className }: { text: str
 export function DeliveryResult({ delivery }: { delivery: Delivery }) {
   const link = delivery.download_url ? downloadUrl(delivery.download_url) : null;
   return (
-    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 [print-color-adjust:exact]">
+    <div className="rounded-control border border-warn-500/40 bg-warn-50 p-3 text-sm text-warn-700 [print-color-adjust:exact]">
       <p className="flex items-start gap-2 font-semibold">
-        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden />
+        <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn-700" strokeWidth={1.75} aria-hidden />
         <span>
           {deliveryHeadline(delivery)}
           {link ? (
             <span className="font-normal">
               {" "}
-              · secure download link issued
+             , secure download link issued
               {delivery.link_expires_at ? ` (expires ${fmtIST(delivery.link_expires_at)})` : ""}
             </span>
           ) : null}
         </span>
       </p>
-      <p className="mt-1 text-xs text-amber-900/80">
-        {delivery.recipient_masked ? `Recipient ${delivery.recipient_masked} · ` : ""}
-        Template {delivery.template_name || "—"} · {delivery.detail}
+      <p className="mt-1 text-xs text-warn-700">
+        {delivery.recipient_masked ? `Recipient ${delivery.recipient_masked}, ` : ""}
+        Template {delivery.template_name || "—"}, {delivery.detail}
       </p>
       {link ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-sm border border-amber-200 bg-white px-2 py-1 font-mono text-xs text-slate-600">
+          <code className="min-w-0 flex-1 truncate rounded-tag border border-warn-500/40 bg-surface px-2 py-1 font-mono text-xs text-fg-muted">
             {link}
           </code>
           <CopyButton text={link} />
@@ -134,6 +135,14 @@ export function WhatsAppDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Delivery[] | null>(null);
+  const idsKey = submissionIds.join(",");
+  const releaseCheck = useAsync(useCallback(async () => {
+    if (!open) return null;
+    const rows = await getSubmissions();
+    const released = new Set(rows.filter((row) => row.release_status === "RELEASED").map((row) => row.id));
+    return idsKey.split(",").filter(Boolean).map(Number).filter((id) => !released.has(id));
+  }, [open, idsKey]));
+  const canSend = !!releaseCheck.data && releaseCheck.data.length === 0;
 
   const close = () => {
     setRecipient("");
@@ -151,6 +160,7 @@ export function WhatsAppDialog({
   const count = submissionIds.length;
 
   async function submit() {
+    if (!canSend) return;
     setBusy(true);
     setError(null);
     try {
@@ -178,14 +188,14 @@ export function WhatsAppDialog({
       description={count > 1 ? `${count} reports` : studentName ? `${studentName}'s report` : undefined}
       footer={
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs text-slate-500">{SIMULATED_CAPTION}</p>
+          <p className="text-xs text-fg-muted">{SIMULATED_CAPTION}</p>
           <div className="flex justify-end gap-2">
             <button type="button" className={btnSecondary} onClick={close}>
               {results ? "Done" : "Cancel"}
             </button>
             {results ? null : (
-              <button type="button" className={btnPrimary} onClick={submit} disabled={busy || count === 0}>
-                <MessageCircle className="h-4 w-4" aria-hidden />
+              <button type="button" className={btnPrimary} onClick={submit} disabled={busy || count === 0 || !canSend}>
+                <MessageCircle className="size-4" aria-hidden strokeWidth={1.75} />
                 {busy ? "Recording…" : "Simulate delivery"}
               </button>
             )}
@@ -194,14 +204,17 @@ export function WhatsAppDialog({
       }
     >
       <div className="space-y-4">
+        {!results && releaseCheck.loading ? <p role="status" className="text-sm text-fg-muted">Checking released reports...</p> : null}
+        {!results && releaseCheck.data?.length ? <Notice tone="warn">Release the report first. Unreleased reports: {releaseCheck.data.join(", ")}.</Notice> : null}
+        {!results && releaseCheck.error ? <Notice tone="error">{errorMessage(releaseCheck.error)}</Notice> : null}
         <div>
-          <p className="mb-1.5 text-[13px] text-slate-500">
-            Template preview · 3ilens_report_ready_v1 (assumed)
+          <p className="mb-1.5 text-dense text-fg-muted">
+            Template preview, 3ilens_report_ready_v1 (assumed)
           </p>
-          <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
+          <div className="rounded-control border border-line bg-canvas p-3 text-sm leading-relaxed text-fg">
             {preview}
           </div>
-          <p className="mt-1 font-mono text-xs text-slate-500">{WHATSAPP_TEMPLATE}</p>
+          <p className="mt-1 font-mono text-xs text-fg-muted">{WHATSAPP_TEMPLATE}</p>
         </div>
 
         {results ? (
@@ -214,7 +227,7 @@ export function WhatsAppDialog({
           </div>
         ) : (
           <label className="block">
-            <span className="mb-1 block text-sm font-medium text-slate-700">Parent / guardian WhatsApp number</span>
+            <span className="mb-1 block text-sm font-medium text-fg">Parent / guardian WhatsApp number</span>
             <input
               type="tel"
               inputMode="tel"
@@ -224,11 +237,11 @@ export function WhatsAppDialog({
               value={recipient}
               onChange={(e) => setRecipient(e.target.value)}
             />
-            <span className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
-              <Link2 className="h-3.5 w-3.5" aria-hidden />
+            <span className="mt-1 flex items-center gap-1.5 text-xs text-fg-muted">
+              <Link2 className="size-3.5" aria-hidden strokeWidth={1.75} />
               {masked ? (
                 <>
-                  Stored masked as <span className="font-mono text-slate-700">{masked}</span>
+                  Stored masked as <span className="font-mono text-fg">{masked}</span>
                 </>
               ) : (
                 "Only a masked number is stored. Leave empty to issue the download link only."

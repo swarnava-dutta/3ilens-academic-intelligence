@@ -1,5 +1,8 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import { DetailDisclosure, DetailTag } from "./analytics/shared";
+import { DetailItems } from "./analytics/shared";
 import { CircleSlash, Clock3, Loader2, MoveRight, Plus, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -9,40 +12,40 @@ import { KIND_LABELS } from "@/components/students/format";
 import { deleteIntervention, errorCode, errorMessage } from "@/lib/api";
 import type { InterventionRecord, OutcomeStatus, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Notice, btnPrimary } from "./dialog";
+import { Notice, btnSecondary } from "./dialog";
 import { fmtIST, fmtNumber, fmtSigned } from "./format";
-import { SectionCard } from "./primitives";
+import { DetailPanel as FoldSection } from "./analytics/shared";
 import { RecordInterventionDialog } from "./record-intervention-dialog";
 
 const STATUS_LOOK: Record<OutcomeStatus, { label: string; Icon: LucideIcon; tone: string; title: string }> = {
   pending: {
     label: "Pending",
     Icon: Clock3,
-    tone: "bg-slate-100 text-slate-700",
+    tone: "bg-sunken text-fg",
     title: "No later test for this student yet.",
   },
   improved: {
     label: "Improved",
     Icon: TrendingUp,
-    tone: "bg-brand-lime-50 text-lime-800",
+    tone: "bg-ok-50 text-ok-600",
     title: "Topic mastery rose on the next test that covered the topic.",
   },
   flat: {
     label: "Flat",
     Icon: MoveRight,
-    tone: "bg-amber-50 text-amber-900",
+    tone: "bg-warn-50 text-warn-700",
     title: "Topic mastery barely changed on the next test that covered the topic.",
   },
   declined: {
     label: "Declined",
     Icon: TrendingDown,
-    tone: "bg-rose-50 text-rose-700",
+    tone: "bg-bad-50 text-bad-600",
     title: "Topic mastery fell on the next test that covered the topic.",
   },
   not_assessed: {
     label: "Not assessed",
     Icon: CircleSlash,
-    tone: "bg-slate-100 text-slate-700",
+    tone: "bg-sunken text-fg",
     title: "Later tests did not cover this topic.",
   },
 };
@@ -50,16 +53,16 @@ const STATUS_LOOK: Record<OutcomeStatus, { label: string; Icon: LucideIcon; tone
 function OutcomeStatusChip({ status }: { status: OutcomeStatus }) {
   const look = STATUS_LOOK[status] ?? STATUS_LOOK.pending;
   return (
-    <span
+    <DetailTag
       title={look.title}
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-tag px-1.5 py-0.5 text-xs font-medium",
         look.tone,
       )}
     >
-      <look.Icon className="h-3 w-3" aria-hidden />
+      <look.Icon className="size-3" aria-hidden />
       {look.label}
-    </span>
+    </DetailTag>
   );
 }
 
@@ -68,6 +71,7 @@ function pctText(n: number | null | undefined): string {
 }
 
 function RecordRow({ rec, onDeleted }: { rec: InterventionRecord; onDeleted: () => void }) {
+  const staff = useStaffRoutes();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,17 +93,17 @@ function RecordRow({ rec, onDeleted }: { rec: InterventionRecord; onDeleted: () 
     <li className="py-3 first:pt-0">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[15px] font-semibold text-brand-navy">{rec.topic}</p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-slate-600">
-            <span className="font-medium text-slate-700">{KIND_LABELS[rec.kind] ?? rec.kind}</span>
+          <p className="text-base font-semibold text-heading">{rec.topic}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-fg-muted">
+            <span className="font-medium text-fg">{KIND_LABELS[rec.kind] ?? rec.kind}</span>
             <span>
-              by {rec.applied_by} · {fmtIST(rec.applied_at)}
+              by {rec.applied_by}, {fmtIST(rec.applied_at)}
             </span>
-            <span>· {rec.hours !== null ? `${fmtNumber(rec.hours)} h` : "hours not recorded"}</span>
+            <span>, {rec.hours !== null ? `${fmtNumber(rec.hours)} h` : "hours not recorded"}</span>
             <span>
-              · compliance {rec.compliance !== null ? `${Math.round(rec.compliance * 100)}%` : "not recorded"}
+             , compliance {rec.compliance !== null ? `${Math.round(rec.compliance * 100)}%` : "not recorded"}
             </span>
-            <span>· source {rec.source}</span>
+            <span>, source {rec.source}</span>
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -111,16 +115,16 @@ function RecordRow({ rec, onDeleted }: { rec: InterventionRecord; onDeleted: () 
                 type="button"
                 onClick={() => void remove()}
                 disabled={busy}
-                className="inline-flex h-8 items-center gap-1 rounded-md bg-rose-700 px-2.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan disabled:opacity-60"
+                className="inline-flex h-11 sm:h-8 items-center gap-1 rounded-control bg-bad-600 px-2.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-bad-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-60"
               >
-                {busy ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : null}
+                {busy ? <Loader2 className="size-3 animate-spin" aria-hidden strokeWidth={1.75} /> : null}
                 Delete
               </button>
               <button
                 type="button"
                 onClick={() => setConfirming(false)}
                 disabled={busy}
-                className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+                className="h-11 sm:h-8 rounded-control border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg transition-colors duration-150 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 Cancel
               </button>
@@ -129,33 +133,33 @@ function RecordRow({ rec, onDeleted }: { rec: InterventionRecord; onDeleted: () 
             <button
               type="button"
               onClick={() => setConfirming(true)}
-              className="grid h-8 w-8 place-items-center rounded-md text-slate-500 transition-colors duration-150 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+              className="grid h-11 sm:h-8 w-11 sm:w-8 place-items-center rounded-control text-fg-muted transition-colors duration-150 hover:bg-bad-50 hover:text-bad-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               aria-label={`Delete the ${rec.topic} intervention`}
               title="Delete this record"
             >
-              <Trash2 className="h-4 w-4" aria-hidden />
+              <Trash2 className="size-4" aria-hidden strokeWidth={1.75} />
             </button>
           )}
         </div>
       </div>
-      <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{rec.action}</p>
-      {rec.note ? <p className="mt-1 text-xs text-slate-500">Note: {rec.note}</p> : null}
+      <DetailDisclosure className="mt-2" summary={`Recorded Action · ${rec.topic}`}><p className="whitespace-pre-wrap">{rec.action}</p></DetailDisclosure>
+      {rec.note ? <DetailDisclosure className="mt-1" summary="Intervention Note">{rec.note}</DetailDisclosure> : null}
 
       {o ? (
-        <div className="mt-2 space-y-1 border-l-2 border-slate-300 pl-3 text-sm text-slate-700">
+        <div className="mt-2 space-y-1 border-t border-line-soft pt-2 text-sm text-fg">
           <p>
-            Topic mastery baseline <span className="font-semibold tabular-nums">{pctText(o.baseline_mastery)}</span> →{" "}
+            Topic mastery baseline <span className="font-semibold tabular-nums">{pctText(o.baseline_mastery)}</span> to{" "}
             <span className="font-semibold tabular-nums">{pctText(o.follow_up_mastery)}</span> on{" "}
             <Link
-              href={`/report/${o.follow_up_submission_id}`}
-              className="rounded-sm font-medium text-brand-cyan-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+              href={staff.report(o.follow_up_submission_id)}
+              className="rounded-tag font-medium text-accent-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               {o.follow_up_test}
             </Link>{" "}
             (<span className="font-semibold tabular-nums">{fmtSigned(o.mastery_change)} pts</span>)
           </p>
           {o.predicted_gain_pct !== null ? (
-            <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
               <span>
                 predicted {fmtSigned(o.predicted_gain_pct)} pts
                 {o.roi_accuracy !== null ? `, actual/predicted ${fmtNumber(o.roi_accuracy, 2)}` : ""}
@@ -165,9 +169,9 @@ function RecordRow({ rec, onDeleted }: { rec: InterventionRecord; onDeleted: () 
           ) : null}
         </div>
       ) : rec.predicted_gain_pct !== null ? (
-        <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+        <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
           <span>
-            Baseline {pctText(rec.baseline_mastery)} · predicted {fmtSigned(rec.predicted_gain_pct)} pts after{" "}
+            Baseline {pctText(rec.baseline_mastery)}, predicted {fmtSigned(rec.predicted_gain_pct)} pts after{" "}
             {rec.hours !== null ? `${fmtNumber(rec.hours)} h` : "the planned hours"}
           </span>
           <IllustrativePill />
@@ -190,13 +194,13 @@ export function InterventionsPanel({ result }: { result: Result }) {
   const records = [...list].sort((a, b) => b.applied_at.localeCompare(a.applied_at) || b.id - a.id);
 
   return (
-    <SectionCard
+    <FoldSection
       id="interventions-log"
-      title="Intervention log"
+      title="Intervention Log"
       description="What was done for each topic, and the topic's mastery on the next test that covered it."
       action={
-        <button type="button" className={btnPrimary} onClick={() => setOpen(true)} disabled={result.topic_mastery.length === 0}>
-          <Plus className="h-4 w-4" aria-hidden />
+        <button type="button" className={btnSecondary} onClick={() => setOpen(true)} disabled={result.topic_mastery.length === 0}>
+          <Plus className="size-4" aria-hidden strokeWidth={1.75} />
           Record intervention
         </button>
       }
@@ -207,13 +211,13 @@ export function InterventionsPanel({ result }: { result: Result }) {
         </Notice>
       ) : null}
       {records.length === 0 ? (
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-fg-muted">
           No interventions recorded for this result yet. Record one after acting on a nudge or a priority topic; the next
           test that covers the topic shows whether it moved.
         </p>
       ) : (
-        <ul className="divide-y divide-slate-200">
-          {records.map((rec) => (
+        <ul className="divide-y divide-line-soft">
+          <DetailItems>{records.map((rec) => (
             <RecordRow
               key={rec.id}
               rec={rec}
@@ -223,12 +227,12 @@ export function InterventionsPanel({ result }: { result: Result }) {
               }}
             />
           ))}
-        </ul>
+        </DetailItems></ul>
       )}
-      <p className="mt-3 text-xs text-slate-500">
+      <Notice tone="info" className="mt-3">
         Observational: students and topics were not randomised, so a change is not proof the intervention caused it.
-        Predicted gains come from the illustrative effort-response model.
-      </p>
+        Predicted gains are estimates from the study planner.
+      </Notice>
 
       <RecordInterventionDialog
         open={open}
@@ -241,6 +245,6 @@ export function InterventionsPanel({ result }: { result: Result }) {
           setList((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)]);
         }}
       />
-    </SectionCard>
+    </FoldSection>
   );
 }

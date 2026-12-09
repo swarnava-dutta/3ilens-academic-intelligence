@@ -35,6 +35,8 @@ from sqlalchemy import func, select
 import analytics
 import bloom
 import hashing
+import attempt_scope
+import visibility
 import insights
 import marking
 from analytics import num as _num
@@ -61,10 +63,9 @@ FATIGUE_HIGH_BLANK_JUMP = 0.35
 MIN_FATIGUE_ANSWERED = 5
 FATIGUE_NOTE = "Needs at least 6 questions (this test has {n})"
 FATIGUE_RECOMMENDATION = (
-    "Endurance practice: 2 full-length timed mocks per week; in one of them start from the last section; "
-    "take a 60-second reset at the two-thirds mark; track accuracy per third."
+    "Review the missed questions in the last third of the paper and practise those topics in another assessment."
 )
-NO_FATIGUE_RECOMMENDATION = "No end-of-paper fatigue at the default thresholds; keep the current pacing."
+NO_FATIGUE_RECOMMENDATION = "Accuracy by position in the paper is similar at the default thresholds."
 
 # --- memorisation vs transfer (FR-4.11) ---------------------------------------------------
 TRANSFER_LOW = 40.0
@@ -85,7 +86,7 @@ TRANSFER_ADVICE = {
         "Application is ahead of recall in {concept}: revise definitions and key facts so easy recall marks "
         "are not dropped."
     ),
-    "transferable": "{concept} transfers: recall and application are both secure - maintain with mixed timed practice.",
+    "transferable": "{concept} transfers: recall and application are both secure - maintain with mixed practice.",
     "developing": "{concept} is developing: keep practising recall and application items side by side.",
 }
 
@@ -209,7 +210,7 @@ def _topic_advice(topic: str, risk: str, *, wrong: int, attempted: int, lost: fl
     if risk == "high":
         return (
             f"Over-attempting {topic}: {wrong} wrong of {attempted} attempted (-{lost:g} marks). Attempt only when "
-            f"you can eliminate at least 2 options (>= 50% sure); drill {topic} MCQs untimed first."
+            f"you can eliminate at least 2 options (>= 50% sure); drill {topic} MCQs first."
         )
     if risk == "medium":
         return f"Careful with {topic}: eliminate at least one option before answering (>= 34% sure)."
@@ -496,9 +497,8 @@ def fatigue_profile(
             reasons.append(f"Blank rate rose {within_blank * 100:.0f} pts from the first half to the second "
                            "within subjects")
     else:
-        verb = _moved(-drop)
-        reasons = [f"Accuracy {verb} in {span}{adj_text}" if verb != "held steady"
-                   else f"Accuracy held steady in {span}{adj_text}"]
+        reasons = [f"Accuracy in the last third of the paper ({span}): {late_acc:.0%}, "
+                   f"against {early_acc:.0%} earlier{adj_text}"]
         if not comparable:
             reasons[0] += " - too few answered questions on one side to judge"
         if jump > 0:
@@ -719,11 +719,12 @@ def _rubric_peers(db: Any, rubric_id: int | None) -> list[list[dict[str, Any]]]:
     rows = db.scalars(
         select(EvaluationResult.question_evaluations)
         .join(StudentSubmission, EvaluationResult.submission_id == StudentSubmission.id)
-        .where(StudentSubmission.rubric_id == rubric_id, StudentSubmission.status == SubmissionStatus.COMPLETED)
+        .where(StudentSubmission.rubric_id == rubric_id, StudentSubmission.status == SubmissionStatus.COMPLETED,
+               visibility.staff_visible_clause())
         .order_by(StudentSubmission.created_at.desc())
         .limit(PEER_CAP)
     ).all()
-    return [list(r or []) for r in rows]
+    return [list(r or []) for r in rows if not attempt_scope.is_partial_counts(analytics.outcome_counts(r or []))]
 
 
 def _peer_stats(db: Any, rubric_id: int | None) -> tuple[dict[int, float] | None, int]:
@@ -738,7 +739,8 @@ def _peer_stats(db: Any, rubric_id: int | None) -> tuple[dict[int, float] | None
     token = tuple(db.execute(
         select(func.count(), func.max(EvaluationResult.id), func.max(StudentSubmission.updated_at))
         .join(StudentSubmission, EvaluationResult.submission_id == StudentSubmission.id)
-        .where(StudentSubmission.rubric_id == rubric_id, StudentSubmission.status == SubmissionStatus.COMPLETED)
+        .where(StudentSubmission.rubric_id == rubric_id, StudentSubmission.status == SubmissionStatus.COMPLETED,
+               visibility.staff_visible_clause())
     ).one())
     key = (str(db.get_bind().url), rubric_id)
     cached = _PEER_STATS.get(key)
@@ -882,7 +884,7 @@ def cohort_extras(db: Any, *, pairs: list[tuple[Any, Any]], rubrics: dict[int, A
             ),
         }
     else:
-        notes.append(f"Fatigue needs at least {MIN_FATIGUE_QUESTIONS} questions per test")
+        notes.append(f"Accuracy by position needs at least {MIN_FATIGUE_QUESTIONS} questions per test")
 
     # --- transfer ---
     tr_rows = [(sub, p["transfer"]) for sub, p in profiles if p["transfer"]]

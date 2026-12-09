@@ -18,7 +18,7 @@ from database import Batch, EvaluationResult, Rubric, StudentSubmission, Submiss
 DAYS = (120, 45, 14, 5)
 EXPECTED_MODES = {120: "broad", 45: "focused", 14: "revision", 5: "consolidation"}
 
-# The 10 V5 sample topics (subject, illustrative exam marks) and student A02's mastery profile.
+# The 10 V5 sample topics (subject, measured exam marks) and student A02's mastery profile.
 V5_TOPICS = [
     ("Genetics", "Biology"), ("Human Physiology", "Biology"), ("Cell Biology", "Biology"),
     ("Organic Chemistry", "Chemistry"), ("Ecology", "Biology"), ("Electrostatics", "Physics"),
@@ -187,10 +187,10 @@ def test_engine_rows_follow_the_formula_and_the_matrix():
     result, rubric, batch = _ten_topic_profile("A02")
     plan = analytics.build_study_plan(result=result, rubric=rubric, batch=batch, days_to_exam=45)
     genetics = next(t for t in plan["topics"] if t["topic"] == "Genetics")
-    assert genetics["exam_marks"] == 24 and genetics["chapter"] == "Genetics"
+    assert genetics["exam_marks"] == 42.76 and genetics["chapter"] == "Genetics"
     assert genetics["effort_hours"] == 6  # 44% mastery -> the matrix from_mid band
-    assert genetics["gain_marks"] == pytest.approx(24 * (85 - 44) / 100, abs=0.01)
-    assert genetics["time_factor"] == pytest.approx(1 + 0.12 * 24 / 26, abs=0.001)
+    assert genetics["gain_marks"] == pytest.approx(42.76 * (85 - 44) / 100, abs=0.01)
+    assert genetics["time_factor"] == pytest.approx(1 + 0.12 * 42.76 / 21.76, abs=0.001)
     assert genetics["roi"] == pytest.approx(genetics["gain_marks"] * genetics["time_factor"] / 6, abs=0.01)
     for t in plan["topics"]:
         assert 0 <= t["gain_low"] <= t["gain_marks"] <= t["gain_high"]
@@ -219,11 +219,18 @@ def test_short_runway_pro_rates_the_weekly_hours():
 
 def test_effort_flags_over_investing_on_a_small_secure_chapter():
     result, rubric, batch = _ten_topic_profile("A01")
+    # Ecology is a measured unit rollup; use a small syllabus chapter at the same secure mastery.
+    for rows in (result.topic_mastery, result.question_evaluations, rubric.content["questions"]):
+        for row in rows:
+            if row["topic"] == "Ecology":
+                row["topic"] = "The Living World"
+                if "chapter" in row:
+                    row["chapter"] = "The Living World"
     plan = analytics.build_study_plan(result=result, rubric=rubric, batch=batch, days_to_exam=45)
     flags = {f["topic"]: f for f in plan["effort_flags"]}
-    assert flags["Ecology"]["kind"] == "over_investing"  # 88% on a 13-mark chapter
-    assert "20-minute weekly refresher" in flags["Ecology"]["message"]
-    assert f"#1 {plan['focus'][0]['topic']}" in flags["Ecology"]["message"]
+    assert flags["The Living World"]["kind"] == "over_investing"  # 88% on a 2.44-mark chapter
+    assert "20-minute weekly refresher" in flags["The Living World"]["message"]
+    assert f"#1 {plan['focus'][0]['topic']}" in flags["The Living World"]["message"]
 
 
 def test_projected_score_is_illustrative_and_ordered():
@@ -234,7 +241,7 @@ def test_projected_score_is_illustrative_and_ordered():
     assert projection["current"] == analytics.percentage(result)
     assert projection["low"] <= projection["expected"] <= projection["high"] <= 100
     assert projection["expected"] > projection["current"]
-    assert plan["calibrated"] is False and plan["matrix_version"] == "neet-matrix-illustrative-2026.11"
+    assert plan["calibrated"] is False and plan["matrix_version"] == "neet-pyq-2022-2026-5p"
 
 
 def test_explanation_shows_the_arithmetic_with_mastery_marks_and_days():

@@ -9,6 +9,14 @@ from typing import Any
 
 CHUNK = 1024 * 1024
 STUDENT_REF_MAX = 160
+EMAIL_MAX = 160
+EMAIL_PATTERN = r"^[^\s@]+@[^\s@]+\.[^\s@]+$"
+
+
+def normalize_email(value: str) -> str | None:
+    """The sign-up email rule, shared by assignment recipients and trusted student identity."""
+    email = value.strip().lower()
+    return email if len(email) <= EMAIL_MAX and re.fullmatch(EMAIL_PATTERN, email) else None
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -66,6 +74,15 @@ def student_ref_for(name: str, roll_no: str | None = None) -> str:
 def student_key(sub: Any) -> str:
     """A submission's stable student key: its stored ref, else a slug of its name (student_ref_for)."""
     return getattr(sub, "student_ref", None) or student_ref_for(sub.student_name)
+
+
+def pending_action_key(student_key: str, kind: str, chapter: str | None,
+                       subject: str | None, title: str) -> str:
+    """One pending action per student, kind and chapter (or subject). The title is part of the
+    identity only when there is neither: report titles embed per-report counts ("behind the 8 you
+    skipped"), so the same chapter deferred from two reports must not become two actions."""
+    identity = [student_key, kind, chapter, subject] if chapter or subject else [student_key, kind, chapter, subject, title]
+    return sha256_bytes(json.dumps(identity, ensure_ascii=True).encode("utf-8"))
 
 
 def short_hash(value: str | None, length: int = 8) -> str:

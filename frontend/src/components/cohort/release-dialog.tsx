@@ -1,10 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { BadgeCheck, Loader2 } from "lucide-react";
-import { errorMessage, releaseResult } from "@/lib/api";
+import { BadgeCheck, CircleX, LoaderCircle } from "lucide-react";
+import { Checkbox } from "@/components/ui";
+import { useOptionalSession } from "@/components/shell/session-context";
+import { errorMessage } from "@/lib/api";
+import { releaseAsStaff } from "@/lib/gated-api";
+import type { ReleaseCheckId } from "@/lib/types";
 import { pct1, plural } from "@/lib/format";
-import { btnPrimary, btnSecondary, Dialog, fieldClass } from "./dialog";
+import { btnPrimary, btnSecondary, Dialog } from "./dialog";
 
 export interface ReleaseTarget {
   submission_id: number;
@@ -23,12 +27,14 @@ function ReleaseForm({
   onClose: () => void;
   onReleased: (count: number) => void;
 }) {
-  const [reviewer, setReviewer] = useState("");
+  const reviewer = useOptionalSession()?.name ?? "";
   const [checked, setChecked] = useState(false);
+  const [incomplete, setIncomplete] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set(rows.map((row) => row.submission_id)));
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<Set<number>>(() => new Set());
   const [failures, setFailures] = useState<{ name: string; message: string }[]>([]);
-  const pending = rows.filter((r) => !done.has(r.submission_id));
+  const pending = rows.filter((r) => selected.has(r.submission_id) && !done.has(r.submission_id));
 
   async function submit() {
     const name = reviewer.trim();
@@ -37,9 +43,11 @@ function ReleaseForm({
     setFailures([]);
     const ok = new Set(done);
     const failed: { name: string; message: string }[] = [];
+    const confirmations: ReleaseCheckId[] = ["key_checked", "hard_to_read_checked"];
+    if (incomplete) confirmations.push("incomplete_attempt_ok");
     for (const row of pending) {
       try {
-        await releaseResult(row.submission_id, { reviewer_name: name, note: null });
+        await releaseAsStaff(row.submission_id, { note: null, confirmations });
         ok.add(row.submission_id);
       } catch (err) {
         failed.push({ name: row.student_name, message: errorMessage(err) });
@@ -71,7 +79,11 @@ function ReleaseForm({
             disabled={saving || !pending.length || !checked || !reviewer.trim()}
             className={btnPrimary}
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <BadgeCheck className="h-4 w-4" aria-hidden />}
+            {saving ? (
+              <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.75} aria-hidden />
+            ) : (
+              <BadgeCheck className="size-4" strokeWidth={1.75} aria-hidden />
+            )}
             {failures.length && done.size ? "Retry the rest" : `Release ${plural(pending.length, "report")}`}
           </button>
         </div>
@@ -85,44 +97,44 @@ function ReleaseForm({
           void submit();
         }}
       >
-        <ul className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200">
+        <ul className="max-h-56 divide-y divide-line-soft overflow-y-auto rounded-control border border-line">
           {rows.map((r) => (
-            <li key={r.submission_id} className="flex items-baseline justify-between gap-3 px-3 py-1.5">
-              <span className="min-w-0 truncate text-slate-800">{r.student_name}</span>
-              <span className="text-xs tabular-nums text-slate-600">
-                {done.has(r.submission_id) ? "released" : pct1(r.pct)}
+            <li key={r.submission_id} className="flex items-center justify-between gap-3 px-3 py-1.5">
+              <Checkbox label={r.student_name} checked={selected.has(r.submission_id)} disabled={saving || done.has(r.submission_id)}
+                onChange={(e) => {
+                  const ticked = e.target.checked;
+                  setSelected((previous) => {
+                    const next = new Set(previous);
+                    if (ticked) next.add(r.submission_id); else next.delete(r.submission_id);
+                    return next;
+                  });
+                }} />
+              <span className="text-xs tabular-nums text-fg-muted">
+                {done.has(r.submission_id) ? "released" : !selected.has(r.submission_id) ? "Held back" : pct1(r.pct)}
               </span>
             </li>
           ))}
         </ul>
         {isDemo ? (
-          <p className="text-xs text-slate-600">Synthetic demo sheets: releasing them only demonstrates the gate.</p>
+          <p className="text-xs text-fg-muted">Synthetic demo sheets: releasing them only demonstrates the gate.</p>
         ) : null}
-        <div className="space-y-1.5">
-          <label htmlFor={`${formId}-by`} className="block text-[13px] font-medium text-slate-700">
-            Reviewer name
-          </label>
-          <input
-            id={`${formId}-by`}
-            value={reviewer}
-            onChange={(e) => setReviewer(e.target.value)}
-            maxLength={120}
-            required
-            autoComplete="name"
-            className={fieldClass}
-          />
-        </div>
+        <p className="text-sm text-heading">Reviewer: {reviewer || "Sign in as institute staff"}</p>
+        <p className="text-xs text-fg-muted">Clear a student&apos;s checkbox to hold their report back.</p>
         <label className="flex cursor-pointer items-start gap-2.5">
           <input
             type="checkbox"
             checked={checked}
             onChange={(e) => setChecked(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-brand-navy"
+            className="mt-0.5 size-4 accent-accent-600"
           />
-          <span className="text-slate-700">I have checked these marks and the answer key; release them to students.</span>
+          <span className="text-fg">I have checked these marks and the answer key; release them to students.</span>
         </label>
+        <Checkbox label="Also release incomplete attempts" checked={incomplete} disabled={saving}
+          onChange={(e) => setIncomplete(e.target.checked)} />
         {failures.length ? (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">
+          <div role="alert" className="flex items-start gap-2 text-heading">
+            <CircleX className="mt-0.5 size-4 shrink-0 text-bad-600" strokeWidth={1.75} aria-hidden />
+            <div>
             <p className="font-medium">
               {done.size ? `Released ${plural(done.size, "report")}; ` : ""}
               {plural(failures.length, "report")} could not be released:
@@ -134,6 +146,7 @@ function ReleaseForm({
                 </li>
               ))}
             </ul>
+            </div>
           </div>
         ) : null}
       </form>

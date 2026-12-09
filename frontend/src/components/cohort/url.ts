@@ -5,7 +5,7 @@ import { useCallback, useMemo } from "react";
 import { URGENCIES } from "@/components/shared/urgency-badge";
 import type { CohortItemFlag, Urgency } from "@/lib/types";
 
-const TABS = ["students", "chapters", "questions", "behaviour", "progress"] as const;
+const TABS = ["overview", "students", "chapters", "questions", "behaviour", "progress"] as const;
 export type CohortTab = (typeof TABS)[number];
 
 const FLAGS: CohortItemFlag[] = ["possible_key_error", "hard", "often_skipped", "weak_discrimination"];
@@ -42,8 +42,13 @@ function readCohortParams(params: { get(name: string): string | null }): CohortP
     batchId: positiveId(params.get("batch_id")),
     rubricId: positiveId(params.get("rubric_id")),
     view: params.get("view") === "all" ? "all" : null,
-    // Students is the default tab, so back-compat ?urgency / ?topic links land on it.
-    tab: (TABS as readonly string[]).includes(tab ?? "") ? (tab as CohortTab) : "students",
+    tab: (TABS as readonly string[]).includes(tab ?? "")
+      ? (tab as CohortTab)
+      : urgency || topic || params.get("release") === "provisional"
+        ? "students"
+        : flag || params.get("chapter")
+          ? "questions"
+          : "overview",
     urgency: urgency && (URGENCIES as string[]).includes(urgency) ? (urgency as Urgency) : null,
     chapter: topic ? topic : null,
     notReleased: params.get("release") === "provisional",

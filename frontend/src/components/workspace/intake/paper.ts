@@ -95,13 +95,13 @@ export function matchLine(match: RubricMatch): string {
   return `Matches the answer key in use (${match.matched} of ${match.compared} questions compared)`;
 }
 
-/** "Sheet: Code P · Key: Code A" (null when neither side names a code / set). */
+/** "Sheet: Code P, Key: Code A" (null when neither side names a code / set). */
 export function codesLine(match: RubricMatch): string | null {
   const parts = [
     match.sheet_code ? `Sheet: ${match.sheet_code}` : null,
     match.rubric_code ? `Key: ${match.rubric_code}` : null,
   ].filter((p): p is string => !!p);
-  return parts.length ? parts.join(" · ") : null;
+  return parts.length ? parts.join(", ") : null;
 }
 
 /** Both sides name a code / set and they share none ("A" and "A/P/W" are one booklet family). */
@@ -195,7 +195,7 @@ export function matchTag(match: RubricMatch | null | undefined, held = false): M
       : "held for faculty review unless its answers map to the key";
   return shown.verdict === "mismatch"
     ? { label: "Different paper", tone: "rose", hint: `Not the answer key's paper${codes ? ` (${codes})` : ""} - ${after}.`, detail }
-    : { label: "Other code / set", tone: "amber", hint: `Same questions, other numbers${codes ? ` (${codes})` : ""} - ${after}.`, detail };
+    : { label: "Another code or set", tone: "amber", hint: `Same questions, other numbers${codes ? ` (${codes})` : ""} - ${after}.`, detail };
 }
 
 /** Runs at most `limit` tasks at once; extra tasks wait in order. */

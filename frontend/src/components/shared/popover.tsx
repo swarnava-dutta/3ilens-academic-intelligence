@@ -1,12 +1,15 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { menuRow, overlay } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 
+/** Space kept between an open panel and the edge of the window. */
+const EDGE = 8;
+
 /** Menu item classes (links and buttons inside a Popover). */
-export const menuItem =
-  "flex min-h-10 w-full items-center gap-2 rounded-sm px-3 py-2 text-left text-sm text-slate-700 transition-colors duration-150 hover:bg-slate-50 hover:text-brand-navy focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-cyan";
+export const menuItem = cn(menuRow, "disabled:cursor-not-allowed disabled:opacity-60");
 
 /**
  * A button that toggles a small panel (Export menu, More filters, the drawer's More menu, the
@@ -40,6 +43,7 @@ export function Popover({
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const buttonId = `${panelId}-button`;
   // By id, not a ref: close() is handed to render-time children.
@@ -65,6 +69,24 @@ export function Popover({
     };
   }, [open, buttonId]);
 
+  // `align` is a preference: a panel that would cross the window's edge (a right-aligned menu under a
+  // button that sits at the left on a phone) opens from the other side instead.
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!open || !el) return;
+    el.style.left = "";
+    el.style.right = "";
+    const r = el.getBoundingClientRect();
+    const width = document.documentElement.clientWidth;
+    if (r.left < EDGE) {
+      el.style.left = "0px";
+      el.style.right = "auto";
+    } else if (r.right > width - EDGE) {
+      el.style.right = "0px";
+      el.style.left = "auto";
+    }
+  }, [open]);
+
   const close = () => {
     setOpen(false);
     focusButton();
@@ -86,14 +108,17 @@ export function Popover({
         {icon}
         {label}
         {chevron ? (
-          <ChevronDown className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
+          <ChevronDown className={cn("size-4 transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")} strokeWidth={1.75} aria-hidden />
         ) : null}
       </button>
       {open ? (
         <div
+          ref={panel}
           id={panelId}
+          data-surface="light"
           className={cn(
-            "absolute top-full z-30 mt-1 min-w-56 rounded-md border border-slate-200 bg-white p-1 shadow-lg print:hidden",
+            overlay,
+            "absolute top-full z-30 mt-1 max-w-[calc(100vw-2rem)] min-w-56 print:hidden",
             align === "right" ? "right-0" : "left-0",
             panelClassName,
           )}

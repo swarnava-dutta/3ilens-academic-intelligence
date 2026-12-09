@@ -22,6 +22,9 @@ SUBMISSION_KEYS = {
     "review_reason",
     # the rubric row's content hash, sent back with rubric_id on the next upload
     "rubric_hash",
+    "origin", "shared_with_institute", "withheld", "test_id", "assignment_id",
+    "self_reported_started_at", "self_reported_finished_at", "test_conditions", "low_confidence_answers",
+    "partial_attempt",
 }
 COHORT_KEYS = {
     "institution", "batch", "total_submissions", "completed", "processing", "human_review", "failed",
@@ -485,7 +488,7 @@ def test_results_202_for_pending_submission(client, db_session):
     response = client.get(f"/api/results/{sub.id}")
     assert response.status_code == 202
     body = response.json()
-    assert set(body) == {"status", "detail", "submission", "processing_log"}
+    assert set(body) == {"status", "detail", "submission", "processing_log", "withheld"}
     assert body["processing_log"] == []
     assert body["status"] == "PENDING"
     assert body["detail"]
@@ -712,7 +715,7 @@ def test_cohort_filters_and_extras_on_the_demo_cohort(demo_data, client):
     assert len(cohort["at_risk"]) == 4 and all(r["reasons"] for r in cohort["at_risk"])
     assert cohort["filters"] == {"batch_id": None, "rubric_id": None, "urgency": None, "topic": None}
     assert len(cohort["rubric_versions"]) == 1 and cohort["mixed_rubrics"] is False
-    assert cohort["excluded"] == {"review": ["Aditya Kulkarni"], "failed": [], "processing": []}
+    assert cohort["excluded"] == {"review": ["Aditya Kulkarni"], "failed": [], "processing": [], "incomplete": []}
     released = len(getattr(seed, "DEMO_RELEASED", ()))  # demo faculty sign-offs
     assert cohort["release_counts"] == {"provisional": 12 - released, "released": released}
     assert cohort["operations"]["target_inr"] == 5 and cohort["operations"]["dlq_count"] == 0

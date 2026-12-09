@@ -1,70 +1,72 @@
-import type { ReactNode } from "react";
+import { BandSkeleton, Skeleton } from "@/components/ui/states";
+import { panel } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 
-function Block({ className }: { className?: string }) {
-  return <div className={cn("rounded-sm bg-slate-200/70", className)} />;
-}
-
-function CardShell({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("rounded-md border border-slate-200 bg-white p-5 sm:p-6", className)}>{children}</div>;
-}
-
-/** Layout-matched placeholder for the Student Intelligence Report. No hooks: safe in Server Components. */
-export function ReportSkeleton() {
+function PanelShape({ rows, className }: { rows: number; className?: string }) {
   return (
-    <div className="space-y-6 motion-safe:animate-pulse" role="status" aria-live="polite">
-      <span className="sr-only">Loading the Student Intelligence Report…</span>
-
-      <CardShell>
-        <Block className="h-3 w-48" />
-        <Block className="mt-4 h-3 w-56" />
-        <Block className="mt-2 h-7 w-72 max-w-full" />
-        <div className="mt-5 flex flex-wrap gap-8 border-t border-slate-200 pt-3">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="space-y-1.5">
-              <Block className="h-3 w-16" />
-              <Block className="h-4 w-32" />
+    <div className={cn(panel, "p-4", className)}>
+      <Skeleton className="h-4 w-44 max-w-full" />
+      <Skeleton className="mt-2 h-3 w-72 max-w-full" />
+      <div className="mt-4 space-y-3">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="flex items-start gap-3">
+            <Skeleton className="size-6 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-2/3" />
+              <Skeleton className="h-3 w-full" />
             </div>
-          ))}
-        </div>
-      </CardShell>
-
-      <div
-        className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-slate-200 bg-slate-200 md:grid-cols-3 xl:grid-cols-6"
-        aria-hidden
-      >
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="space-y-2 bg-white px-4 py-3">
-            <Block className="h-3 w-20" />
-            <Block className="h-6 w-16" />
-            <Block className="h-3 w-24" />
           </div>
         ))}
       </div>
+    </div>
+  );
+}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5" aria-hidden>
-        <CardShell className="lg:col-span-3">
-          <Block className="h-4 w-40" />
-          <div className="mt-6 space-y-5">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i} className="space-y-2">
-                <div className="flex justify-between">
-                  <Block className="h-3 w-48" />
-                  <Block className="h-3 w-10" />
-                </div>
-                <Block className="h-2 w-full" />
+/**
+ * Static placeholder shaped like the report (header, notice, summary band, the tab row, then the
+ * focal panel beside the marks-lost panel and the side column). No pulse or shimmer; no hooks, so it
+ * is safe in Server Components and as the route's prerendered shell.
+ */
+export function ReportSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <span role="status" className="sr-only">
+        Loading the student report
+      </span>
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between" aria-hidden>
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-40 max-w-full" />
+          <Skeleton className="h-6 w-56 max-w-full" />
+          <Skeleton className="h-3.5 w-64 max-w-full" />
+        </div>
+        <div className="flex gap-2">
+          <Skeleton className="h-9 w-48" />
+          <Skeleton className="h-9 w-32" />
+        </div>
+      </div>
+      <Skeleton className="h-10 w-full rounded-control" />
+      <BandSkeleton label="Loading the score" />
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5" aria-hidden>
+        {Array.from({ length: 5 }, (_, i) => (
+          <Skeleton key={i} className="h-[42px] rounded-control" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 items-start gap-3 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(205px,16.7%)]" aria-hidden>
+        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)]">
+          <PanelShape rows={4} />
+          <div className={cn(panel, "p-4")}>
+            <Skeleton className="h-4 w-40" />
+            <div className="mt-4 flex items-center gap-5">
+              <Skeleton className="size-32 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-3 w-full" />
+                <Skeleton className="h-3 w-5/6" />
+                <Skeleton className="h-3 w-2/3" />
               </div>
-            ))}
+            </div>
           </div>
-        </CardShell>
-        <CardShell className="lg:col-span-2">
-          <Block className="h-4 w-28" />
-          <div className="mt-6 space-y-3">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <Block key={i} className="h-4 w-full" />
-            ))}
-          </div>
-        </CardShell>
+        </div>
+        <PanelShape rows={3} />
       </div>
     </div>
   );

@@ -64,10 +64,14 @@ function flash(el: HTMLElement): void {
   window.setTimeout(() => el.classList.remove("sair-flash"), 1900);
 }
 
-/** The fold that holds a deep-linked element: #q-51 -> questions, #page-3 -> pages, #more-x -> itself. */
+/**
+ * The fold that holds a deep-linked element: #q-51 -> questions, #page-3 -> pages, #release-gate (the
+ * Cohort's "Review and release" links) -> review, #more-x -> itself.
+ */
 export function foldForHash(hash: string): string | null {
   if (/^q-\d+$/.test(hash)) return FOLD.questions;
   if (/^page-\d+$/.test(hash)) return FOLD.pages;
+  if (hash === "release-gate") return FOLD.review;
   if ((Object.values(FOLD) as string[]).includes(hash)) return hash;
   return null;
 }
@@ -88,11 +92,11 @@ function whenMounted(id: string, found: (el: HTMLElement) => void, tries = 40): 
   if (tries > 0) window.setTimeout(() => whenMounted(id, found, tries - 1), 50);
 }
 
-/** Open a fold, then scroll to it once its content has mounted. */
+/** Open a fold (or the fold that holds #id), then scroll to #id once it has mounted. */
 export function openFoldAndScroll(id: string): void {
-  openFold(id);
+  openFold(foldForHash(id) ?? id);
   replaceHash(id);
-  window.setTimeout(() => scrollToId(id), 60);
+  window.setTimeout(() => whenMounted(id, () => scrollToId(id)), 60);
 }
 
 /** Question asked for before its (paginated, lazily mounted) list existed. */

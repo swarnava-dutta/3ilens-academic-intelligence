@@ -6,14 +6,24 @@ checks both the names here and every live payload). Every field added after v1 h
 default, so rows stored by older builds still serialise."""
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Literal, get_args
+from datetime import date, datetime, timedelta, timezone
+from typing import Annotated, Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 import bloom
 import insights
 import marking
+from hashing import EMAIL_MAX, EMAIL_PATTERN
 
 
 # --------------------------------------------------------------------------- #
@@ -356,6 +366,13 @@ class RubricQuestionIn(BaseModel):
 MAX_RUBRIC_QUESTIONS = 200
 
 
+class ExamMetaIn(BaseModel):
+    exam: str | None = Field(default=None, max_length=20)
+    year: int | None = Field(default=None, ge=1980, le=2100)
+    source: str | None = Field(default=None, max_length=120)
+    language: str | None = Field(default=None, max_length=20)
+
+
 class RubricContentIn(BaseModel):
     """A complete rubric content object, as stored in Rubric.content."""
 
@@ -368,6 +385,7 @@ class RubricContentIn(BaseModel):
     # Printed paper code / set / version ("Code A", "Set 2", "Code 45"); None when unknown. Used to
     # check that a student's printed paper is the rubric's version (paper_match).
     paper_code: str | None = Field(default=None, max_length=60)
+    exam_meta: ExamMetaIn | None = None
 
     @field_validator("name", mode="before")
     @classmethod
@@ -402,6 +420,21 @@ UrgencyLit = Literal["on_track", "needs_attention", "at_risk"]
 QuestionOutcomeLit = Literal["FULL", "PARTIAL", "ZERO", "BLANK"]
 ReleaseStatusLit = Literal["PROVISIONAL", "RELEASED"]
 RubricStatusLit = Literal["AUTHOR_DRAFT", "FACULTY_APPROVED"]
+RubricKeySourceLit = Literal["drafted", "saved_test"]
+SubmissionOrigin = Literal["staff", "student", "assignment"]
+WithheldReason = Literal["awaiting_release"]
+TestObjective = Literal["baseline", "full_mock", "unit_test", "topic_diagnostic", "reassessment", "practice"]
+TestStatus = Literal["draft", "approved"]
+DeliveryMode = Literal["online", "offline"]
+AssignmentTarget = Literal["batch", "students"]
+PaperFormat = Literal["online", "paper"]
+ResultVisibility = Literal["after_release", "immediate"]
+AttemptSessionStatus = Literal["in_progress", "submitted", "expired"]
+AssignedAccess = Literal["open", "in_progress", "submitted", "no_attempts_left", "past_due", "offline"]
+ActionPriority = Literal["high", "medium", "low"]
+CompletionType = Literal["self_reported", "evidence"]
+ReleaseCheckId = Literal["key_checked", "hard_to_read_checked", "incomplete_attempt_ok"]
+EvidenceLevel = Literal["high", "moderate", "limited"]
 NudgePriorityLit = Literal["high", "medium", "low"]
 ContentSourceLit = Literal["ai", "template", "faculty"]
 StrategyModeLit = Literal["broad", "focused", "revision", "consolidation"]
@@ -414,6 +447,7 @@ DeliveryStatusLit = Literal["BLOCKED_TEMPLATE_PENDING", "SIMULATED_NOT_SENT"]
 InvocationStatusLit = Literal["ok", "error", "refusal", "cache_hit"]
 InvocationPurposeLit = Literal[
     "ocr", "evaluation", "consistency", "rubric_parse", "transcription", "voice_mapping", "bloom_detect", "llm_drill",
+    "question_tag",
 ]
 LanguageHintLit = Literal["en", "hi", "ta", "kn", "te"]
 ReviewActionLit = Literal["approve", "correct", "rescan"]
@@ -517,6 +551,8 @@ class RubricRef(BaseModel):
     total_marks: float
     status: RubricStatusLit = "AUTHOR_DRAFT"
     rubric_hash: str = ""
+    # saved_test: a saved test's key (its bank answers), never drafted from a paper
+    source: RubricKeySourceLit = "drafted"
 
 
 class SubmissionOut(BaseModel):
@@ -557,6 +593,17 @@ class SubmissionOut(BaseModel):
     voice_question: int | None = None
     detected_languages: list[str] = Field(default_factory=list)
     review_reason: ReviewReasonLit | None = None  # why a HUMAN_REVIEW_REQUIRED sheet is held
+    origin: SubmissionOrigin = "staff"
+    shared_with_institute: bool = False
+    withheld: bool = False
+    test_id: int | None = None
+    assignment_id: int | None = None
+    self_reported_started_at: datetime | None = None
+    self_reported_finished_at: datetime | None = None
+    test_conditions: str | None = None
+    low_confidence_answers: int = 0
+    # Fewer than half the scorable questions answered (attempt_scope); False until COMPLETED.
+    partial_attempt: bool = False
 
 
 class TopicMasteryOut(BaseModel):
@@ -616,6 +663,7 @@ class MarkingAward(BaseModel):
 
 
 class QuestionEvaluationOut(BaseModel):
+    review_confirmed: bool = False
     question: int
     topic: str
     estimated_marks: float
@@ -758,6 +806,7 @@ class ScoringControls(BaseModel):
     reported_total: float
     parity: bool
     llm_total_used: bool = False
+    key_source: RubricKeySourceLit = "drafted"
 
 
 class RoiBasis(BaseModel):
@@ -863,6 +912,9 @@ class HistoryEntry(BaseModel):
     # --- students roster (additive): oral checks are listed apart; same-test repeats share rubric_id ---
     input_kind: InputKindLit = "document"
     rubric_id: int | None = None
+    # The chapters the paper's questions were placed in (subject-only papers: none), so two short
+    # tests are compared only when they cover the same chapters.
+    chapters: list[str] = Field(default_factory=list)
 
 
 class EvaluationVersionOut(BaseModel):
@@ -1396,6 +1448,7 @@ class ResultPendingOut(BaseModel):
     detail: str
     submission: SubmissionOut
     processing_log: list[ProcessingLogEntry] = Field(default_factory=list)  # audit trail so far
+    withheld: WithheldReason | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -1472,6 +1525,7 @@ class ExcludedStudents(BaseModel):
     review: list[str] = Field(default_factory=list)
     failed: list[str] = Field(default_factory=list)
     processing: list[str] = Field(default_factory=list)
+    incomplete: list[str] = Field(default_factory=list)
 
 
 class Operations(BaseModel):
@@ -1692,6 +1746,8 @@ class CohortChapter(BaseModel):
     hardest_question: CohortHardestQuestion | None = None
     below_60_students: list[CohortChapterStudent] = Field(default_factory=list)
     reteach_rank: int | None = None  # 1 = re-teach first; None = not eligible
+    confidence: EvidenceLevel = "limited"
+    suppressed: bool = False
 
 
 class CohortSubject(BaseModel):
@@ -1705,6 +1761,13 @@ class CohortSubject(BaseModel):
 class CohortOptionCount(BaseModel):
     option: str
     count: int
+
+
+class CohortItemStudent(BaseModel):
+    submission_id: int
+    student_name: str
+    student_ref: str
+    selected_option: str | None = None
 
 
 class CohortItem(BaseModel):
@@ -1729,6 +1792,8 @@ class CohortItem(BaseModel):
     p: float  # share right (written answers: share of marks)
     discrimination: float | None = None  # top 27% minus bottom 27%; only from 8 answers
     flags: list[CohortItemFlagLit] = Field(default_factory=list)
+    students_wrong: list[CohortItemStudent] = Field(default_factory=list)
+    students_blank: list[CohortItemStudent] = Field(default_factory=list)
 
 
 class CohortPairedRow(BaseModel):
@@ -2367,6 +2432,8 @@ class ChapterWeight(BaseModel):
     effort_hours: EffortBands
     historic_error_rate: float | None = None
     confidence: float
+    # A grouping of syllabus chapters (aliases = its chapters), not a syllabus chapter itself.
+    rollup: bool = False
 
 
 class WeightageMatrix(BaseModel):
@@ -2806,6 +2873,7 @@ class OwnerTotals(BaseModel):
 
 class BatchSummary(BaseModel):
     batch: BatchOut
+    mixed_tests: bool = False
     students: int
     completed: int
     average_pct: float | None = None
@@ -2998,6 +3066,315 @@ class ApiErrorBody(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# Question bank mock tests (POST /api/question-bank/tests)
+# --------------------------------------------------------------------------- #
+class MockTestInput(BaseModel):
+    pattern: str = "neet"  # a key of question_bank.PATTERNS
+    blueprint: dict[str, Annotated[int, Field(ge=1)]] | None = Field(default=None, min_length=1)  # overrides pattern
+    chapters: list[str] | None = None
+    difficulties: list[Literal["easy", "medium", "hard"]] | None = None
+    years: tuple[int, int] | None = None  # inclusive
+    include_out_of_syllabus: bool = False
+    include_flagged: bool = False  # also questions with a solution note (key doubted or missing, ambiguous)
+    exclude_qids: list[str] = []
+    seed: int | None = None  # None: the server picks one and returns it
+
+
+class MockQuestionSource(BaseModel):
+    paper: str  # slug, e.g. "neet-2018"
+    title: str
+    year: int
+    number: int  # printed question number
+
+
+class MockQuestion(BaseModel):
+    qid: str
+    section: str
+    chapter: str
+    topic: str
+    difficulty: str | None
+    question_format: str
+    question_text: str
+    options: list[str]
+    image_url: str
+    figure_urls: list[str]
+    figure_slots: list[str]  # "stem" or the option letter of each figure_urls entry
+    answer_type: Literal["single", "multiple"]  # multiple: the paper prints "More than One Correct Answer"
+    ai_generated: list[str]  # the fields Claude wrote (question_bank.AI_FIELDS, section); [] = untagged
+    ai_model: str | None
+    source: MockQuestionSource
+
+
+class MockSolution(BaseModel):
+    text: str  # worked solution, maths in LaTeX between $...$, ending "Answer: (B)"
+    note: str  # "" or one line: the printed answer looks wrong, none is printed, or the question is ambiguous
+    ai_generated: bool  # always true: Claude wrote it
+    ai_model: str | None
+
+
+class MockTest(BaseModel):
+    seed: int
+    pattern: str
+    blueprint: dict[str, int]  # the counts actually used
+    total: int
+    questions: list[MockQuestion]
+    # Both sent with the test: a player shown to students hides them until the test is submitted.
+    answer_key: dict[str, list[str]]  # qid -> accepted letters
+    solutions: dict[str, MockSolution]  # qid -> solution, for the questions that have one
+
+
+class BankChapter(BaseModel):
+    """GET /api/question-bank/chapters: one chapter of a section and how many questions it can supply."""
+
+    section: str
+    chapter: str
+    count: int
+
+
+# --------------------------------------------------------------------------- #
+# Saved tests (routers/test_routes.py): question papers, batch assignments, online attempts
+# --------------------------------------------------------------------------- #
+TestKindLit = Literal["mock", "practice"]
+# staff: made on the institute's Tests page (listed there); student: a student's own practice test
+TestOriginLit = Literal["staff", "student"]
+
+
+class TestInput(MockTestInput):
+    __test__ = False  # not a pytest test class
+
+    title: str = Field(default="", max_length=200)  # blank: "Mock test" / "Practice test"
+    origin: TestOriginLit = "staff"
+    student_key: str | None = Field(default=None, min_length=1, max_length=160)  # the student who made it
+    objective: TestObjective | None = None
+    delivery_format: PaperFormat | None = None
+    exclude_seen: bool = False
+    action_id: int | None = None
+    prior_submission_id: int | None = None
+
+
+RecipientEmail = Annotated[str, StringConstraints(
+    strip_whitespace=True, to_lower=True, max_length=EMAIL_MAX, pattern=EMAIL_PATTERN,
+)]
+
+
+class AssignmentInput(BaseModel):
+    batch_id: int | None = None
+    student_emails: list[RecipientEmail] | None = Field(default=None, min_length=1, max_length=100)
+    due_date: date
+    delivery_mode: DeliveryMode = "online"
+    max_attempts: int = Field(default=1, ge=1, le=3)
+    duration_min: int | None = Field(default=None, ge=5, le=300)
+    result_visibility: ResultVisibility = "after_release"
+
+    @field_validator("student_emails")
+    @classmethod
+    def dedupe_emails(cls, emails: list[str] | None) -> list[str] | None:
+        return list(dict.fromkeys(emails)) if emails is not None else None
+
+    @model_validator(mode="after")
+    def one_target(self) -> AssignmentInput:
+        if (self.batch_id is None) == (self.student_emails is None):
+            raise ValueError("Give exactly one of batch_id or student_emails.")
+        return self
+
+
+class AssignmentOut(BaseModel):
+    id: int
+    test_id: int
+    batch_id: int | None
+    batch_name: str | None
+    target: AssignmentTarget = "batch"
+    student_emails: list[str] = Field(default_factory=list)
+    due_date: str  # ISO date
+    delivery_mode: DeliveryMode = "online"
+    max_attempts: int = 1
+    duration_min: int | None = None
+    result_visibility: ResultVisibility = "after_release"
+    started: int = 0
+    submitted: int = 0
+    expired: int = 0
+    printed_sheets: int = 0
+
+
+class TestSummary(BaseModel):
+    __test__ = False
+
+    id: int
+    title: str
+    kind: TestKindLit
+    total: int
+    created_at: datetime
+    assignments: list[AssignmentOut]
+    origin: TestOriginLit
+    student_key: str | None
+    objective: TestObjective | None = None
+    status: TestStatus = "approved"
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    delivery_format: PaperFormat | None = None
+    content_version: str | None = None
+    action_id: int | None = None
+
+
+class TestOut(BaseModel):
+    __test__ = False
+
+    id: int
+    title: str
+    kind: TestKindLit
+    pattern: str | None
+    blueprint: dict[str, int]
+    seed: int
+    total: int
+    created_at: datetime
+    duration_min: int
+    questions: list[MockQuestion]
+    # Only with ?include_key=true (staff); never for ?for=student.
+    answer_key: dict[str, list[str]] | None = None
+    solutions: dict[str, MockSolution] | None = None
+    objective: TestObjective | None = None
+    status: TestStatus = "approved"
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    delivery_format: PaperFormat | None = None
+    content_version: str | None = None
+    action_id: int | None = None
+
+
+class AttemptInput(BaseModel):
+    assignment_id: int | None = None
+    student_name: str
+    roll_no: str | None = Field(default=None, max_length=40, pattern=r"^[A-Za-z0-9/_.\- ]*$")
+    answers: dict[str, list[str]] = {}  # qid -> chosen letters; absent or [] = blank
+    started_at: datetime | None = None
+    attempt_token: str | None = Field(default=None, min_length=1, max_length=64)
+    action_id: int | None = None
+
+
+class SectionScore(BaseModel):
+    correct: int
+    wrong: int
+    blank: int
+    score: int
+
+
+class AttemptOut(BaseModel):
+    id: int
+    score: int
+    max_score: int
+    correct: int
+    wrong: int
+    blank: int
+    per_section: dict[str, SectionScore]
+    answer_key: dict[str, list[str]]  # {} unless include_key (the gated web route asks for it)
+    solutions: dict[str, MockSolution]
+    submission_id: int | None  # the sheet in the reports (graded in the background)
+    result_withheld: bool = False
+    partial_attempt: bool = False
+    action_completed: bool | None = None
+
+
+class AttemptRow(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    assignment_id: int | None
+    student_name: str
+    roll_no: str | None
+    score: int
+    max_score: int
+    correct: int
+    wrong: int
+    blank: int
+    submission_id: int | None
+    started_at: datetime | None
+    submitted_at: datetime
+
+
+class AssignedAttempt(BaseModel):
+    id: int
+    score: int
+    max_score: int
+    submission_id: int | None
+    submitted_at: datetime
+    result_withheld: bool = False
+    partial_attempt: bool = False
+
+
+class AssignedTest(BaseModel):
+    """GET /api/assignments: one batch or direct assignment with its test and the student's latest attempt."""
+
+    assignment_id: int
+    test_id: int
+    title: str
+    kind: TestKindLit
+    total: int
+    duration_min: int
+    batch_id: int | None
+    batch_name: str | None
+    target: AssignmentTarget = "batch"
+    due_date: str  # ISO date
+    attempt: AssignedAttempt | None  # the student's latest attempt through this assignment
+    delivery_mode: DeliveryMode = "online"
+    max_attempts: int = 1
+    attempts_used: int = 0
+    result_visibility: ResultVisibility = "after_release"
+    access: AssignedAccess = "open"
+    objective: TestObjective | None = None
+    deadline_at: datetime | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Pending actions (routers/action_routes.py): a report's recommended actions, done now or later
+# --------------------------------------------------------------------------- #
+StudentActionKindLit = Literal["practice", "review", "reassess"]
+StudentActionStatusLit = Literal["pending", "done"]
+_ActionText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+_ActionName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class StudentActionInput(BaseModel):
+    submission_id: int | None = None  # the report the action came from
+    title: _ActionText
+    chapter: _ActionName | None = None
+    subject: _ActionName | None = None  # picks the section of a practice test on the chapter
+    kind: StudentActionKindLit
+    status: StudentActionStatusLit = "pending"  # "done": "Do it now" records the action as done at once
+    due_date: date | None = None
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+    priority: ActionPriority | None = None
+    estimate_min: int | None = Field(default=None, ge=5, le=600)
+
+
+class StudentActionPatch(BaseModel):
+    status: StudentActionStatusLit | None = None
+    due_date: date | None = None  # sent as null: no date
+    reason: str | None = None
+
+
+class StudentActionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    student_key: str
+    submission_id: int | None
+    title: str
+    chapter: str | None
+    subject: str | None
+    kind: StudentActionKindLit
+    status: StudentActionStatusLit
+    due_date: str | None = Field(description="ISO date (YYYY-MM-DD)")
+    created_at: datetime
+    completed_at: datetime | None
+    reason: str | None = None
+    priority: ActionPriority | None = None
+    estimate_min: int | None = None
+    completion_type: CompletionType | None = None
+    evidence_submission_id: int | None = None
+    evidence_attempt_id: int | None = None
+
+
+# --------------------------------------------------------------------------- #
 # Request bodies
 # --------------------------------------------------------------------------- #
 class ReviewAnswerInput(BaseModel):
@@ -3086,6 +3463,7 @@ class BatchPatchInput(BaseModel):
 class ReleaseInput(BaseModel):
     reviewer_name: str = Field(min_length=1, max_length=120)
     note: str | None = Field(default=None, max_length=1000)
+    confirmations: list[ReleaseCheckId] = Field(default_factory=list)
 
 
 class DeliveryInput(BaseModel):
@@ -3142,3 +3520,101 @@ class ApiKeyInput(BaseModel):
     @classmethod
     def _name(cls, v: Any) -> Any:
         return " ".join(v.split()) if isinstance(v, str) else v
+
+
+class ReleaseCheck(BaseModel):
+    id: ReleaseCheckId
+    label: str
+    required: bool
+    satisfied: bool
+    detail: str
+
+
+class ReleaseGate(BaseModel):
+    submission_id: int
+    can_release: bool
+    checks: list[ReleaseCheck]
+
+
+class ShareInput(BaseModel):
+    shared: bool
+
+
+class TestApproveInput(BaseModel):
+    __test__ = False
+
+    reviewer_name: str = Field(min_length=1, max_length=120)
+
+
+class AssignmentPatch(BaseModel):
+    student_emails: list[RecipientEmail] | None = Field(default=None, min_length=1, max_length=100)
+    due_date: date | None = None
+    max_attempts: int | None = Field(default=None, ge=1, le=3)
+    duration_min: int | None = Field(default=None, ge=5, le=300)
+    result_visibility: ResultVisibility | None = None
+
+    @field_validator("student_emails")
+    @classmethod
+    def dedupe_emails(cls, emails: list[str] | None) -> list[str] | None:
+        return list(dict.fromkeys(emails)) if emails is not None else None
+
+
+class AttemptStartInput(BaseModel):
+    assignment_id: int | None = None
+    student_name: str = ""
+    roll_no: str | None = None
+    attempt_token: str = Field(min_length=1, max_length=64)
+
+
+class AttemptStartOut(BaseModel):
+    attempt_token: str
+    status: AttemptSessionStatus
+    started_at: datetime
+    deadline_at: datetime
+    duration_min: int
+    answers: dict[str, list[str]]
+    attempts_used: int
+    max_attempts: int | None
+    saved_at: datetime | None
+
+
+class AttemptSaveInput(BaseModel):
+    answers: dict[str, list[str]]
+
+
+class AttemptSaveOut(BaseModel):
+    status: AttemptSessionStatus
+    saved_at: datetime
+    deadline_at: datetime
+
+
+class SelfReportInput(BaseModel):
+    self_reported_started_at: datetime | None = None
+    self_reported_finished_at: datetime | None = None
+    test_conditions: str | None = Field(default=None, max_length=300)
+
+    @field_validator("self_reported_started_at", "self_reported_finished_at")
+    @classmethod
+    def _utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+    @model_validator(mode="after")
+    def _times(self) -> SelfReportInput:
+        start, finish = self.self_reported_started_at, self.self_reported_finished_at
+        latest = datetime.now(timezone.utc) + timedelta(minutes=5)
+        if any(value is not None and value > latest for value in (start, finish)):
+            raise ValueError("Self-reported times must not be more than 5 minutes in the future")
+        if start is not None and finish is not None:
+            if finish <= start:
+                raise ValueError("Finish must be after start")
+            if finish - start > timedelta(hours=12):
+                raise ValueError("The reported attempt must not span more than 12 hours")
+        return self
+
+
+class SelfReviewInput(BaseModel):
+    action: Literal["approve", "correct"]
+    answers: list[ReviewAnswerInput] = Field(default_factory=list)
+    note: str | None = Field(default=None, max_length=1000)

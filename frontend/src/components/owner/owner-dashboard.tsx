@@ -1,72 +1,52 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useRef, useState, type ReactNode } from "react";
-import { RotateCw } from "lucide-react";
-import { IllustrativePill } from "@/components/shared/illustrative-pill";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Building2, ClipboardList, RotateCw } from "lucide-react";
+import { Notice } from "@/components/ui/notice";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel } from "@/components/ui/panel";
+import { BandSkeleton, EmptyState, PanelSkeleton, Skeleton } from "@/components/ui/states";
+import { btn, field, label as labelCls, tag } from "@/components/ui/styles";
+import { FALLBACK_INSTITUTION } from "@/components/workspace/format";
 import { getOwnerDashboard, updateBatch } from "@/lib/api";
 import type { OwnerDashboard as OwnerData } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { cn } from "@/lib/utils";
+import { AnswerMix } from "./answer-mix";
+import { AssessmentOperations } from "./assessment-operations";
 import { AttentionList, type AttentionHandle } from "./attention-list";
 import { BatchesTable } from "./batches-table";
 import { EffectivenessCard } from "./effectiveness-card";
-import { OwnerKpis, stripCls } from "./kpis";
-import { clockText, periodText } from "./owner-ui";
+import { OwnerKpis } from "./kpis";
+import { GovernanceExports, GovernanceSummary } from "./governance-summary";
+import { OperationalLinks } from "./operational-links";
+import { clockText } from "./owner-ui";
 import { OwnerTabs, parseOwnerTab, type OwnerTab, type OwnerTabsHandle } from "./owner-tabs";
-import { btnQuiet, ErrorNote, focusRing } from "./states";
+import { ErrorNote } from "./states";
 import { WhatIfSimulator } from "./what-if";
 
-function Bone({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-sm bg-slate-100 motion-reduce:animate-none", className)} />;
-}
+const TITLE = "Dashboard";
 
-/** Loading placeholder shaped like the page: header, 4 tiles, 5 attention rows, 3 batch rows. */
+/** Loading placeholder shaped like the page: title, summary band, attention list beside the answer mix, batches. */
 export function OwnerSkeleton() {
   return (
     <div aria-busy="true" className="space-y-6">
       <span role="status" className="sr-only">
-        Loading owner overview…
+        Loading the institute dashboard
       </span>
-      <div aria-hidden className="space-y-6">
-        <div className="border-b border-slate-200 pb-4">
-          <Bone className="h-3 w-28" />
-          <Bone className="mt-2 h-7 w-64 max-w-full" />
-          <Bone className="mt-2 h-3 w-96 max-w-full" />
-        </div>
-        <div className={cn(stripCls, "grid-cols-2 md:grid-cols-4")}>
-          {Array.from({ length: 4 }, (_, i) => (
-            <div key={i} className="bg-white px-4 py-3">
-              <Bone className="h-3 w-20" />
-              <Bone className="mt-2 h-6 w-16" />
-              <Bone className="mt-2 h-3 w-28" />
-            </div>
-          ))}
-        </div>
-        <div className="divide-y divide-slate-200 rounded-md border border-slate-200 bg-white">
-          <div className="px-4 py-3">
-            <Bone className="h-4 w-44" />
-          </div>
-          {Array.from({ length: 5 }, (_, i) => (
-            <div key={i} className="flex items-center gap-3 border-l-[3px] border-l-slate-200 px-4 py-3">
-              <Bone className="h-4 w-4" />
-              <div className="flex-1">
-                <Bone className="h-3 w-80 max-w-full" />
-                <Bone className="mt-1.5 h-3 w-48 max-w-full" />
-              </div>
-            </div>
-          ))}
-        </div>
-        <div className="rounded-md border border-slate-200 bg-white p-4 sm:p-5">
-          <Bone className="h-4 w-24" />
-          <div className="mt-4 space-y-2">
-            {Array.from({ length: 3 }, (_, i) => (
-              <Bone key={i} className="h-10 w-full" />
-            ))}
-          </div>
-        </div>
+      <div aria-hidden className="space-y-2">
+        <Skeleton className="h-7 w-56 max-w-full" />
+        <Skeleton className="h-4 w-96 max-w-full" />
       </div>
+      <BandSkeleton label="Loading the institution summary" />
+      <div className="grid gap-4 xl:grid-cols-12">
+        <PanelSkeleton rows={4} label="Loading what needs attention" className="xl:col-span-8" />
+        <PanelSkeleton rows={3} label="Loading how students answered" className="xl:col-span-4" />
+      </div>
+      <PanelSkeleton rows={3} label="Loading batches" />
     </div>
   );
 }
@@ -79,50 +59,34 @@ function patchLead(data: OwnerData | null, batchId: number, lead: string | null)
   };
 }
 
-function OwnerHeader({
-  title,
-  meta,
-  actions,
-}: {
-  title: string;
-  meta?: ReactNode;
-  actions?: ReactNode;
-}) {
-  return (
-    <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 lg:flex-row lg:items-end lg:justify-between">
-      <div className="min-w-0">
-        {title !== "Owner overview" ? (
-          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Owner overview</p>
-        ) : null}
-        <h1 className="mt-0.5 text-[22px] font-semibold leading-tight text-brand-navy sm:text-2xl">{title}</h1>
-        {meta ? <p className="mt-1 text-sm text-slate-600">{meta}</p> : null}
-      </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-    </header>
-  );
-}
-
 /**
- * Institute-owner overview (FR-5.9): 4 figures, what needs attention, batches, then detail tabs
- * (progress, topics, exam behaviour, faculty, interventions, what-if, cost). Every count is of
- * students by their latest test unless it says sheets. No login in this PoC.
+ * Institute-owner overview (FR-5.9): the summary band (students at risk first), what needs
+ * attention beside how students answered, the batches, then detail tabs (progress, topics, exam
+ * behaviour, faculty, interventions, what-if, cost). Every count is of students by their latest
+ * test unless it says sheets. Demo sign-in only; the API behind this page is open in this proof of concept.
  */
 export function OwnerDashboard() {
+  const staff = useStaffRoutes();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const tab = parseOwnerTab(searchParams.get("tab"));
   const [institutionId, setInstitutionId] = useState<number | null>(null);
   const fetcher = useCallback(() => getOwnerDashboard(institutionId), [institutionId]);
   const { data, error, loading, reload, setData } = useAsync(fetcher);
+  // With no valid ?tab, open on Progress only when there is a like-for-like change to show; otherwise on
+  // Chapters, so the last module of the page is never an empty state beside tabs with data.
+  const progressEmpty = data ? (data.progress?.students ?? 0) === 0 : false;
+  const defaultTab: OwnerTab = progressEmpty ? "topics" : "progress";
+  const tab = parseOwnerTab(searchParams.get("tab"), defaultTab);
+  const governance = tab === "faculty" || tab === "interventions" || tab === "cost";
   const attention = useRef<AttentionHandle>(null);
   const tabs = useRef<OwnerTabsHandle>(null);
+  const pendingTabFocus = useRef<OwnerTab | null>(null);
 
   const setTab = useCallback(
     (next: OwnerTab) => {
       const params = new URLSearchParams(searchParams.toString());
-      if (next === "progress") params.delete("tab");
-      else params.set("tab", next);
+      params.set("tab", next);
       const qs = params.toString();
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
@@ -131,11 +95,21 @@ export function OwnerDashboard() {
 
   const openTab = useCallback(
     (next: OwnerTab) => {
+      pendingTabFocus.current = next;
       setTab(next);
-      tabs.current?.focus(next);
+      if (next === tab) {
+        tabs.current?.focus(next);
+        pendingTabFocus.current = null;
+      }
     },
-    [setTab],
+    [setTab, tab],
   );
+
+  useEffect(() => {
+    if (pendingTabFocus.current !== tab) return;
+    tabs.current?.focus(tab);
+    pendingTabFocus.current = null;
+  }, [tab]);
 
   const saveLead = useCallback(
     async (batchId: number, lead: string | null) => {
@@ -155,10 +129,12 @@ export function OwnerDashboard() {
   if (!data) {
     if (error) {
       return (
-        <div className="space-y-4">
-          <OwnerHeader title="Owner overview" />
-          <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} prefix="Could not load the owner dashboard" />
-          {/* These two sections have their own endpoints, so they still work when the dashboard call fails. */}
+        <div className="space-y-6">
+          <PageHeader title={governance ? "Governance & renewal" : TITLE} description="Assess cohort → Identify gaps → Assign intervention → Retest → Review" />
+          <Panel title="Institute Summary" icon={Building2}>
+            <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} prefix="Could not load the institute dashboard" />
+          </Panel>
+          {/* These two sections have their own endpoints, so they still work when the overview call fails. */}
           <EffectivenessCard institutionId={institutionId} variant="owner" hideCalibration />
           <WhatIfSimulator institutionId={institutionId} />
         </div>
@@ -170,33 +146,27 @@ export function OwnerDashboard() {
   const t = data.totals;
   const empty = (t?.completed ?? 0) === 0;
   const instId = data.institution?.id ?? institutionId;
-  const period = periodText(data.period?.first, data.period?.last);
+  // The placeholder institution ("Instit-42") is never shown as if it were a real name (as in the rail).
+  const instName = data.institution?.name && data.institution.name !== FALLBACK_INSTITUTION ? data.institution.name : null;
   const signals = data.signals ?? [];
-  // "from N tests" only when the API sends it and something is graded (older APIs lack tests).
-  const tests = typeof t.tests === "number" && t.tests > 0 && t.completed > 0 ? t.tests : null;
-  const meta = [
-    `${t.batches} batch${t.batches === 1 ? "" : "es"}`,
-    `${t.students} student${t.students === 1 ? "" : "s"}`,
-    `${t.completed} graded sheet${t.completed === 1 ? "" : "s"}` +
-      (tests !== null ? ` from ${tests} test${tests === 1 ? "" : "s"}` : ""),
-    period,
-    `updated ${clockText(data.generated_at)}`,
-  ].filter(Boolean);
+  const counts = `${t.batches} batch${t.batches === 1 ? "" : "es"}, ${t.students} student${t.students === 1 ? "" : "s"}`;
+  const description = `${instName ? `${instName}: ` : ""}${counts} · Assess cohort → Identify gaps → Assign intervention → Retest → Review`;
+  const hasMix = (data.exam_behaviour?.overall?.mcqs ?? 0) > 0;
 
   return (
-    <div className="space-y-6">
-      <OwnerHeader
-        title={data.institution?.name ?? "Institution"}
-        meta={<span className="tabular-nums">{meta.join(" · ")}</span>}
-        actions={
+    <div className="min-w-0 space-y-3">
+      <PageHeader
+        title={governance ? "Governance & renewal" : TITLE}
+        description={description}
+        controls={
           <>
             {data.institutions?.length > 1 ? (
-              <label className="text-sm">
-                <span className="sr-only">Institution</span>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={labelCls}>Institution</span>
                 <select
                   value={instId ?? ""}
                   onChange={(e) => setInstitutionId(e.target.value ? Number(e.target.value) : null)}
-                  className={cn("h-10 rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-700 sm:h-8", focusRing)}
+                  className={cn(field, "w-56 max-w-full")}
                 >
                   {data.institutions.map((i) => (
                     <option key={i.id} value={i.id}>
@@ -207,14 +177,15 @@ export function OwnerDashboard() {
               </label>
             ) : null}
             {data.is_demo ? (
-              <IllustrativePill
-                label={`${data.demo_count} of ${t.submissions} sheets are sample data`}
-                title="Synthetic sample records (is_demo), generated locally without AI calls - not real students."
-                className="h-8 whitespace-normal"
-              />
+              <span
+                className={cn(tag("neutral"), "min-w-0 max-w-full whitespace-nowrap px-2")}
+                title={`${data.demo_count} of ${t.submissions} sheets are sample data. Synthetic sample records · not real students.`}
+              >
+                <span className="truncate">{data.demo_count} of {t.submissions} sheets are sample data</span>
+              </span>
             ) : null}
-            <button type="button" onClick={() => void reload()} disabled={loading} className={cn(btnQuiet, "h-10 sm:h-8")}>
-              <RotateCw className={cn("h-4 w-4", loading && "motion-safe:animate-spin")} aria-hidden />
+            <button type="button" onClick={() => void reload()} disabled={loading} className={btn.secondary}>
+              <RotateCw className={cn("size-4", loading && "motion-safe:animate-spin")} strokeWidth={1.75} aria-hidden />
               Refresh
             </button>
             <span aria-live="polite" className="sr-only">
@@ -224,52 +195,70 @@ export function OwnerDashboard() {
         }
       />
 
-      {error ? <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} prefix="Refresh failed (showing the last data)" /> : null}
+      {error ? (
+        <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} prefix="Refresh failed, showing the last data" />
+      ) : null}
 
-      {empty ? (
+      {governance ? (
         <>
-          <section className="flex flex-col gap-3 rounded-md border border-slate-200 bg-white px-4 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-brand-navy">No graded sheets in this institution yet</h2>
-              <p className="mt-1 max-w-2xl text-sm text-slate-600">
-                Upload the answer key and the ticked papers on Intake. Progress, topics and faculty figures appear here once
-                sheets are graded; you can set each batch&apos;s faculty lead below now.
-              </p>
-            </div>
-            <Link href="/" className={cn(btnQuiet, "h-10 shrink-0 sm:h-8")}>
-              Go to Intake
-            </Link>
-          </section>
-          {(data.batches ?? []).length ? (
-            <BatchesTable batches={data.batches ?? []} samePaper={[]} onSaveLead={saveLead} />
-          ) : null}
+          <GovernanceSummary data={data} />
+          <GovernanceExports />
         </>
       ) : (
-        <>
-          <OwnerKpis
-            data={data}
-            onJump={(key) => attention.current?.open(key)}
-            canJump={(key) => signals.some((s) => s.key === key)}
-          />
-          {data.signals ? (
-            <AttentionList
-              ref={attention}
-              signals={signals}
-              atRisk={data.at_risk_students ?? []}
-              release={data.release ?? null}
-              generatedAt={data.generated_at}
-              onOpenTab={openTab}
-            />
-          ) : null}
-          <BatchesTable batches={data.batches ?? []} samePaper={data.same_paper ?? []} onSaveLead={saveLead} />
-          <OwnerTabs ref={tabs} data={data} institutionId={instId} tab={tab} onTab={setTab} />
-        </>
+        <OwnerKpis
+          data={data}
+          onJump={(key) => attention.current?.open(key)}
+          canJump={(key) => signals.some((s) => s.key === key)}
+        />
       )}
+      {empty ? (
+        <Panel title="No Graded Sheets Yet" icon={ClipboardList}>
+          <EmptyState
+            title="Progress, chapters and faculty figures appear here once sheets are graded."
+            body="Upload the answer key and the ticked papers on Intake & review. Set each batch's faculty lead on the institute dashboard."
+            action={
+              <Link href={staff.intake()} className={btn.secondary}>
+                Intake &amp; review
+              </Link>
+            }
+          />
+        </Panel>
+      ) : null}
+      <OwnerTabs
+        ref={tabs}
+        data={data}
+        ids={governance ? ["faculty", "interventions", "cost"] : ["progress", "topics", "behaviour", "whatif"]}
+        institutionId={instId}
+        tab={tab}
+        onTab={setTab}
+        side={!governance && data.signals ? (
+          <AttentionList
+            ref={attention}
+            signals={signals}
+            atRisk={data.at_risk_students ?? []}
+            release={data.release ?? null}
+            generatedAt={data.generated_at}
+            onOpenTab={openTab}
+          />
+        ) : undefined}
+        overview={governance ? undefined : (
+          <div className="min-w-0 space-y-3">
+            <BatchesTable batches={data.batches ?? []} samePaper={data.same_paper ?? []} onSaveLead={saveLead} />
+            <div className="grid min-w-0 items-start gap-3 min-[701px]:grid-cols-2">
+              <AssessmentOperations totals={t} />
+              {hasMix ? (
+                <AnswerMix
+                  behaviour={data.exam_behaviour ?? null}
+                  onOpenDetail={() => openTab("behaviour")}
+                />
+              ) : null}
+            </div>
+          </div>
+        )}
+      />
 
-      <p className="text-xs text-slate-500">
-        No login in this PoC: anyone with the link sees the owner view. Counts are students by their latest test unless
-        they say sheets.
-      </p>
+      <OperationalLinks current={governance ? `${pathname}?tab=faculty` : undefined} />
+      <Notice>Demo sign-in only. The API behind this page is open in this proof of concept.</Notice>
     </div>
   );
 }

@@ -9,7 +9,9 @@ import { formatConfidence } from "@/lib/format";
 import type { PageRef, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Modal, btnSecondary } from "./dialog";
-import { Pill, SectionCard } from "./primitives";
+import { DetailTag as Pill } from "./analytics/shared";
+import { DetailPanel as FoldSection } from "./analytics/shared";
+import { scrollMargin } from "./section-nav";
 import { OPEN_PAGE_EVENT, currentHash, pageFromHash, replaceHash, scrollToId } from "./report-events";
 
 type Variant = "processed" | "original";
@@ -32,9 +34,9 @@ function PageImage({
   const useOriginal = variant === "original" && page.original_url !== null;
   if (failed) {
     return (
-      <div className={cn("grid place-items-center bg-slate-100 text-xs text-slate-500", className)}>
+      <div className={cn("grid place-items-center bg-sunken text-xs text-fg-muted", className)}>
         <span className="flex flex-col items-center gap-1 p-4 text-center">
-          <ImageOff className="h-5 w-5" aria-hidden /> Image unavailable
+          <ImageOff className="size-5" aria-hidden strokeWidth={1.75} /> Image unavailable
         </span>
       </div>
     );
@@ -46,7 +48,7 @@ function PageImage({
       width={page.width ?? undefined}
       height={page.height ?? undefined}
       onError={() => setFailed(true)}
-      className={cn("bg-white object-contain", className)}
+      className={cn("bg-surface object-contain", className)}
     />
   );
 }
@@ -128,9 +130,9 @@ export function SourcePagesViewer({ result }: { result: Result }) {
   });
 
   return (
-    <SectionCard
+    <FoldSection
       id="source-pages"
-      title="Original pages"
+      title="Original Pages"
       description={
         isDemo
           ? "Synthetic record: no source scan."
@@ -138,7 +140,7 @@ export function SourcePagesViewer({ result }: { result: Result }) {
       }
       action={
         hasOriginal ? (
-          <div role="group" aria-label="Image variant" className="flex rounded-md border border-slate-300 text-xs print:hidden">
+          <div role="group" aria-label="Image variant" className="flex rounded-control border border-line-strong text-xs print:hidden">
             {(
               [
                 ["processed", "Processed"],
@@ -151,8 +153,8 @@ export function SourcePagesViewer({ result }: { result: Result }) {
                 aria-pressed={variant === k}
                 onClick={() => setVariant(k)}
                 className={cn(
-                  "min-h-8 px-3 py-1 font-medium transition-colors duration-150 first:rounded-l-md last:rounded-r-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
-                  variant === k ? "bg-brand-navy text-white" : "bg-white text-slate-600 hover:bg-slate-50",
+                  "min-h-11 sm:min-h-8 px-3 py-1 font-medium transition-colors duration-150 first:rounded-l-md last:rounded-r-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                  variant === k ? "bg-accent-50 text-accent-800" : "bg-surface text-fg-muted hover:bg-canvas",
                 )}
               >
                 {label}
@@ -164,18 +166,18 @@ export function SourcePagesViewer({ result }: { result: Result }) {
     >
       {isDemo ? (
         <div className="py-2">
-          <p className="max-w-xl text-sm text-slate-600">
+          <p className="max-w-xl text-sm text-fg-muted">
             Demo rows are generated locally without an uploaded answer sheet, OCR or AI call, so there are no pages to show.
           </p>
         </div>
       ) : state.kind === "loading" ? (
-        <p className="flex items-center gap-2 text-sm text-slate-500">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading page images…
+        <p className="flex items-center gap-2 text-sm text-fg-muted">
+          <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> Loading page images…
         </p>
       ) : state.kind === "error" ? (
-        <p className="py-2 text-sm text-slate-500">{state.message}</p>
+        <p className="py-2 text-sm text-fg-muted">{state.message}</p>
       ) : pages.length === 0 || !page ? (
-        <p className="py-2 text-sm text-slate-500">
+        <p className="py-2 text-sm text-fg-muted">
           No page images were stored for this submission.
         </p>
       ) : (
@@ -189,39 +191,39 @@ export function SourcePagesViewer({ result }: { result: Result }) {
                     onClick={() => go(i)}
                     aria-current={i === index ? "page" : undefined}
                     className={cn(
-                      "relative block w-20 overflow-hidden rounded-sm border-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
-                      i === index ? "border-brand-cyan" : "border-slate-200 hover:border-slate-400",
+                      "relative block w-20 overflow-hidden rounded-tag border-2 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                      i === index ? "border-accent-600" : "border-line hover:border-border-strong",
                     )}
                   >
                     <PageImage id={id} page={p} variant={variant} alt={`Page ${p.page_number} thumbnail`} className="h-24 w-20" />
                     <span
                       className={cn(
-                        "absolute inset-x-0 bottom-0 px-1 py-0.5 text-center text-[11px] font-medium tabular-nums",
-                        flagged.has(p.page_number) ? "bg-amber-400 text-amber-950" : "bg-slate-800/85 text-white",
+                        "absolute inset-x-0 bottom-0 px-1 py-0.5 text-center text-xs font-medium tabular-nums",
+                        flagged.has(p.page_number) ? "bg-warn-50 text-warn-700" : "bg-secondary/85 text-white",
                       )}
                     >
                       p. {p.page_number}
-                      {flagged.has(p.page_number) ? " · flagged" : ""}
+                      {flagged.has(p.page_number) ? ", flagged" : ""}
                     </span>
                   </button>
                 </li>
               ))}
             </ol>
 
-            <div id={`page-${page.page_number}`} className="mt-3 scroll-mt-48">
+            <div id={`page-${page.page_number}`} className={cn("mt-3", scrollMargin)}>
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold tabular-nums text-brand-navy">
+                <p className="text-sm font-semibold tabular-nums text-heading">
                   Page {page.page_number} of {pages.length}
                 </p>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-fg-muted">
                   {variant === "original" && page.original_url ? "Original upload" : "Processed (what the model saw)"}
                 </span>
                 {confidence.has(page.page_number) ? (
                   <Pill
                     className={
                       flagged.has(page.page_number)
-                        ? "bg-amber-50 text-amber-800"
-                        : "bg-slate-100 text-slate-600"
+                        ? "bg-warn-50 text-warn-700"
+                        : "bg-sunken text-fg-muted"
                     }
                   >
                     Legibility {formatConfidence(confidence.get(page.page_number))}
@@ -229,17 +231,17 @@ export function SourcePagesViewer({ result }: { result: Result }) {
                 ) : null}
                 <div className="ml-auto flex gap-2">
                   <button type="button" className={btnSecondary} onClick={() => go(index - 1)} disabled={index === 0}>
-                    <ChevronLeft className="h-4 w-4" aria-hidden /> Previous
+                    <ChevronLeft className="size-4" aria-hidden strokeWidth={1.75} /> Previous
                   </button>
                   <button type="button" className={btnSecondary} onClick={() => go(index + 1)} disabled={index >= pages.length - 1}>
-                    Next <ChevronRight className="h-4 w-4" aria-hidden />
+                    Next <ChevronRight className="size-4" aria-hidden strokeWidth={1.75} />
                   </button>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setLightbox(true)}
-                className="group relative block w-full overflow-hidden rounded-md border border-slate-200 bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+                className="group relative block w-full overflow-hidden rounded-control border border-line bg-sunken focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 aria-label={`Open page ${page.page_number} fullscreen`}
               >
                 <PageImage
@@ -250,11 +252,11 @@ export function SourcePagesViewer({ result }: { result: Result }) {
                   alt={`Answer sheet page ${page.page_number}`}
                   className="mx-auto max-h-[70vh] w-full"
                 />
-                <span className="absolute right-2 top-2 rounded-sm bg-slate-800/85 px-2 py-1 text-xs font-medium text-white">
+                <span className="absolute right-2 top-2 rounded-tag bg-secondary/85 px-2 py-1 text-xs font-medium text-white">
                   Fullscreen
                 </span>
               </button>
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-fg-muted">
                 Pages render as uploaded; no marks or claims are drawn onto the images.
               </p>
             </div>
@@ -264,8 +266,8 @@ export function SourcePagesViewer({ result }: { result: Result }) {
             <div className="grid grid-cols-2 gap-3">
               {pages.map((p) => (
                 <figure key={p.page_number} className="break-inside-avoid">
-                  <PageImage id={id} page={p} variant="processed" alt={`Page ${p.page_number}`} className="w-full border border-slate-300" />
-                  <figcaption className="mt-1 text-center text-[10px] text-slate-500">Page {p.page_number}</figcaption>
+                  <PageImage id={id} page={p} variant="processed" alt={`Page ${p.page_number}`} className="w-full border border-line-strong" />
+                  <figcaption className="mt-1 text-center text-xs text-fg-muted">Page {p.page_number}</figcaption>
                 </figure>
               ))}
             </div>
@@ -277,14 +279,14 @@ export function SourcePagesViewer({ result }: { result: Result }) {
             size="xl"
             eyebrow={variant === "original" && page.original_url ? "Original upload" : "Processed page"}
             title={`Page ${page.page_number} of ${pages.length}`}
-            description="Use ← / → to change page, Esc to close."
+            description="Use the left and right arrow keys to change page, and Esc to close."
             footer={
               <div className="flex justify-between gap-2">
                 <button type="button" className={btnSecondary} onClick={() => go(index - 1)} disabled={index === 0}>
-                  <ChevronLeft className="h-4 w-4" aria-hidden /> Previous
+                  <ChevronLeft className="size-4" aria-hidden strokeWidth={1.75} /> Previous
                 </button>
                 <button type="button" className={btnSecondary} onClick={() => go(index + 1)} disabled={index >= pages.length - 1}>
-                  Next <ChevronRight className="h-4 w-4" aria-hidden />
+                  Next <ChevronRight className="size-4" aria-hidden strokeWidth={1.75} />
                 </button>
               </div>
             }
@@ -300,6 +302,6 @@ export function SourcePagesViewer({ result }: { result: Result }) {
           </Modal>
         </>
       )}
-    </SectionCard>
+    </FoldSection>
   );
 }

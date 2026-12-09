@@ -24,6 +24,8 @@ import provenance
 import result_view
 import seed
 import sittings
+from attempt_scope import is_partial_result
+from visibility import staff_visible_clause
 from database import Batch, EvaluationResult, Institution, Rubric, StudentSubmission, SubmissionStatus
 from errors import ApiError
 from schemas import CohortOut, DistributionBucket, PriorityOut, TopicAverage
@@ -77,7 +79,7 @@ def list_sittings(db: Session, *, batch_id: int | None = None) -> list[dict[str,
     """Every (batch, test) sitting in scope, newest first (GET /api/cohort/sittings)."""
     if batch_id is not None and db.get(Batch, batch_id) is None:
         raise ApiError(404, f"Batch {batch_id} not found.", "unknown_batch")
-    query = select(StudentSubmission).options(selectinload(StudentSubmission.result))
+    query = select(StudentSubmission).where(staff_visible_clause()).options(selectinload(StudentSubmission.result))
     if batch_id is not None:
         query = query.where(StudentSubmission.batch_id == batch_id)
     return [_sitting_out(s) for s in sittings.class_sittings(db, db.scalars(query).all())]
@@ -146,13 +148,13 @@ def _page_fields(
         versions = families.versions(root)
         across = db.scalars(
             select(StudentSubmission).options(selectinload(StudentSubmission.result))
-            .where(StudentSubmission.rubric_id.in_(versions))
+            .where(StudentSubmission.rubric_id.in_(versions), staff_visible_clause())
         ).all()
         comparison = cohort_insights.batch_comparison(
             sittings.class_sittings(db, across, families=families), batch_id
         )
 
-    completed_scope = [s for s in scope_subs if result_view.is_completed(s)]
+    completed_scope = [s for s in scope_subs if sittings.is_institute_complete(s)]
     used = Counter(s.rubric_id for s in completed_scope)
     name = families.name(root) if root is not None else None
     scope = {
@@ -224,7 +226,7 @@ def build_cohort(
     is computed (the cohort page always asks for this; the default keeps the v1 numbers)."""
     institution, batch = _context(db, batch_id)
     families = sittings.Families(db) if (test_id is not None or per_student) else None
-    query = select(StudentSubmission).options(
+    query = select(StudentSubmission).where(staff_visible_clause()).options(
         selectinload(StudentSubmission.result), selectinload(StudentSubmission.rubric)
     )
     if batch_id is not None:
@@ -238,9 +240,14 @@ def build_cohort(
         versions = set(families.versions(test_id))
         all_subs = [s for s in all_subs if s.rubric_id in versions]
     scoped_subs = list(all_subs)  # every sheet in scope, before the per-student dedupe
+    incomplete = sorted({
+        s.student_name for s in scoped_subs
+        if result_view.is_completed(s) and is_partial_result(s.result)
+    }, key=str.casefold)
+    all_subs = [s for s in all_subs if not result_view.is_completed(s) or not is_partial_result(s.result)]
     if per_student:
         # The student unit: only each student's newest completed sheet in scope counts.
-        keep = {s.id for s in sittings.latest_per_student(all_subs)}
+        keep = {s.id for s in sittings.latest_per_student(all_subs, sittings.self_practice_ids(db))}
         all_subs = [s for s in all_subs if not result_view.is_completed(s) or s.id in keep]
 
     topic = (topic or "").strip() or None
@@ -262,7 +269,7 @@ def build_cohort(
         subs = list(all_subs)
 
     statuses = Counter(s.status for s in subs)
-    completed_subs = [s for s in subs if sittings.is_completed(s)]
+    completed_subs = [s for s in subs if sittings.is_institute_complete(s)]
     results = [s.result for s in completed_subs]
 
     # Different rubric totals are compared by percentage; report on the most common scale.
@@ -344,7 +351,9 @@ def build_cohort(
     pairs = [(s, s.result) for s in completed_subs]
     extras = analytics.cohort_extras(pairs=pairs, rubrics=rubrics, batch=batch)
     # Students, not sheets: each student's latest sheet in the view (as on the owner and students pages).
-    extras["urgency_counts"] = sittings.urgency_counts(sittings.latest_per_student(completed_subs))
+    extras["urgency_counts"] = sittings.urgency_counts(
+        sittings.latest_per_student(completed_subs, sittings.self_practice_ids(db))
+    )
     operations = provenance.cohort_operations(db, subs=list(subs))
     # Guarded: a pattern bug never breaks the cohort.
     cohort_patterns = result_view.cohort_patterns(db, pairs=pairs, rubrics=rubrics)
@@ -407,6 +416,7 @@ def build_cohort(
             "review": names(SubmissionStatus.HUMAN_REVIEW_REQUIRED),
             "failed": names(SubmissionStatus.FAILED),
             "processing": names(SubmissionStatus.PENDING, SubmissionStatus.PROCESSING),
+            "incomplete": incomplete,
         },
         operations=operations,
         **extras,

@@ -23,11 +23,11 @@ function ExaminerNoteChip({ note }: { note: string }) {
   return (
     <span
       title={`${EXAMINER_NOTE_LABEL}${text ? `: "${text}"` : ""}`}
-      className="my-0.5 inline-flex max-w-full flex-wrap items-start gap-1 whitespace-normal rounded-sm border border-amber-300 bg-amber-50 px-1.5 py-0.5 align-middle font-sans text-xs font-medium text-amber-900 [print-color-adjust:exact]"
+      className="my-0.5 inline-flex max-w-full flex-wrap items-start gap-1 whitespace-normal rounded-tag border border-warn-500/40 bg-warn-50 px-1.5 py-0.5 align-middle font-sans text-xs font-medium text-warn-700 [print-color-adjust:exact]"
     >
-      <Flag className="mt-px h-3 w-3 shrink-0 text-amber-700" aria-hidden />
+      <Flag className="mt-px size-3 shrink-0 text-warn-700" aria-hidden strokeWidth={1.75} />
       <span>{EXAMINER_NOTE_LABEL}</span>
-      {text ? <span className="font-normal italic text-amber-800">&ldquo;{text}&rdquo;</span> : null}
+      {text ? <span className="font-normal italic text-warn-700">&ldquo;{text}&rdquo;</span> : null}
     </span>
   );
 }
@@ -49,7 +49,7 @@ function UnderlinedWords({ text, words }: { text: string; words: UncertainWord[]
       <mark
         key={i}
         title={`Low OCR confidence: ${conf}`}
-        className="rounded-sm bg-amber-100/70 text-inherit underline decoration-amber-500 decoration-2 underline-offset-2 [print-color-adjust:exact]"
+        className="rounded-tag bg-warn-50 text-inherit underline decoration-warn-500 decoration-2 underline-offset-2 [print-color-adjust:exact]"
       >
         {part}
         <span className="sr-only"> (uncertain, OCR {conf})</span>

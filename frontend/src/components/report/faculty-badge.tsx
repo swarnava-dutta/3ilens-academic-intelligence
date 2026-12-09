@@ -1,16 +1,12 @@
 import { Lock } from "lucide-react";
+import { tag } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
-/** "For faculty" marker (Lock icon + text) on teacher-only folds and actions. */
+/** "For faculty" tag (Lock icon + text) for a teacher-only action that sits among student content. */
 export function FacultyBadge({ className, label = "For faculty" }: { className?: string; label?: string }) {
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700",
-        className,
-      )}
-    >
-      <Lock className="h-3 w-3" aria-hidden />
+    <span className={cn(tag("neutral"), "shrink-0", className)}>
+      <Lock className="size-3" strokeWidth={1.75} aria-hidden />
       {label}
     </span>
   );

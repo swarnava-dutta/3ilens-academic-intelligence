@@ -1,3 +1,4 @@
+import { tag } from "@/components/ui/styles";
 import type { BloomLevel, BloomSource } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,7 @@ export const BLOOM_SOURCE_LABELS: Record<BloomSource, string> = {
 };
 
 /**
- * Bloom level tag, e.g. "K3 Apply". The tooltip names where the level came from; when the
+ * Bloom level pill, e.g. "K3 Apply" (the information tone of the shared Tag). The tooltip names where the level came from; when the
  * answer showed a different level (demonstrated, from the grader) the chip adds "shown: K2".
  * Renders nothing without a level.
  */
@@ -44,14 +45,10 @@ export function BloomBadge({
   return (
     <span
       title={details.join("\n")}
-      className={cn(
-        "inline-flex items-center whitespace-nowrap rounded-sm font-medium bg-slate-100 text-slate-700",
-        size === "sm" ? "gap-1 px-1 text-[11px]" : "gap-1 px-1.5 py-0.5 text-xs",
-        className,
-      )}
+      className={cn(tag("info"), size === "sm" && "px-1.5 py-0", className)}
     >
       {name}
-      {shown ? <span className="font-normal">· shown: {shown}</span> : null}
+      {shown ? <span className="font-normal">, shown {shown}</span> : null}
       <span className="sr-only">. {details.join(" ")}</span>
     </span>
   );

@@ -128,7 +128,7 @@ def test_json_rubric_file_is_parsed_without_ai(client, no_ai):
     assert body["source"] == "json" and body["ai_drafted_questions"] == []
     assert body["draft"]["name"] == GENETICS["name"]
     assert [q["question"] for q in body["draft"]["questions"]] == [1, 2, 3, 4, 5]
-    assert body["warnings"][-1] == "Total: 5 question(s), 20 marks."
+    assert not any(w.startswith("Total:") for w in body["warnings"])  # the count is not a warning
 
 
 @pytest.mark.parametrize("codec", ["utf-16", "utf-16-be"])

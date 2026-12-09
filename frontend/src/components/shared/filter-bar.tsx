@@ -4,6 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getFilters, type DashboardQuery } from "@/lib/api";
 import type { DashboardFilters, Urgency } from "@/lib/types";
+import { btn, field, label } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 import { URGENCIES, URGENCY_LABELS } from "./urgency-badge";
 
@@ -48,13 +49,20 @@ export function useDashboardFilters(): DashboardQuery {
   return useMemo(() => readDashboardQuery(new URLSearchParams(key)), [key]);
 }
 
-const selectClass =
-  "h-9 min-w-0 max-w-full rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-800 " +
-  "focus-visible:border-brand-cyan";
+/**
+ * The demo's filter fields: a bold label above each select. Two columns on phones; from 640 px the
+ * fields share the row (each at least 9rem, at most 15rem, so a long test name cannot push the row
+ * onto two lines; the browser truncates the shown text).
+ */
+const selectClass = cn(field, "w-full px-2 font-semibold text-heading sm:h-9");
+const labelClass = "flex min-w-0 flex-col gap-1 sm:max-w-60 sm:min-w-36 sm:flex-[1_1_9rem]";
+const labelText = cn(label, "text-xs text-heading");
 
 /**
- * Batch / test / urgency / topic selects backed by GET /api/filters. State lives in the URL
- * search params, so views are shareable and survive reloads. Must be rendered inside
+ * Batch / test / urgency / topic selects backed by GET /api/filters, each with a visible label above
+ * it (the demo's filter bar fields). It has no box of its own: the page puts it in its filter card or
+ * a panel's toolbar. State lives in the
+ * URL search params, so views are shareable and survive reloads. Must be rendered inside
  * <Suspense>; renders nothing while /api/filters is loading or unavailable.
  */
 export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[]; className?: string }) {
@@ -112,11 +120,14 @@ export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[
     <div
       role="group"
       aria-label="Filters"
-      className={cn("flex flex-wrap items-center gap-2 print:hidden", className)}
+      className={cn(
+        "grid grid-cols-2 items-end gap-x-2.5 gap-y-2 sm:flex sm:flex-wrap sm:items-end print:hidden",
+        className,
+      )}
     >
       {show.includes("batch") ? (
-        <label className="min-w-0">
-          <span className="sr-only">Batch</span>
+        <label className={labelClass}>
+          <span className={labelText}>Batch</span>
           <select
             className={selectClass}
             value={query.batch_id ?? ""}
@@ -132,25 +143,25 @@ export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[
         </label>
       ) : null}
       {show.includes("test") ? (
-        <label className="min-w-0">
-          <span className="sr-only">Test</span>
+        <label className={labelClass}>
+          <span className={labelText}>Paper</span>
           <select
             className={selectClass}
             value={query.rubric_id ?? ""}
             onChange={(e) => setParam("test", e.target.value || null)}
           >
-            <option value="">All tests</option>
+            <option value="">All papers</option>
             {tests.map((t) => (
               <option key={t.rubric_id} value={t.rubric_id}>
-                {t.name} · {t.version}
+                {t.name} ({t.version})
               </option>
             ))}
           </select>
         </label>
       ) : null}
       {show.includes("urgency") ? (
-        <label className="min-w-0">
-          <span className="sr-only">Urgency</span>
+        <label className={labelClass}>
+          <span className={labelText}>Urgency</span>
           <select
             className={selectClass}
             value={query.urgency ?? ""}
@@ -166,8 +177,8 @@ export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[
         </label>
       ) : null}
       {show.includes("topic") ? (
-        <label className="min-w-0">
-          <span className="sr-only">Topic</span>
+        <label className={labelClass}>
+          <span className={labelText}>Topic</span>
           <select
             className={selectClass}
             value={query.topic ?? ""}
@@ -183,11 +194,7 @@ export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[
         </label>
       ) : null}
       {active ? (
-        <button
-          type="button"
-          onClick={clearAll}
-          className="h-9 rounded-md px-2 text-sm font-medium text-brand-cyan-600 transition-colors duration-150 hover:text-brand-navy"
-        >
+        <button type="button" onClick={clearAll} className={cn(btn.quiet, "justify-self-start")}>
           Clear filters
         </button>
       ) : null}

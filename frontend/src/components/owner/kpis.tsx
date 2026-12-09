@@ -1,17 +1,18 @@
-import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+"use client";
+
+import type { MouseEvent, ReactNode } from "react";
+import { ChevronRight, CircleGauge, GraduationCap, HandHeart, Send, TriangleAlert } from "lucide-react";
 import { shareOf } from "@/components/cohort/format";
-import { numOrNull } from "@/lib/coerce";
-import { pct1 } from "@/lib/format";
+import { KpiBand, type KpiItem } from "@/components/ui/kpi-band";
 import type { OwnerDashboard, Urgency } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmt } from "./format";
-import { ageText, ChangeText } from "./owner-ui";
+import { clockText, periodText, signed1 } from "./owner-ui";
 import { focusRing } from "./states";
 
 /**
- * One figure in a KPI strip. With `onClick` it renders as a button (same look) that jumps to
- * the matching detail, e.g. an attention row.
+ * One figure inside a panel: a small label, the number in the figure size, an optional line under
+ * it. No box. With `onClick` it renders as a button (same look) that jumps to the matching detail.
  */
 export function Figure({
   label,
@@ -28,16 +29,16 @@ export function Figure({
   hint?: ReactNode;
   tone?: "default" | "amber" | "rose";
   className?: string;
-  /** Tooltip on the tile. */
+  /** Tooltip on the figure. */
   title?: string;
   onClick?: () => void;
-  /** Visually hidden text appended to a clickable tile, e.g. "Show the at-risk students". */
+  /** Visually hidden text appended to a clickable figure, e.g. "Show the at-risk students". */
   actionLabel?: string;
 }) {
   const valueCls = cn(
-    "mt-0.5 block text-xl font-semibold tabular-nums text-brand-navy",
-    tone === "amber" && "text-amber-700",
-    tone === "rose" && "text-rose-700",
+    "mt-1 block text-figure tabular-nums text-heading",
+    tone === "amber" && "text-warn-700",
+    tone === "rose" && "text-bad-600",
   );
   if (onClick) {
     return (
@@ -46,41 +47,39 @@ export function Figure({
         onClick={onClick}
         title={title}
         className={cn(
-          "flex min-w-0 flex-col items-stretch justify-start bg-white px-4 py-3 text-left transition-colors duration-150 hover:bg-slate-50",
+          "-m-2 flex min-w-0 flex-col items-stretch rounded-control p-2 text-left transition-colors duration-150 ease-out hover:bg-canvas",
           focusRing,
-          "focus-visible:-outline-offset-2",
           className,
         )}
       >
-        <span className="flex items-center justify-between gap-2 text-xs text-slate-500">
+        <span className="flex items-center justify-between gap-2 text-xs text-fg-muted">
           {label}
-          {/* Visible cue that the tile opens the matching detail (hover alone is not enough). */}
-          <span aria-hidden className="inline-flex items-center gap-0.5 font-medium text-[#037285]">
-            View
-            <ChevronRight className="h-3.5 w-3.5" />
-          </span>
+          <ChevronRight className="size-4 text-primary" strokeWidth={1.75} aria-hidden />
         </span>
         <span className={valueCls}>{value}</span>
-        {hint ? <span className="mt-0.5 block text-xs text-slate-500">{hint}</span> : null}
+        {hint ? <span className="mt-0.5 block text-xs text-fg-muted">{hint}</span> : null}
         {actionLabel ? <span className="sr-only">. {actionLabel}</span> : null}
       </button>
     );
   }
   return (
-    <div className={cn("min-w-0 bg-white px-4 py-3", className)} title={title}>
-      <p className="text-xs text-slate-500">{label}</p>
+    <div className={cn("min-w-0", className)} title={title}>
+      <p className="text-xs text-fg-muted">{label}</p>
       <p className={valueCls}>{value}</p>
-      {hint ? <div className="mt-0.5 text-xs text-slate-500">{hint}</div> : null}
+      {hint ? <div className="mt-0.5 text-xs text-fg-muted">{hint}</div> : null}
     </div>
   );
 }
 
-/** Bordered row of figures with hairline dividers (wraps on small screens). */
-export const stripCls = "grid gap-px overflow-hidden rounded-md border border-slate-200 bg-slate-200";
+/** Row of unboxed figures (add grid-cols-* at the call site). */
+export const stripCls = "grid gap-3 [&>div]:rounded-control [&>div]:border [&>div]:border-border [&>div]:bg-kpi [&>div]:p-3";
+
+/** "#attention-<key>" anchors in the band open the matching attention row instead of only scrolling. */
+const ATTENTION_HASH = "#attention-";
 
 /**
- * The four owner KPIs: students graded, average score (with same-student progress), at risk
- * and awaiting release. Every figure counts students by their latest test.
+ * The owner summary band: students at risk (the lead), average score, reports awaiting release and
+ * students graded, with one line of basis. Every count is of students by their latest test.
  */
 export function OwnerKpis({
   data,
@@ -94,112 +93,127 @@ export function OwnerKpis({
   const t = data.totals;
   const graded = t.students_graded ?? (data.urgency_counts ? sumCounts(data.urgency_counts) : 0);
   const counts = data.urgency_counts ?? { on_track: 0, needs_attention: 0, at_risk: 0 };
-  const sheetCounts = t.sheet_urgency_counts ?? null;
   const progress = data.progress ?? null;
   const release = data.release ?? null;
   const held = data.held_sheets?.length ?? t.human_review ?? 0;
-  const pending = [
-    held ? `${held} held for review` : null,
-    t.processing ? `${t.processing} processing` : null,
-    t.failed ? `${t.failed} failed` : null,
-  ].filter(Boolean);
-  const atRiskShare = shareOf(counts.at_risk, graded);
-  const oldest = numOrNull(release?.oldest_days);
-  const releaseTone = oldest !== null && oldest >= 7 ? "rose" : oldest !== null && oldest >= 2 ? "amber" : "default";
-  const riskTitle =
-    `Students by their latest test, one row each (as on the Students page).` +
-    (sheetCounts ? ` Counting every graded sheet instead, ${sheetCounts.at_risk} of ${t.completed} sheets were at risk when graded.` : "");
+  const anchor = (key: string) => (canJump(key) ? `${ATTENTION_HASH}${key}` : "#owner-batches");
+
+  const lead: KpiItem = {
+    label: "Students at risk",
+    icon: TriangleAlert,
+    value: counts.at_risk,
+    unit: `/${graded}`,
+    href: anchor("at_risk_unactioned"),
+    // Who has no action yet is the attention list's first row, so the band does not repeat it.
+    change: counts.needs_attention > 0 ? { text: `${counts.needs_attention} more need attention`, tone: "warn" } : undefined,
+  };
+
+  const avgChange: KpiItem["change"] =
+    progress && progress.students > 0 && progress.mean_change !== null
+      ? {
+          text: `${signed1(progress.mean_change)} pts for ${progress.students} re-tested`,
+          // Same rule as Students and Cohort: 5 points either way is a change, anything less is steady.
+          tone: progress.mean_change >= 5 ? "ok" : progress.mean_change <= -5 ? "bad" : "neutral",
+        }
+      : progress && progress.not_comparable
+        ? { text: "Re-tests not comparable yet", tone: "neutral" }
+        : progress
+          ? { text: "No repeat test yet", tone: "neutral" }
+          : undefined;
+
+  const items: KpiItem[] = [
+    {
+      label: "Observed score",
+      icon: CircleGauge,
+      value: fmt(t.average_pct, 0),
+      unit: "%",
+      href: "#owner-batches",
+      change: avgChange,
+      caption: (
+        <>
+          <span className="block">Graded answer records · NEET</span>
+          {avgChange ? (
+            <span className={cn("block", avgChange.tone === "ok" ? "text-ok-600" : avgChange.tone === "bad" ? "text-bad-700" : "text-fg-muted")}>
+              {avgChange.text}
+            </span>
+          ) : null}
+        </>
+      ),
+      captionTone: "neutral",
+    },
+    release
+      ? {
+          label: "Awaiting release",
+          icon: Send,
+          value: release.students_awaiting,
+          unit: `/${release.students_graded}`,
+          href: release.students_awaiting > 0 ? anchor("release_backlog") : "#owner-batches",
+          // How long the oldest has waited is in the attention list and the batches table.
+          change: release.students_awaiting > 0 ? undefined : { text: "Every student has their latest report", tone: "ok" },
+        }
+      : {
+          label: "Released reports",
+          icon: Send,
+          value: t.released,
+          unit: `/${t.completed}`,
+          href: "#owner-batches",
+        },
+    {
+      label: "Roster in scope",
+      icon: GraduationCap,
+      value: (
+        <>
+          <span className="block">{t.students}</span>
+          <span className="block whitespace-normal text-xs font-normal tracking-normal text-fg-muted">{graded} graded</span>
+        </>
+      ),
+      href: "#owner-batches",
+      change: held
+        ? { text: `${held} sheet${held === 1 ? "" : "s"} held for review`, tone: "warn" }
+        : t.failed
+          ? { text: `${t.failed} sheet${t.failed === 1 ? "" : "s"} failed`, tone: "bad" }
+          : t.processing
+            ? { text: `${t.processing} sheet${t.processing === 1 ? "" : "s"} processing`, tone: "neutral" }
+            : undefined,
+    },
+    {
+      label: "Intervention backlog",
+      icon: HandHeart,
+      value: data.interventions?.pending ?? 0,
+      caption: "Logged actions awaiting a later test",
+      href: "?tab=interventions",
+    },
+  ];
+
+  const tests = typeof t.tests === "number" && t.tests > 0 ? t.tests : null;
+  const period = periodText(data.period?.first, data.period?.last);
+  const basis = [
+    `${t.completed} graded sheet${t.completed === 1 ? "" : "s"}` + (tests !== null ? ` from ${tests} test${tests === 1 ? "" : "s"}` : ""),
+    period,
+    "latest test per student · roster from graded sheets, no class register",
+    `updated ${clockText(data.generated_at)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  function onClickCapture(e: MouseEvent<HTMLDivElement>) {
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
+    const href = a?.getAttribute("href") ?? "";
+    if (!href.startsWith(ATTENTION_HASH)) return;
+    e.preventDefault();
+    onJump(href.slice(ATTENTION_HASH.length));
+  }
 
   return (
-    <section aria-label="Institution figures" className={cn(stripCls, "grid-cols-2 md:grid-cols-4")}>
-      <Figure
-        label="Students graded"
-        value={
-          <>
-            {graded}
-            <span className="text-sm font-normal text-slate-500"> / {t.students}</span>
-          </>
-        }
-        hint={pending.length ? pending.join(" · ") : "every uploaded student has a graded sheet"}
-        title={`${graded} of ${t.students} students have at least one graded sheet`}
+    <div onClickCapture={onClickCapture}>
+      <KpiBand
+        label="Dashboard summary"
+        intro={{ title: "Institute summary", description: "Scoped institute workflow" }}
+        lead={lead}
+        items={items}
+        basis={basis.charAt(0).toUpperCase() + basis.slice(1) + "."}
       />
-      <Figure
-        label="Average score"
-        value={pct1(t.average_pct)}
-        title={`${pct1(t.average_pct)} · mean of each graded student's latest test`}
-        hint={
-          <>
-            <span className="block">{graded} students, latest test each</span>
-            {progress && progress.students > 0 ? (
-              <span
-                className="mt-0.5 block"
-                title={`${progress.students} students of a whole-class test against the test each sat before, on comparable papers (${pct1(progress.mean_before)} to ${pct1(progress.mean_after)})${progress.not_comparable ? `; ${progress.not_comparable} more re-tested on a paper that is not comparable` : ""}. It is not the change in the average above.`}
-              >
-                Re-tested ({progress.students}): <ChangeText value={progress.mean_change} />
-              </span>
-            ) : progress && progress.not_comparable ? (
-              <span className="mt-0.5 block">re-tested ({progress.not_comparable}): not comparable</span>
-            ) : progress ? (
-              <span className="mt-0.5 block">no repeat test yet</span>
-            ) : null}
-          </>
-        }
-      />
-      <Figure
-        label="At risk"
-        tone={counts.at_risk > 0 ? "rose" : "default"}
-        title={riskTitle}
-        onClick={canJump("at_risk_unactioned") ? () => onJump("at_risk_unactioned") : undefined}
-        actionLabel="Show the at-risk students without an action"
-        value={
-          <>
-            {counts.at_risk}
-            {atRiskShare !== null ? (
-              <span className="text-sm font-normal text-slate-500"> ({fmt(atRiskShare, 0)}%)</span>
-            ) : null}
-          </>
-        }
-        hint={
-          <>
-            <UrgencyBar counts={counts} className="mt-1 h-1.5" decorative={canJump("at_risk_unactioned")} />
-            <span className="mt-1 block">
-              {counts.needs_attention} need attention · {counts.on_track} on track
-            </span>
-          </>
-        }
-      />
-      {release ? (
-        <Figure
-          label="Awaiting release"
-          tone={release.students_awaiting > 0 ? releaseTone : "default"}
-          onClick={canJump("release_backlog") ? () => onJump("release_backlog") : undefined}
-          actionLabel="Show the release backlog by batch"
-          title={`Students whose latest report is still provisional. Sheets: ${release.sheets_released} released, ${release.sheets_provisional} provisional.`}
-          value={
-            <>
-              {release.students_awaiting}
-              <span className="text-sm font-normal text-slate-500"> / {release.students_graded}</span>
-            </>
-          }
-          hint={
-            release.students_awaiting > 0
-              ? `students without their latest report · oldest ${ageText(release.oldest_days)}`
-              : "every student has their latest report"
-          }
-        />
-      ) : (
-        <Figure
-          label="Released / provisional"
-          value={
-            <>
-              {t.released}
-              <span className="text-sm font-normal text-slate-500"> / {t.provisional}</span>
-            </>
-          }
-          hint="sheets released / awaiting a teacher"
-        />
-      )}
-    </section>
+    </div>
   );
 }
 
@@ -209,9 +223,9 @@ function sumCounts(c: { on_track: number; needs_attention: number; at_risk: numb
 
 const ORDER: Urgency[] = ["at_risk", "needs_attention", "on_track"];
 const FILLS: Record<Urgency, string> = {
-  at_risk: "bg-rose-600",
-  needs_attention: "bg-amber-400",
-  on_track: "bg-brand-lime-600",
+  at_risk: "bg-bad-600",
+  needs_attention: "bg-warn-500",
+  on_track: "bg-ok-600",
 };
 
 /** Stacked urgency bar (at risk -> on track) with a text equivalent for screen readers. */
@@ -233,7 +247,7 @@ export function UrgencyBar({
       aria-label={decorative ? undefined : text}
       aria-hidden={decorative || undefined}
       title={text}
-      className={cn("flex w-full gap-px overflow-hidden rounded-sm bg-slate-100", className)}
+      className={cn("flex w-full gap-0.5 overflow-hidden rounded-tag bg-line-soft", className)}
     >
       {total > 0
         ? ORDER.filter((u) => counts[u] > 0).map((u) => (

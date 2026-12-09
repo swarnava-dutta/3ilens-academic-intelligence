@@ -1,25 +1,100 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import type { staffRoutes } from "@/lib/staff-routes";
 import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useHealth } from "@/components/app-shell";
+import { ImportPlaceholder } from "@/components/tests/import-placeholder";
+import { Toast, type ToastMessage } from "@/components/ui";
 import type { Submission } from "@/lib/types";
 import { AiReadinessBanner } from "./ai-readiness-banner";
-import { countByFilter } from "./format";
+import { countByFilter, needsTeacher } from "./format";
 import { activeIntakeId } from "./intake-banner";
 import { PipelineStrip } from "./pipeline-strip";
 import { ProcessingQueue, QueueSkeletonCard } from "./processing-queue";
+import { ReadQuality, ReviewPanel, staffReportHref } from "./review-panel";
 import { UploadCard } from "./upload-card";
 import { useSubmissions } from "./use-submissions";
 import { WorkspaceHero } from "./workspace-hero";
 
+const ACTIVE = new Set(["PENDING", "PROCESSING"]);
+
+/** A positive whole number from the URL (?test=12), else null. */
+function positiveId(value: string | null): number | null {
+  const n = value ? Number(value) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * Sheets that left the pipeline since the last poll (they were waiting or being read, and now have a
+ * report, need input or failed): one announcement for screen readers, and an "Open report" toast
+ * when one sheet finishes. Nothing is announced for the first list (those finished earlier).
+ */
+function useFinishedSheets(staff: ReturnType<typeof staffRoutes>, submissions: Submission[] | null) {
+  const [seen, setSeen] = useState<{ list: Submission[] | null; statuses: Map<number, string> }>({
+    list: null,
+    statuses: new Map(),
+  });
+  const [announcement, setAnnouncement] = useState("");
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  if (submissions !== seen.list) {
+    const ready: Submission[] = [];
+    const held: Submission[] = [];
+    const failed: Submission[] = [];
+    if (seen.list !== null && submissions) {
+      for (const s of submissions) {
+        const before = seen.statuses.get(s.id);
+        if (!before || !ACTIVE.has(before) || ACTIVE.has(s.status)) continue;
+        if (s.status === "COMPLETED") ready.push(s);
+        else if (s.status === "HUMAN_REVIEW_REQUIRED") held.push(s);
+        else if (s.status === "FAILED") failed.push(s);
+      }
+    }
+    setSeen({ list: submissions, statuses: new Map((submissions ?? []).map((s) => [s.id, s.status])) });
+    const parts = [
+      ...ready.map((s) => `Report ready for ${s.student_name}.`),
+      ...held.map((s) => `The sheet of ${s.student_name} needs your input.`),
+      ...failed.map((s) => `The sheet of ${s.student_name} could not be processed.`),
+    ];
+    if (parts.length) setAnnouncement(parts.join(" "));
+    if (ready.length === 1) {
+      setToast({
+        kind: "success",
+        message: `Report ready for ${ready[0].student_name}.`,
+        action: { label: "Open report", href: staffReportHref(staff, ready[0].id) },
+      });
+    } else if (ready.length > 1) {
+      setToast({
+        kind: "success",
+        message: `${ready.length} reports ready.`,
+        action: { label: "Show them", href: "#queue-completed" },
+      });
+    }
+  }
+
+  return { announcement, toast, closeToast: () => setToast(null) };
+}
+
+/**
+ * The Intake page: title and summary (sheets that need your input first), the upload panel as the
+ * focal module with its steps and the review list beside it, the uploaded sheets, and the technical
+ * details folded away at the foot. Reads ?test=<id> (a saved test's key as this intake's key), so it
+ * renders inside <Suspense>.
+ */
 export function FacultyWorkspace() {
+  const staff = useStaffRoutes();
   const healthState = useHealth();
   const queue = useSubmissions();
   const { refresh, addOptimistic } = queue;
+  const testId = positiveId(useSearchParams().get("test"));
   const [startedIntake, setStartedIntake] = useState<string | null>(null);
   const [dismissedIntakes, setDismissedIntakes] = useState<string[]>([]);
+  const health = healthState.health;
+  const finished = useFinishedSheets(staff, queue.submissions);
 
-  // SHA-256 -> first submission with those bytes (the "seen before / OCR cache" hint at intake).
+  // SHA-256 -> first submission with those bytes (the "uploaded before" hint at intake).
   const knownHashes = new Map<string, Submission>();
   for (const s of queue.submissions ?? []) {
     if (s.file_sha256 && !knownHashes.has(s.file_sha256)) knownHashes.set(s.file_sha256, s);
@@ -45,23 +120,30 @@ export function FacultyWorkspace() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-4">
       <WorkspaceHero
-        health={healthState.health}
+        health={health}
         counts={queue.submissions ? countByFilter(queue.submissions) : null}
+        submissions={queue.submissions}
+        error={queue.error}
       />
       <AiReadinessBanner {...healthState} />
       <UploadCard
-        health={healthState.health}
+        health={health}
         knownHashes={knownHashes}
         submissions={queue.submissions}
         onUploaded={handleUploaded}
         onIntakeStarted={handleIntakeStarted}
         onQueueChanged={() => void refresh()}
-      />
-      <PipelineStrip
-        ocrAdapter={healthState.health?.ocr_adapter ?? null}
-        voiceModel={healthState.health?.voice_enabled ? healthState.health.transcription_model || "gpt-transcribe" : null}
+        aside={
+          <div className="grid min-w-0 content-start gap-4">
+            {queue.submissions?.some((s) => needsTeacher(s) || s.status === "FAILED") ? (
+              <ReviewPanel submissions={queue.submissions} error={queue.error} />
+            ) : null}
+            <ImportPlaceholder title="Structured OMR response import" note="For now, record scanned answer sheets above with Record offline intake." />
+          </div>
+        }
+        testId={testId}
       />
       {/* The queue reads batch/test/urgency filters from the URL (useSearchParams). */}
       <Suspense fallback={<QueueSkeletonCard />}>
@@ -69,9 +151,22 @@ export function FacultyWorkspace() {
           queue={queue}
           intakeBatchId={intakeBatchId}
           onDismissIntake={dismissIntake}
-          batchTargetSeconds={healthState.health?.batch_target_seconds}
+          batchTargetSeconds={health?.batch_target_seconds}
         />
       </Suspense>
+      <PipelineStrip
+        ocrAdapter={health?.ocr_adapter ?? null}
+        voiceModel={health?.voice_enabled ? health.transcription_model || "gpt-transcribe" : null}
+        threshold={health?.ocr_confidence_threshold ?? null}
+        cacheEnabled={health?.ocr_cache_enabled ?? false}
+      >
+        <ReadQuality submissions={queue.submissions} />
+      </PipelineStrip>
+      {/* Each sheet that finishes, needs input or fails, for screen readers (the list updates silently). */}
+      <p role="status" className="sr-only">
+        {finished.announcement}
+      </p>
+      <Toast toast={finished.toast} onClose={finished.closeToast} />
     </div>
   );
 }

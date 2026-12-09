@@ -1,0 +1,199 @@
+/*
+ * Sign-in and sign-up (AuthShell imports this once): what Tailwind utilities cannot say on their own.
+ * Global, so every class and keyframe is prefixed auth-; it is unlayered, so keep Tailwind utilities
+ * off the properties these classes set. Colours and radii come from the theme tokens in globals.css
+ * (every --color-* and --radius-* is on :root); the few values the theme has no token for live here
+ * as local variables on `.auth-root`.
+ */
+
+.auth-root {
+  --auth-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* A hairline lift for inputs. */
+  --auth-shadow-control: 0 1px 2px rgb(11 43 69 / 0.05);
+}
+
+/*
+ * The app keeps the scrollbar's space (globals.css) so dialogs do not shift the page; these pages have
+ * no dialog, so they only take the space when they scroll.
+ */
+html:has(.auth-root) {
+  scrollbar-gutter: auto;
+}
+
+/* ---- Inputs and selects ------------------------------------------------------ */
+
+/*
+ * The app's field look: 44 px, white, a 3:1 edge, 8 px radius; 16 px text on phones (no zoom), 14 px
+ * from 640 px. Focus and invalid both make the edge 2 px (border plus a 1 px inset); keyboard focus
+ * adds the theme's 3 px focus ring (globals.css :focus-visible), which forced-colours mode keeps.
+ */
+.auth-control {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--color-fg);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  box-shadow: var(--auth-shadow-control);
+  transition:
+    border-color 150ms var(--auth-ease),
+    box-shadow 150ms var(--auth-ease),
+    background-color 150ms var(--auth-ease);
+  appearance: none;
+}
+
+@media (min-width: 640px) {
+  .auth-control {
+    font-size: 14px;
+  }
+}
+
+.auth-control::placeholder {
+  color: var(--color-fg-placeholder);
+}
+
+.auth-control:hover:not(:disabled, :focus) {
+  border-color: var(--color-kpi-icon);
+}
+
+.auth-control:focus {
+  border-color: var(--color-primary);
+  box-shadow: inset 0 0 0 1px var(--color-primary);
+}
+
+.auth-control[aria-invalid="true"] {
+  border-color: var(--color-danger);
+  box-shadow: inset 0 0 0 1px var(--color-danger);
+}
+
+.auth-control:disabled {
+  cursor: not-allowed;
+  color: var(--color-fg-muted);
+  background-color: var(--color-sunken);
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+
+select.auth-control {
+  padding-right: 40px;
+  cursor: pointer;
+}
+
+/* Room for the Show / Hide button inside the password box. */
+.auth-control-reveal {
+  padding-right: 76px;
+}
+
+/*
+ * A demo account's details landing in the fields: one 250 ms blue wash. Two copies of the keyframes,
+ * so each fill restarts it (the class alternates between them).
+ */
+.auth-filled-a {
+  animation: auth-filled-a 250ms var(--auth-ease);
+}
+
+.auth-filled-b {
+  animation: auth-filled-b 250ms var(--auth-ease);
+}
+
+@keyframes auth-filled-a {
+  from {
+    background-color: var(--color-primary-soft);
+  }
+}
+
+@keyframes auth-filled-b {
+  from {
+    background-color: var(--color-primary-soft);
+  }
+}
+
+/* ---- Entrances (errors, sign-up steps, the rail's role change) ------------------ */
+
+.auth-rise {
+  animation: auth-rise 200ms var(--auth-ease);
+}
+
+/* The rail's cross-fade on a role change: the new slide in, the old one (laid over it) out. */
+.auth-fade {
+  animation: auth-fade 180ms var(--auth-ease);
+}
+
+.auth-fade-out {
+  animation: auth-fade-out 180ms var(--auth-ease) forwards;
+}
+
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes auth-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes auth-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- Forced colours (Windows contrast themes) ------------------------------------ */
+
+/*
+ * Forced colours drop backgrounds and inset shadows, so the chosen role tab would look like the
+ * others: it gets a 3 px Highlight underline instead. The sign-up step bars keep their fill the same way.
+ */
+@media (forced-colors: active) {
+  .auth-root [role="tab"][aria-selected="true"] {
+    border-bottom: 3px solid Highlight;
+    padding-bottom: 6px;
+  }
+
+  .auth-step-fill {
+    forced-color-adjust: none;
+    background-image: none;
+    background-color: Highlight;
+  }
+
+  .auth-step-track {
+    forced-color-adjust: none;
+    background-color: GrayText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-root *,
+  .auth-root *::before,
+  .auth-root *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ---- The showcase (navy rail): headline, illustration, three points --------------- */
+
+/*
+ * The panel renders in three places and each shows only part of it: the compact header (700 px and
+ * below) keeps the headline, the band under the form drops it there, and the illustration is hidden
+ * at that width in both (showcase.tsx).
+ */
+.auth-compact .auth-showcase-points {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .auth-band .auth-showcase-title {
+    display: none;
+  }
+}

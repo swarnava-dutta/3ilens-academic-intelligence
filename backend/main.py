@@ -18,7 +18,7 @@ from typing import Annotated, Any
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, defer, selectinload
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -31,6 +31,8 @@ import rubric_sources
 import rubric_store
 import seed
 import uploads
+import visibility
+import internal_auth
 from ai_schemas import ModelUsage
 from config import accepted_upload_types, accepted_voice_types, get_settings, llm_fallback_label, ocr_adapter_label
 from database import (
@@ -51,7 +53,8 @@ from database import (
 from errors import ApiError, install_error_handlers
 from hashing import student_ref_for
 from routers import ai_ops, analytics_routes, insights_routes, intake_routes, lms, outputs, owner_routes, pipeline_ops
-from routers import preview_routes, voice_routes
+from routers import preview_routes, question_bank_routes, test_routes, voice_routes
+from routers import action_routes, student_routes
 from schemas import (
     LANGUAGE_HINTS,
     CohortOut,
@@ -100,6 +103,64 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+class UploadBodyLimitMiddleware:
+    """Cap streamed request bodies before multipart parsing spools the uploaded files."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        # One answer sheet, question paper and answer key, plus multipart headers and fields.
+        limit = 3 * get_settings().max_upload_bytes + 64 * 1024
+        error = ApiError(413, "Upload body exceeds the size limit.", "too_large")
+        response = JSONResponse({"detail": error.detail, "code": error.code}, status_code=error.status_code)
+        for name, value in scope.get("headers", []):
+            if name.lower() == b"content-length":
+                try:
+                    length = int(value)
+                except ValueError:
+                    continue
+                if length > limit:
+                    await response(scope, receive, send)
+                    return
+        size = 0
+        rejected = False
+        started = False
+
+        async def limited_receive() -> Message:
+            nonlocal size, rejected
+            if rejected:
+                raise error
+            message = await receive()
+            if message["type"] == "http.request":
+                size += len(message.get("body", b""))
+                if size > limit:
+                    rejected = True
+                    if not started:
+                        await response(scope, receive, send)
+                    raise error
+            return message
+
+        async def limited_send(message: Message) -> None:
+            nonlocal started
+            if rejected:
+                if started:
+                    raise error
+                return
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, limited_send)
+        except ApiError as exc:
+            if exc is not error or not rejected or started:
+                raise
+
+
 class CatchAllErrorsMiddleware:
     """Turns unhandled errors into a JSON 500 *inside* CORS, so the browser can read it."""
 
@@ -135,6 +196,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 install_error_handlers(app)
+app.add_middleware(UploadBodyLimitMiddleware)
 app.add_middleware(CatchAllErrorsMiddleware)
 app.add_middleware(  # added last = outermost, so even error responses carry CORS headers
     CORSMiddleware,
@@ -305,7 +367,14 @@ def health(db: DbSession) -> HealthOut:
 
 @app.get("/api/rubrics", response_model=list[RubricOut])
 def list_rubrics(db: DbSession) -> list[RubricOut]:
-    rubrics = db.scalars(select(Rubric).order_by(Rubric.id)).all()
+    """Answer keys for staff. A key used only by a student's private practice sheets is left out
+    (D15: private until the student shares it)."""
+    private_only = (
+        select(StudentSubmission.rubric_id)
+        .group_by(StudentSubmission.rubric_id)
+        .having(func.sum(case((visibility.staff_visible_clause(), 1), else_=0)) == 0)
+    )
+    rubrics = db.scalars(select(Rubric).where(Rubric.id.not_in(private_only)).order_by(Rubric.id)).all()
     return [result_view.rubric_out(r) for r in rubrics]
 
 
@@ -318,7 +387,8 @@ def reevaluation_estimate(rubric_id: int, db: DbSession) -> ReevaluationEstimate
         raise ApiError(404, f"Rubric {rubric_id} not found.", "unknown_rubric")
     subs = db.scalars(
         select(StudentSubmission)
-        .where(StudentSubmission.rubric_id == rubric_id, StudentSubmission.status == SubmissionStatus.COMPLETED)
+        .where(StudentSubmission.rubric_id == rubric_id, StudentSubmission.status == SubmissionStatus.COMPLETED,
+               visibility.staff_visible_clause())
         .order_by(StudentSubmission.id)
     ).all()
     live = [s for s in subs if not s.is_demo]
@@ -378,6 +448,8 @@ def upload_answer_sheet(
     rubric_source_file: Annotated[UploadFile | None, File()] = None,
     rubric_key_file: Annotated[UploadFile | None, File()] = None,
     rubric_source_role: Annotated[str | None, Form()] = None,
+    origin: Annotated[str | None, Form()] = None,
+    viewer: Annotated[internal_auth.StudentViewer | None, Depends(internal_auth.optional_student_viewer)] = None,
 ) -> SubmissionOut:
     """A scanned / typed answer sheet or a voice answer (FR-2.8: MP3 / WAV / M4A / OGG, sniffed
     from the bytes). voice_question = the rubric question one recording answers; omit it for a
@@ -390,6 +462,14 @@ def upload_answer_sheet(
     rubric_source_file is, for its label - question_paper (default), rubric_file or marked_copy (an
     unknown value is ignored)."""
     settings = get_settings()
+    if viewer is not None:
+        internal_auth.validate_upload_identity(viewer, student_name=student_name, roll_no=roll_no,
+                                              batch_id=batch_id, origin=origin)
+        student_name, origin, roll_no = viewer.name, "student", None
+        batch_id = str(viewer.batch_id) if viewer.batch_id is not None else None
+    origin = origin or "staff"
+    if origin not in ("staff", "student"):
+        raise ApiError(422, "origin must be staff or student.", "invalid_origin")
     name = uploads.validate_student_name(student_name)
     rubric, custom_rubric = _resolve_rubric(db, rubric_id, rubric_json, rubric_hash)  # before saving the upload
     roll = _validate_roll_no(roll_no)
@@ -436,13 +516,15 @@ def upload_answer_sheet(
             file_size=size,
             page_count=page_count,
             language_hints=languages,
-            student_ref=student_ref_for(name, roll),
+            student_ref=viewer.student_key if viewer else student_ref_for(name, roll),
             intake_batch_id=intake_id,
             attempts=0,
             input_kind=INPUT_VOICE if is_voice else INPUT_DOCUMENT,
             audio_seconds=uploads.audio_seconds(path, mime_type) if is_voice else None,
             voice_question=question,
             detected_languages=[],
+            origin=origin,
+            shared_with_institute=False,
         )
         if is_voice:
             answers = (
@@ -459,6 +541,8 @@ def upload_answer_sheet(
                 f"local S3 mock (uploads/). SHA-256 {sha256[:12]}... recorded for chain of custody."
             )
         append_log(sub, "Ingestion", received)
+        if origin == "student":
+            append_log(sub, "Ingestion", "Uploaded by the student as own practice: private until the student shares it.")
         uploads.duplicate_notice(db, sub)
         paper_detect.paper_notice(sub, path, mime_type, settings, rubric=rubric)
         if kept_sources is not None:
@@ -493,6 +577,7 @@ def list_submissions(
     # Only the columns result_view.submission_out reads: no logs, page confidences, question JSON or rubric content.
     query = (
         select(StudentSubmission)
+        .where(visibility.staff_visible_clause())
         .options(
             defer(StudentSubmission.processing_log),
             defer(StudentSubmission.page_confidences),
@@ -528,7 +613,7 @@ def get_result(submission_id: int, db: DbSession) -> Any:
         submission_id,
         options=[selectinload(StudentSubmission.result), selectinload(StudentSubmission.rubric)],
     )
-    if sub is None:
+    if sub is None or not visibility.is_staff_visible(sub):
         raise HTTPException(status_code=404, detail=f"Submission {submission_id} not found.")
 
     if sub.status != SubmissionStatus.COMPLETED or sub.result is None:
@@ -590,6 +675,7 @@ def seed_demo(
 app.include_router(pipeline_ops.router)
 app.include_router(analytics_routes.router)
 app.include_router(outputs.router)
+app.include_router(student_routes.router)
 # Contract v3: AI ops, voice, LMS export, owner dashboard, interventions / what-if.
 app.include_router(ai_ops.router)
 app.include_router(voice_routes.router)
@@ -599,3 +685,6 @@ app.include_router(insights_routes.router)
 # Intake: local paper detection before upload (printed MCQ papers, answer-key papers).
 app.include_router(intake_routes.router)
 app.include_router(preview_routes.router)  # intake thumbnails (POST /api/intake/preview)
+app.include_router(question_bank_routes.router)  # past-paper mock / practice tests and their PNGs
+app.include_router(test_routes.router)  # saved tests: PDFs, batch assignments, online attempts
+app.include_router(action_routes.router)  # pending actions: Do it now / Do it later on a report's priorities

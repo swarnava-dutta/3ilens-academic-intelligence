@@ -517,7 +517,7 @@ def _run(db: Session, submission_id: int, mode: str, reason: str) -> None:
                     read = _typed_read(job, *typed)
                 if read is not None:
                     ocr, page_total, paper_check = read
-                    if _gate(job, ocr, page_total, paper_check=paper_check):
+                    if _gate(job, ocr, page_total, paper_check=paper_check, typed=True):
                         return  # held for faculty review
                     answers = list(ocr.answers)
                 else:
@@ -1301,7 +1301,9 @@ def review_decision(
     return decide(None)
 
 
-def _gate(job: _Job, ocr: OcrResult, page_total: int, *, paper_check: RubricMatch | None = None) -> bool:
+def _gate(
+    job: _Job, ocr: OcrResult, page_total: int, *, paper_check: RubricMatch | None = None, typed: bool = False
+) -> bool:
     """Record confidences; True (and HUMAN_REVIEW_REQUIRED with a review_reason) when
     review_decision holds the sheet: another paper or version (the check's message becomes the
     sheet's error message), no answers on legible pages, the sheet or any page below the threshold,
@@ -1326,6 +1328,10 @@ def _gate(job: _Job, ocr: OcrResult, page_total: int, *, paper_check: RubricMatc
     _record(
         db, sub, "OCR & Parse", head + (f"; page confidence {per_page}" if per_page else "") + ".",
         ocr_confidence=decision.confidence, page_confidences=decision.pages, flagged_pages=decision.flagged,
+        low_confidence_answers=0 if typed else sum(
+            1 for a in ocr.answers if a.question in _rubric_numbers(rubric.content)
+            and a.answer.strip() and a.confidence < threshold
+        ),
     )
     _record(db, sub, "OCR & Parse", coverage_message(ocr, rubric.content or {}))
     if decision.paper_check_set_aside:

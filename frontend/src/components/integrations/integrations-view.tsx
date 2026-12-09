@@ -1,29 +1,26 @@
 "use client";
 
-import { PageHeader } from "@/components/owner/states";
+import { PageHeader } from "@/components/ui";
 import { AiProvidersCard } from "./ai-providers";
 import { ApiKeysCard } from "./api-keys";
 import { LmsCard } from "./lms-card";
 
-/** /integrations: LMS export (FR-5.10) and the AI provider chain with its fallback drill (FR-3.10). */
+/**
+ * /integrations: API keys beside the LMS export settings, the export endpoints with curl lines
+ * (FR-5.10), then the AI provider chain with its fallback drill (FR-3.10).
+ */
 export function IntegrationsView() {
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-3">
       <PageHeader
-        title="Integrations"
-        description={
-          <>
-            <p>LMS export keys and endpoints, and the AI provider chain.</p>
-            <p className="mt-0.5 text-[13px] text-slate-500">
-              OpenAI routes (GPT-4o fallback, voice transcription) are not residency-approved, PoC only. No login in this
-              PoC: anyone who opens this page can manage keys.
-            </p>
-          </>
-        }
+        title="Data & integration"
+        description="Export results to an LMS or school ERP with an API key, and check which AI providers grade the sheets."
       />
-      <LmsCard />
-      <ApiKeysCard />
-      <AiProvidersCard />
+      <div className="grid min-w-0 items-stretch gap-3 min-[1101px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <ApiKeysCard />
+        <LmsCard endpointsClassName="min-[1101px]:col-span-2" />
+        <AiProvidersCard className="min-[1101px]:col-span-2" />
+      </div>
     </div>
   );
 }

@@ -2,250 +2,200 @@
 
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { ChevronDown, GraduationCap, Menu, X } from "lucide-react";
 import {
-  createContext,
   Suspense,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { errorMessage, getFilters, getHealth } from "@/lib/api";
-import type { Batch, Health } from "@/lib/types";
+import { signOut } from "@/lib/auth/actions";
 import { cn } from "@/lib/utils";
-import { batchLabel, FALLBACK_INSTITUTION } from "@/components/workspace/format";
+import { Avatar, Notice } from "@/components/ui";
+import { batchLabel } from "@/components/workspace/format";
+import { Brand } from "@/components/shell/brand";
+import { currentHref, navGroups, type NavGroups } from "@/components/shell/nav-config";
+import { useHealth, type HealthState } from "@/components/shell/health";
+import { useSession, type SessionUser } from "@/components/shell/session-context";
+import { TopToolsContext } from "@/components/shell/top-tools";
+import { useStaffBase, useStaffRoutes } from "@/components/shell/staff-area";
+import { staffRoutes, type StaffBase } from "@/lib/staff-routes";
+import { homeForRole } from "@/lib/auth/redirects";
 
-/* ------------------------------------------------------------------ */
-/* Health context: one GET /api/health poller shared by the whole app  */
-/* ------------------------------------------------------------------ */
-
-export interface HealthState {
-  /** Last good /api/health payload (kept while the API is briefly unreachable). */
-  health: Health | null;
-  /** errorMessage() text of the most recent failed health check, null when healthy. */
-  error: string | null;
-  /** True until the first health check settles. */
-  loading: boolean;
-  /** Every batch (GET /api/filters): null while loading, [] when unavailable. */
-  batches: Batch[] | null;
-  /** Re-read health and the batch list now (e.g. after saving a batch's exam date). */
-  refresh: () => Promise<void>;
-}
-
-const HealthContext = createContext<HealthState>({
-  health: null,
-  error: null,
-  loading: true,
-  batches: null,
-  refresh: async () => {},
-});
-
-/** Read the shared API health (AI readiness, institution, batches) from any client component. */
-export function useHealth(): HealthState {
-  return useContext(HealthContext);
-}
-
-/** Used until GET /api/health answers (or when it is unreachable); the backend default (BRD FR-2.4). */
-const DEFAULT_OCR_THRESHOLD = 0.7;
-
-/** Auto-grade OCR confidence threshold (0-1): below it a sheet goes to human review. */
-export function useOcrThreshold(): number {
-  const value = useHealth().health?.ocr_confidence_threshold;
-  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1 ? value : DEFAULT_OCR_THRESHOLD;
-}
-
-const HEALTH_POLL_MS = 10_000;
-
-function useHealthPolling(): HealthState {
-  const [state, setState] = useState<Omit<HealthState, "batches" | "refresh">>({
-    health: null,
-    error: null,
-    loading: true,
-  });
-  const [batches, setBatches] = useState<Batch[] | null>(null);
-  const inFlight = useRef(false);
-
-  // Loaded once and on refresh(), not on every poll (GET /api/filters also scans the results).
-  const loadBatches = useCallback(async () => {
-    try {
-      setBatches((await getFilters()).batches ?? []);
-    } catch {
-      setBatches((prev) => prev ?? []);
-    }
-  }, []);
-
-  const refreshHealth = useCallback(async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    try {
-      const health = await getHealth();
-      setState({ health, error: null, loading: false });
-    } catch (err) {
-      setState((prev) => ({ ...prev, error: errorMessage(err), loading: false }));
-    } finally {
-      inFlight.current = false;
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshHealth();
-    void loadBatches();
-    const id = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void refreshHealth();
-    }, HEALTH_POLL_MS);
-    return () => window.clearInterval(id);
-  }, [refreshHealth, loadBatches]);
-
-  const refresh = useCallback(async () => {
-    await Promise.all([refreshHealth(), loadBatches()]);
-  }, [refreshHealth, loadBatches]);
-
-  return { ...state, batches, refresh };
-}
+// Read by report, cohort, intake and integrations components; the provider lives in each area layout.
+export { HealthProvider, useHealth, useOcrThreshold, type HealthState } from "@/components/shell/health";
 
 /* ------------------------------------------------------------------ */
 /* Shell                                                               */
 /* ------------------------------------------------------------------ */
 
-/**
- * Console navigation: Students, Intake, Cohort, Owner, Integrations, How it works. `short` is the
- * label below the sm breakpoint (the row also scrolls sideways).
- */
-const NAV_ITEMS = [
-  { href: "/students", label: "Students", short: "Students" },
-  { href: "/", label: "Intake", short: "Intake" },
-  { href: "/cohort", label: "Cohort", short: "Cohort" },
-  { href: "/owner", label: "Owner", short: "Owner" },
-  { href: "/integrations", label: "Integrations", short: "LMS/AI" },
-  { href: "/journey", label: "How it works", short: "Journey" },
-] as const;
+export type ShellArea = "student" | "faculty" | "admin";
 
-function isActive(href: string, pathname: string | null): boolean {
-  if (!pathname) return false;
-  if (href === "/") return pathname === "/" || pathname.startsWith("/report");
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
+const RAIL_ROW =
+  "relative isolate flex min-h-11 items-center gap-3 border-b border-white/12 px-3 py-[13px] text-sm font-medium text-white transition-colors duration-150 ease-out";
 
-function NavList({ pathname }: { pathname: string | null }) {
+/** The rail and sheet share the same groups and full touch targets. */
+function NavList({
+  groups,
+  pathname,
+  searchParams,
+  onNavigate,
+  touch = false,
+}: {
+  groups: NavGroups;
+  pathname: string | null;
+  searchParams?: Pick<URLSearchParams, "get"> | null;
+  onNavigate?: () => void;
+  touch?: boolean;
+}) {
+  const current = currentHref(groups, pathname, searchParams);
   return (
-    <ul className="-mb-px flex overflow-x-auto [scrollbar-width:none]">
-      {NAV_ITEMS.map(({ href, label, short }) => {
-        const active = isActive(href, pathname);
-        return (
-          <li key={href} className="shrink-0">
-            <Link
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "flex h-10 items-center whitespace-nowrap border-b-2 px-3 text-sm font-medium transition-colors duration-150 focus-visible:-outline-offset-2",
-                active
-                  ? "border-brand-cyan text-brand-navy"
-                  : "border-transparent text-slate-600 hover:border-slate-300 hover:text-brand-navy",
-              )}
-            >
-              <span className="sm:hidden">{short}</span>
-              <span className="hidden sm:inline">{label}</span>
-            </Link>
-          </li>
+    <div className="space-y-[3px]">
+      {groups.map((group, g) => {
+        const list = (
+        <ul className="grid gap-y-[3px]">
+          {group.map(({ href, label, Icon }) => {
+            const active = href === current;
+            return (
+              <li key={href}>
+                <Link
+                  href={href}
+                  title={label}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    RAIL_ROW,
+                    touch && "h-full gap-2.5 px-2.5",
+                    active
+                      ? "overflow-hidden rounded-[11px] border-transparent bg-nav-active font-bold"
+                      : "hover:bg-white/6 active:bg-white/10",
+                  )}
+                >
+                  <Icon className="size-[22px] shrink-0" strokeWidth={1.8} aria-hidden />
+                  <span className="grid min-w-0 items-center text-pretty leading-snug break-words">
+                    <span aria-hidden className="invisible col-start-1 row-start-1 font-bold">{label}</span>
+                    <span className="col-start-1 row-start-1">{label}</span>
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+        );
+        return group.collapsible ? (
+          <details key={`${g}-${current ?? "idle"}`} open={group.some((item) => item.href === current)} className="group mt-3">
+            <summary className={cn(RAIL_ROW, "cursor-pointer list-none hover:bg-white/6 active:bg-white/10 [&::-webkit-details-marker]:hidden", touch && "gap-2.5 px-2.5")}>
+              <GraduationCap className="size-[22px] shrink-0" strokeWidth={1.8} aria-hidden />
+              <span className="min-w-0 flex-1 text-pretty leading-snug break-words">{group.label}</span>
+              <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="pt-[3px]">{list}</div>
+          </details>
+        ) : (
+          <div key={g} className={g > 0 ? "mt-3 border-t border-white/12 pt-2" : undefined}>
+            {group.label ? <p className={cn("px-3.5 pt-2 pb-1.5 text-xs font-semibold text-secondary-muted", touch && "px-2.5")}>{group.label}</p> : null}
+            {list}
+          </div>
         );
       })}
-    </ul>
+    </div>
   );
 }
 
-/** usePathname can suspend on dynamic routes under cacheComponents, so it lives in its own leaf. */
-function ActiveNavList() {
-  const pathname = usePathname();
-  return <NavList pathname={pathname} />;
+/** Path and query hooks stay inside the existing Suspense leaf. */
+function ActiveNavList(props: { groups: NavGroups; onNavigate?: () => void; touch?: boolean }) {
+  return <NavList {...props} pathname={usePathname()} searchParams={useSearchParams()} />;
 }
 
-function AiStatus({ health, error, loading }: Pick<HealthState, "health" | "error" | "loading">) {
-  let tone: "ok" | "warn" | "down" | "idle";
-  let label: string;
-  let title: string;
-  if (error) {
-    tone = "down";
-    label = "API offline";
-    title = error;
-  } else if (loading || !health) {
-    tone = "idle";
-    label = "Connecting…";
-    title = "Checking the 3iLens API";
-  } else if (health.ai_ready) {
-    tone = "ok";
-    label = "AI ready";
-    title = `AI providers configured (vision: ${health.vision_provider})`;
-  } else {
-    tone = "warn";
-    label = "AI keys missing";
-    title = `Missing: ${health.missing_configuration.join(", ") || "AI configuration"}`;
-  }
+type StatusTone = "ok" | "warn" | "down" | "idle";
+type StatusState = Pick<HealthState, "health" | "error" | "loading">;
 
+function serviceStatus({ health, error, loading }: StatusState): { tone: StatusTone; label: string; title: string } {
+  if (error) return { tone: "down", label: "Service offline", title: error };
+  if (loading || !health) return { tone: "idle", label: "Connecting…", title: "Checking the 3iLens service" };
+  if (health.ai_ready) return { tone: "ok", label: "Grading service ready", title: "Answer-sheet reading and grading are available" };
+  return {
+    tone: "warn",
+    label: "Grading keys missing",
+    title: "Grading is off until the service keys are set on the server (see Integrations)",
+  };
+}
+
+const DOT: Record<StatusTone, string> = {
+  ok: "bg-success-on-ink",
+  warn: "bg-warning-on-ink",
+  down: "bg-danger-on-ink",
+  idle: "bg-secondary-muted",
+};
+
+const LABEL: Record<StatusTone, string> = {
+  ok: "text-secondary-muted",
+  warn: "font-medium text-warning-on-ink",
+  down: "font-medium text-danger-on-ink",
+  idle: "text-secondary-muted",
+};
+
+/** Service status: an 8 px dot plus a label. `compact` hides the label visually. */
+function ServiceStatus({ state, compact = false }: { state: StatusState; compact?: boolean }) {
+  const { tone, label, title } = serviceStatus(state);
   return (
-    <span
-      role="status"
-      title={title}
-      className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap text-xs",
-        tone === "ok" && "text-slate-600",
-        tone === "warn" && "font-medium text-amber-800",
-        tone === "down" && "font-medium text-red-700",
-        tone === "idle" && "text-slate-500",
-      )}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "h-2 w-2 rounded-full",
-          tone === "ok" && "bg-brand-lime-600",
-          tone === "warn" && "bg-amber-500",
-          tone === "down" && "bg-red-600",
-          tone === "idle" && "bg-slate-400",
-        )}
-      />
-      {label}
+    <span role="status" title={title} className={cn("inline-flex items-center gap-2 text-xs", LABEL[tone])}>
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT[tone])} />
+      <span className={compact ? "sr-only" : undefined}>{label}</span>
     </span>
   );
 }
 
-/** Pages filtered by ?batch_id (none = every batch), and pages that always span every batch. */
-const BATCH_FILTERED = ["/cohort", "/students"];
-const EVERY_BATCH = ["/owner"];
+/** Students see the service status only when it is down (the grading keys are staff business). */
+function showsStatus(area: ShellArea, state: StatusState): boolean {
+  return area !== "student" || Boolean(state.error);
+}
 
 /** The batch a page shows: its id, "all", or null on pages that are not about batches. */
-function pageBatch(pathname: string | null, batchId: string | null): number | "all" | null {
+function pageBatch(pathname: string | null, batchId: string | null, base: StaffBase): number | "all" | null {
+  const staff = staffRoutes(base);
+  const BATCH_FILTERED = [staff.cohort(), staff.students()];
+  const EVERY_BATCH: readonly string[] = [staff.owner];
   if (pathname && EVERY_BATCH.includes(pathname)) return "all";
   if (!pathname || !BATCH_FILTERED.includes(pathname)) return null;
   const id = Number(batchId);
   return Number.isInteger(id) && id > 0 ? id : "all";
 }
 
-function Sep({ at }: { at: "md" | "lg" }) {
-  return (
-    <span className={cn("hidden text-slate-300", at === "md" ? "md:inline" : "lg:inline")} aria-hidden>
-      /
-    </span>
-  );
+const noSubscribe = () => () => {};
+
+/** "3 May 2027" from an ISO date (null when it does not parse). */
+function longDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
 /**
- * "Institution / batch in view / NEET in N days". The batch is the one the page is filtered to
- * ("All batches" without a filter, and on /owner); other pages name no batch. The countdown is that
- * batch's, or with no single batch in view the one every batch shares (none when their dates differ).
+ * Exam countdown, institution and the batch in view. On institute pages the batch is the
+ * one the page is filtered to ("All batches" without a filter, and on Owner); other pages name no
+ * batch. A student always sees their own batch. The countdown is that batch's, or with no single batch
+ * in view the one every batch shares (none when their dates differ). This is the one place the app
+ * shows the countdown.
  */
-const noSubscribe = () => () => {};
-
-function Crumb({ scope }: { scope: number | "all" | null }) {
+function Context({ institution, scope, student = false, owner = false }: { institution: string; scope: number | "all" | null; student?: boolean; owner?: boolean }) {
   // The server HTML has no API data, and this Suspense leaf can hydrate after health/batches load,
   // so it hydrates empty (matching the server) and fills in right after.
   const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
   const live = useHealth();
   const { health, batches } = hydrated ? live : { health: null, batches: null };
-  // The placeholder institution ("Instit-42") is never shown as if it were a real name.
-  const institution = health?.institution?.name && health.institution.name !== FALLBACK_INSTITUTION ? health.institution.name : null;
+  if (owner && batches?.length) {
+    return (
+      <div className="grid min-w-0 gap-2">
+        <p className="truncate text-sm font-semibold text-secondary-foreground" title={institution}>{institution}</p>
+        <p className="text-xs text-secondary-muted"><span className="whitespace-nowrap tabular-nums">{batches.length} {batches.length === 1 ? "batch" : "batches"}</span></p>
+      </div>
+    );
+  }
   const pool = batches?.length ? batches : health?.batch ? [health.batch] : [];
   const inView = typeof scope === "number" ? pool.find((b) => b.id === scope) ?? null : null;
   const label = scope === "all" ? "All batches" : batchLabel(inView);
@@ -254,91 +204,307 @@ function Crumb({ scope }: { scope: number | "all" | null }) {
   const exam = examBatch?.exam || null;
   const days = examBatch?.days_to_exam;
   const assumed = examBatch?.exam_date_assumed ?? false;
+  const examDate = longDate(examBatch?.exam_date);
   const examTitle =
-    exam && examBatch?.exam_date
-      ? `${exam} on ${examBatch.exam_date}${assumed ? " (assumed date - set it on the Cohort page)" : ""}`
+    exam && examDate
+      ? assumed
+        ? `No exam date is set, so this counts to ${examDate}.`
+        : `${exam} on ${examDate}`
       : undefined;
+  const countdown =
+    exam && typeof days === "number" && days >= 0
+      ? `${exam} in ${assumed ? "about " : ""}${days} ${days === 1 ? "day" : "days"}`
+      : null;
 
   return (
-    <p
-      className="flex min-w-0 items-center gap-1.5 whitespace-nowrap"
-      title={[institution ? "Institution" : null, label ? "batch in view" : null, examTitle].filter(Boolean).join(" · ")}
-    >
-      {institution ? <span className="hidden truncate lg:inline">{institution}</span> : null}
-      {label ? (
-        <>
-          {institution ? <Sep at="lg" /> : null}
-          <span className="hidden truncate font-medium text-brand-navy md:inline">{label}</span>
-        </>
+    <div className="grid gap-2">
+      {owner ? <ServiceStatus state={hydrated ? live : { health: null, error: null, loading: true }} /> : null}
+      {countdown ? (
+        <p className="text-sm font-bold text-white" title={examTitle}>
+          {countdown}
+        </p>
       ) : null}
-      {exam && typeof days === "number" ? (
-        <>
-          {label ? <Sep at="md" /> : institution ? <Sep at="lg" /> : null}
-          <span title={examTitle} className="text-slate-600">
-            {exam} in {assumed ? "~" : ""}
-            {days} {days === 1 ? "day" : "days"}
-            {assumed ? <span className="hidden sm:inline"> (date assumed)</span> : null}
-          </span>
-        </>
-      ) : null}
-    </p>
+      <p className={cn("text-secondary-foreground", student ? "text-xs" : "text-sm font-semibold")} title={institution}>
+        {institution}
+      </p>
+      {label ? <p className="text-xs text-secondary-muted">{label}</p> : null}
+    </div>
   );
 }
 
 /** usePathname / useSearchParams suspend under cacheComponents, so the page scope is read in a leaf. */
-function PageCrumb() {
-  return <Crumb scope={pageBatch(usePathname(), useSearchParams().get("batch_id"))} />;
+function PageContext({ institution, owner = false }: { institution: string; owner?: boolean }) {
+  const base = useStaffBase();
+  return <Context institution={institution} owner={owner} scope={pageBatch(usePathname(), useSearchParams().get("batch_id"), base)} />;
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
-  const healthState = useHealthPolling();
-  const { health, error, loading } = healthState;
+/** Closes the navigation sheet when the route changes (back and forward included). */
+function CloseOnRouteChange({ onChange }: { onChange: () => void }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const location = `${pathname}?${searchParams.toString()}`;
+  const first = useRef(location);
+  useEffect(() => {
+    if (location !== first.current) onChange();
+  }, [location, onChange]);
+  return null;
+}
+
+/** Signed-in identity and the student's batch, using the existing session fields. */
+function ProfileCard({ user }: { user: SessionUser }) {
+  const student = user.role === "student";
+  const detail = student ? user.batchLabel || "Student" : `${user.role === "admin" ? "Owner" : "Faculty"} · ${user.institutionLabel}`;
+  return (
+    <div className="mb-6 flex shrink-0 items-center gap-2.5 rounded-panel border border-profile-border bg-white/5 px-2.5 py-[13px]">
+      <Avatar name={user.name} decorative />
+      <div className="min-w-0">
+        <p className="text-sm leading-snug font-bold break-words text-white" title={user.name}>{user.name}</p>
+        <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs leading-snug text-accent-50" title={detail}>
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-ok-on-ink" />
+          <span className="sr-only">Signed in: </span><span className="min-w-0 text-pretty break-words">{detail}</span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Brand, signed-in profile, navigation and an exam card shared by the rail and the sheet. */
+function RailContent({
+  area,
+  user,
+  state,
+  onNavigate,
+  closeButton,
+}: {
+  area: ShellArea;
+  user: SessionUser;
+  state: StatusState;
+  onNavigate?: () => void;
+  /** Present in the sheet: the brand is plain text there and the rows are 44 px touch targets. */
+  closeButton?: ReactNode;
+}) {
+  const sheet = closeButton !== undefined;
+  const staff = useStaffRoutes();
+  const home = area === "student" ? homeForRole(user.role) : staff.home;
+  const groups = navGroups(user.role);
+  const institution = user.institutionLabel;
+  return (
+    <div className="flex h-full min-h-0 flex-col px-[11px] pt-3 pb-[22px]">
+      <div className="mb-6 flex shrink-0 items-center justify-between gap-2 px-1">
+        <Brand href={sheet ? undefined : home} size="md" />
+        {closeButton}
+      </div>
+      <ProfileCard user={user} />
+      <nav aria-label="Primary" className="mb-6 -mx-1.5 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+        <Suspense fallback={<NavList groups={groups} pathname={null} touch={sheet} />}>
+          <ActiveNavList groups={groups} onNavigate={onNavigate} touch={sheet} />
+        </Suspense>
+      </nav>
+      <div className="mt-auto grid shrink-0 gap-[9px] rounded-panel border border-target-border bg-white/4 p-3.5">
+        {showsStatus(area, state) && user.role !== "admin" ? <ServiceStatus state={state} /> : null}
+        {area === "student" ? (
+          <Context institution={institution} scope={user.batchId} student />
+        ) : (
+          <Suspense fallback={<Context institution={institution} scope={null} owner={user.role === "admin"} />}>
+            <PageContext institution={institution} owner={user.role === "admin"} />
+          </Suspense>
+        )}
+        <p className="text-xs text-pretty text-secondary-muted">Proof of concept: demo <span className="whitespace-nowrap">sign-in</span>, local data, WhatsApp delivery simulated.</p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Navigation sheet below 1024 px: a native modal <dialog> (focus stays inside, Esc closes it, the page
+ * behind is inert and does not scroll) that slides in from the left over 200 ms.
+ */
+function NavSheet({
+  open,
+  onClose,
+  area,
+  user,
+  state,
+  returnFocus,
+}: {
+  open: boolean;
+  onClose: () => void;
+  area: ShellArea;
+  user: SessionUser;
+  state: StatusState;
+  /** Focused after the sheet closes when focus would otherwise fall back to <body>. */
+  returnFocus: RefObject<HTMLButtonElement | null>;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // Start on the close button (the browser would pick the first link, and Enter would navigate).
+      dialog.querySelector<HTMLElement>("[data-initial-focus]")?.focus();
+    }
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  // Widening the window to the rail's breakpoint closes the sheet.
+  useEffect(() => {
+    if (!open) return;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => {
+      if (wide.matches) onClose();
+    };
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
+  }, [open, onClose]);
 
   return (
-    <HealthContext value={healthState}>
+    <dialog
+      ref={ref}
+      aria-label="Navigation"
+      data-surface="ink"
+      onClose={() => {
+        onClose();
+        window.requestAnimationFrame(() => {
+          if (!document.activeElement || document.activeElement === document.body) returnFocus.current?.focus();
+        });
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-y-0 right-auto left-0 m-0 h-dvh max-h-none w-[400px] max-w-[calc(100%-1.5rem)] bg-rail p-0 text-secondary-foreground shadow-dialog transition-transform duration-200 ease-out backdrop:bg-backdrop starting:open:-translate-x-full print:hidden"
+    >
+      {open ? (
+        <>
+          <Suspense fallback={null}>
+            <CloseOnRouteChange onChange={onClose} />
+          </Suspense>
+          <RailContent
+            area={area}
+            user={user}
+            state={state}
+            onNavigate={onClose}
+            closeButton={
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close navigation"
+                data-initial-focus=""
+                className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-control border border-white/30 bg-white/8 text-white transition-colors duration-150 hover:bg-white/12"
+              >
+                <X className="size-5" strokeWidth={1.75} aria-hidden />
+              </button>
+            }
+          />
+        </>
+      ) : null}
+    </dialog>
+  );
+}
+
+const DENIED: Record<string, string> = {
+  student: "That page is for students.",
+  institute: "That page is for institute staff.",
+  faculty: "That page is for faculty.",
+  admin: "The owner Dashboard and Data & integration are for the institute owner.",
+};
+
+/**
+ * After the proxy turned a signed-in user away from another area, their home opens with ?denied=...;
+ * say why, and offer to switch accounts.
+ */
+function DeniedNotice({ user }: { user: SessionUser }) {
+  const denied = useSearchParams().get("denied");
+  const pathname = usePathname();
+  const reason = denied ? DENIED[denied] : undefined;
+  if (!reason) return null;
+  const action =
+    "inline-flex h-11 cursor-pointer items-center rounded-control px-2 text-sm font-medium text-primary underline-offset-2 hover:underline sm:h-8";
+  return (
+    <Notice tone="warn" className="mb-6" title={reason}>
+      <p>You are signed in with the {user.roleLabel.toLowerCase()} account, so this is your own home page.</p>
+      <div className="-mx-2 mt-1 flex flex-wrap items-center">
+        <form action={signOut}>
+          <button type="submit" className={action}>
+            Switch account
+          </button>
+        </form>
+        <Link href={pathname} replace className={action}>
+          Dismiss
+        </Link>
+      </div>
+    </Notice>
+  );
+}
+
+/**
+ * The signed-in frame of an area: a navy rail at 1024 px and wider, a top bar with a navigation sheet
+ * below that. Each role has its own navigation; the owner can expand Academic workflow.
+ * Needs SessionProvider (the area's SessionGate) and HealthProvider above it.
+ */
+export function AppShell({ area, children }: { area: ShellArea; children: ReactNode }) {
+  const user = useSession();
+  const staff = useStaffRoutes();
+  const home = area === "student" ? homeForRole(user.role) : staff.home;
+  const { health, error, loading } = useHealth();
+  const status: StatusState = { health, error, loading };
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  return (
+    <TopToolsContext value={user}>
       <a
         href="#main-content"
-        className="sr-only z-50 rounded-md bg-white px-3 py-2 text-sm font-medium text-[#1E40AF] focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:outline-2 focus:outline-[#1E40AF]"
+        className="sr-only z-50 rounded-control bg-surface px-3 py-2 text-sm font-medium text-primary-hover shadow-overlay focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white print:hidden">
-        <div className="mx-auto flex h-12 w-full max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
-          <Link
-            href="/"
-            className="flex items-baseline gap-2 whitespace-nowrap"
-            aria-label="3iLens Academic Intelligence - Intake"
-          >
-            <span className="text-[17px] font-semibold tracking-tight text-brand-navy">3iLens</span>
-            <span className="hidden text-[13px] text-slate-500 sm:inline">Academic Intelligence</span>
-          </Link>
 
-          <div className="ml-auto flex min-w-0 items-center gap-3 text-xs text-slate-600">
-            <Suspense fallback={<Crumb scope={null} />}>
-              <PageCrumb />
-            </Suspense>
-            <span className="h-4 w-px bg-slate-200" aria-hidden />
-            <AiStatus health={health} error={error} loading={loading} />
+      {/* Rail at 1024 px and wider. */}
+      <aside
+        data-surface="ink"
+        className="fixed inset-y-0 left-0 z-40 hidden w-[clamp(190px,14.6vw,242px)] bg-rail text-secondary-foreground lg:block print:hidden"
+      >
+        <RailContent area={area} user={user} state={status} />
+      </aside>
+
+      {/* Top bar below 1024 px. */}
+      <header
+        data-surface="ink"
+        className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-rail px-3 text-secondary-foreground lg:hidden print:hidden"
+      >
+        <Brand href={home} size="sm" />
+        {showsStatus(area, status) ? (
+          <div className="ml-auto">
+            <ServiceStatus state={status} compact />
           </div>
-        </div>
-
-        <nav aria-label="Primary" className="sair-staff-only mx-auto w-full max-w-7xl px-1 sm:px-3 lg:px-5">
-          <Suspense fallback={<NavList pathname={null} />}>
-            <ActiveNavList />
-          </Suspense>
-        </nav>
+        ) : null}
+        <button
+          ref={menuButton}
+          type="button"
+          onClick={() => setSheetOpen(true)}
+          aria-label="Open navigation"
+          aria-haspopup="dialog"
+          aria-expanded={sheetOpen}
+          className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-control border border-white/30 bg-white/8 px-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-white/12"
+        >
+          <Menu className="size-5" strokeWidth={1.75} aria-hidden />
+          Menu
+        </button>
       </header>
 
-      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8">
-        {children}
-      </main>
+      <NavSheet open={sheetOpen} onClose={closeSheet} area={area} user={user} state={status} returnFocus={menuButton} />
 
-      <footer className="sair-staff-only border-t border-slate-200 print:hidden">
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-1 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:justify-between sm:px-6 lg:px-8">
-          <p>Proof of concept · local pipeline (SQLite, local storage) · WhatsApp delivery simulated</p>
-          <p>3iLens Academic Intelligence</p>
-        </div>
-      </footer>
-    </HealthContext>
+      <div className="flex min-w-0 flex-1 flex-col bg-app lg:pl-[var(--shell-left)] print:pl-0">
+        <main id="main-content" tabIndex={-1} className="mx-auto min-w-0 w-full max-w-app flex-1 px-gutter py-3 outline-none">
+          <Suspense fallback={null}>
+            <DeniedNotice user={user} />
+          </Suspense>
+          {children}
+        </main>
+      </div>
+    </TopToolsContext>
   );
 }

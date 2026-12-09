@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertTriangle, Mic } from "lucide-react";
+import { Mic } from "lucide-react";
+import { Notice, Tag } from "@/components/ui";
 import type { RubricSourceState } from "@/components/rubrics/use-rubric-source";
 import { cn } from "@/lib/utils";
 import type { VoiceSettings } from "../format";
@@ -44,7 +45,7 @@ export function VoiceQuestionSelect({
   const valid = value !== null && questions.some((q) => q.question === value) ? value : null;
   return (
     <div className="min-w-0 space-y-1">
-      <label htmlFor={id} className={cn("font-medium text-slate-700", compact ? "text-xs" : "text-sm")}>
+      <label htmlFor={id} className={cn("font-medium text-fg-muted", compact ? "text-xs" : "text-sm")}>
         Answers question
       </label>
       <select
@@ -53,11 +54,11 @@ export function VoiceQuestionSelect({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
         className={cn(
-          "block w-full min-w-0 appearance-auto rounded-md border border-slate-300 bg-white pr-8 text-slate-800 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50",
+          "block min-h-11 w-full min-w-0 appearance-auto rounded-control border border-border-strong bg-surface pr-8 text-heading focus:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:bg-sunken sm:min-h-9",
           compact ? "px-2 py-1.5 text-xs" : "px-3 py-2 text-sm",
         )}
       >
-        <option value="">Whole recording - AI maps it</option>
+        <option value="">Whole recording (answers matched to questions)</option>
         {questions.map((q) => (
           <option key={q.question} value={q.question}>
             Q{q.question}
@@ -72,15 +73,9 @@ export function VoiceQuestionSelect({
 /** "Voice answer" chip with the mic icon. */
 export function VoiceChip({ className }: { className?: string }) {
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-700",
-        className,
-      )}
-    >
-      <Mic className="h-3 w-3" aria-hidden />
+    <Tag icon={Mic} tone="info" className={className}>
       Voice answer
-    </span>
+    </Tag>
   );
 }
 
@@ -88,15 +83,14 @@ export function VoiceChip({ className }: { className?: string }) {
 export function VoiceNotes({ voice, className }: { voice: VoiceSettings; className?: string }) {
   return (
     <div className={cn("space-y-1 text-xs", className)}>
-      <p className="text-slate-600">
-        Transcribed by OpenAI {voice.model || "gpt-transcribe"} (PoC stand-in for Whisper large-v3 / Sarvam) - not
-        residency-approved, PoC only. Transcription cost: unknown.
+      <p className="text-fg-muted">
+        Recordings are transcribed by an external service that is not yet approved for student data; use sample
+        recordings only.
       </p>
       {!voice.ready ? (
-        <p className="flex items-start gap-1.5 font-medium text-amber-900">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden />
-          OPENAI_API_KEY missing - this voice answer will fail at transcription
-        </p>
+        <Notice tone="warn">
+          Voice transcription is not set up on this server, so this recording cannot be read.
+        </Notice>
       ) : null}
     </div>
   );

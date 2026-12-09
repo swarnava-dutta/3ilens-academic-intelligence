@@ -55,7 +55,8 @@ MACRO_MAIN_TYPE = "application/vnd.ms-word.document.macroenabled.main+xml"
 
 def package_kind(data: bytes) -> str:
     """'docx' (declares a Word main document, macro-enabled included), 'zip' (a valid ZIP that is
-    not a Word document, e.g. .xlsx or a plain archive) or 'corrupt' (not a readable ZIP).
+    not a Word document, e.g. .xlsx or a plain archive), 'corrupt' (not a readable ZIP), or
+    'too_large' (archive limits exceeded; validate_docx reports the coded error).
     Upload sniffing uses it to answer 415 for other zips and 422 for broken Word files."""
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
@@ -63,9 +64,19 @@ def package_kind(data: bytes) -> str:
         return "corrupt"
     with archive:
         try:
-            if "[Content_Types].xml" not in archive.namelist():
+            infos = archive.infolist()
+            if len(infos) > MAX_ENTRIES or sum(max(0, info.file_size) for info in infos) > MAX_UNCOMPRESSED:
+                return "too_large"
+            if "[Content_Types].xml" not in {info.filename for info in infos}:
                 return "zip"
-            content_types = ET.fromstring(archive.read("[Content_Types].xml"))
+            manifest = archive.getinfo("[Content_Types].xml")
+            if manifest.file_size > MAX_UNCOMPRESSED:
+                return "too_large"
+            with archive.open(manifest) as member:
+                data = member.read(MAX_UNCOMPRESSED + 1)
+            if len(data) > MAX_UNCOMPRESSED:
+                return "corrupt"
+            content_types = ET.fromstring(data)
         except (ET.ParseError, KeyError, zipfile.BadZipFile, RuntimeError, OSError, ValueError):
             return "corrupt"
     declared = {
@@ -196,6 +207,14 @@ def _list_label(value: int, number_format: str) -> str | None:
     return None
 
 
+def _numbering_level(value: str | None) -> int | None:
+    try:
+        level = int(value or "0")
+    except ValueError:
+        return None
+    return level if 0 <= level <= 8 else None
+
+
 def _list_levels(numbering: ET.Element) -> dict[str, dict[int, tuple[int, str, str]]]:
     """numId -> ilvl -> (start, numFmt, lvlText) from word/numbering.xml."""
     w = _w
@@ -203,7 +222,9 @@ def _list_levels(numbering: ET.Element) -> dict[str, dict[int, tuple[int, str, s
     for definition in numbering.findall(w("abstractNum")):
         levels: dict[int, tuple[int, str, str]] = {}
         for level in definition.findall(w("lvl")):
-            ilvl = int(level.get(w("ilvl"), "0") or 0)
+            ilvl = _numbering_level(level.get(w("ilvl")))
+            if ilvl is None:
+                continue
             start, fmt, text = level.find(w("start")), level.find(w("numFmt")), level.find(w("lvlText"))
             levels[ilvl] = (
                 int(start.get(w("val"), "1")) if start is not None else 1,
@@ -217,7 +238,9 @@ def _list_levels(numbering: ET.Element) -> dict[str, dict[int, tuple[int, str, s
         levels = dict(abstract.get(reference.get(w("val")) if reference is not None else None, {}))
         for override in num.findall(w("lvlOverride")):
             start = override.find(w("startOverride"))
-            ilvl = int(override.get(w("ilvl"), "0") or 0)
+            ilvl = _numbering_level(override.get(w("ilvl")))
+            if ilvl is None:
+                continue
             if start is not None and ilvl in levels:
                 levels[ilvl] = (int(start.get(w("val"), "1")), *levels[ilvl][1:])
         nums[num.get(w("numId"), "")] = levels
@@ -255,7 +278,10 @@ def numbered_text(data: bytes) -> str | None:
                 lines.append(text)
                 continue
             level = numbered.find(w("ilvl"))
-            ilvl = int(level.get(w("val"), "0") or 0) if level is not None else 0
+            ilvl = _numbering_level(level.get(w("val")) if level is not None else None)
+            if ilvl is None:
+                lines.append(text)
+                continue
             counts = counters.setdefault(num_id.get(w("val"), ""), [])  # type: ignore[union-attr]
             counts.extend([None] * (ilvl + 1 - len(counts)))
             start = definition.get(ilvl, (1, "decimal", ""))[0]

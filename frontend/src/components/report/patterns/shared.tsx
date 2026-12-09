@@ -1,3 +1,5 @@
+import { Notice } from "@/components/ui";
+
 /** Fraction 0-1 -> "63%" (null -> "—"). */
 export function pct(fraction: number | null | undefined, digits = 0): string {
   if (typeof fraction !== "number" || !Number.isFinite(fraction)) return "—";
@@ -12,6 +14,6 @@ export function realMinus(text: string): string {
 /** Muted explanation shown in place of a profile the backend could not compute. */
 export function NullProfile({ text }: { text: string }) {
   return (
-    <p className="text-sm text-slate-500">{text}</p>
+    <Notice tone="info">{text}</Notice>
   );
 }

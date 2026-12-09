@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 import analytics
+import attempt_scope
 import cohort as cohort_module
 import provenance
 import report_meta
@@ -34,11 +35,13 @@ import result_view
 import results_store
 import roster
 import sittings
+import visibility
 from config import get_settings
 from database import (
     Batch,
     Delivery,
     EvaluationResult,
+    OcrReview,
     Rubric,
     StudentSubmission,
     SubmissionStatus,
@@ -56,6 +59,8 @@ from schemas import (
     DeliveryOut,
     HistoryEntry,
     ReleaseInfo,
+    ReleaseCheck,
+    ReleaseGate,
     ReleaseInput,
     ResultOut,
     ResultVersionOut,
@@ -71,7 +76,7 @@ router = APIRouter()
 
 DbSession = Annotated[Session, Depends(get_db)]
 
-RENDER_VERSION = "sair-pdf-v6"   # bump to invalidate every cached student PDF (v6: "In short", the week plan, faculty lab last)
+RENDER_VERSION = "sair-pdf-v7"   # invalidate cached reports after source and accuracy wording changes
 PDF_MEDIA_TYPE = "application/pdf"
 
 
@@ -84,7 +89,7 @@ def _load(db: Session, submission_id: int) -> StudentSubmission:
         submission_id,
         options=[selectinload(StudentSubmission.result), selectinload(StudentSubmission.rubric)],
     )
-    if sub is None:
+    if sub is None or not visibility.is_staff_visible(sub):
         raise ApiError(404, f"Submission {submission_id} not found.", "unknown_submission")
     return sub
 
@@ -153,22 +158,28 @@ def _cached_render(path: Path, key: str, render: Callable[[], bytes]) -> bytes:
     return pdf
 
 
-def student_pdf(db: Session, sub: StudentSubmission) -> tuple[bytes, str]:
+def student_pdf(db: Session, sub: StudentSubmission, *, history: list[HistoryEntry] | None = None) -> tuple[bytes, str]:
     """(PDF bytes, attachment filename) for the CURRENT result of a completed submission."""
     result = _require_completed(sub)
     out = result_view.build_result(db, sub)
+    if history is not None:
+        out = result_view.student_result(out).model_copy(update={"history": history})
     status = result.release_status or "PROVISIONAL"
     path = results_store.job_dir(sub.id) / f"report_r{result.id}_{status}.pdf"
     pdf = _cached_render(path, _render_key(out), lambda: reports.render_student_pdf(out))
     return pdf, reports.student_pdf_filename(sub.student_name, sub.rubric.name, sub.rubric.version)
 
 
-def archived_pdf(db: Session, sub: StudentSubmission, version: int) -> tuple[bytes, str]:
+def archived_pdf(
+    db: Session, sub: StudentSubmission, version: int, *, history: list[HistoryEntry] | None = None
+) -> tuple[bytes, str]:
     archived = result_view.find_version(db, sub, version)
     if archived is None:
         raise ApiError(404, f"Submission {sub.id} has no evaluation version {version}.", "unknown_version")
     result, rubric = result_view.archived_result(db, archived, sub)
     out = result_view.build_result_for(db, sub, result, rubric=rubric)
+    if history is not None:
+        out = result_view.student_result(out).model_copy(update={"history": history})
     label = result_view.superseded_label(db, archived)
     path = results_store.job_dir(sub.id) / f"report_v{archived.id}_SUPERSEDED.pdf"
     pdf = _cached_render(path, _render_key(out, label), lambda: reports.render_student_pdf(out, superseded_by=label))
@@ -190,6 +201,7 @@ def _submissions(
     test_id: every key version of that test; per_student: each student's latest completed sheet."""
     query = (
         select(StudentSubmission)
+        .where(visibility.staff_visible_clause())
         .options(
             selectinload(StudentSubmission.result),
             selectinload(StudentSubmission.rubric),
@@ -301,11 +313,17 @@ def report_pdf(
     version: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
     sub = _load(db, submission_id)
+    return report_pdf_for(db, sub, version=version)
+
+
+def report_pdf_for(
+    db: Session, sub: StudentSubmission, *, version: int | None = None, history: list[HistoryEntry] | None = None
+) -> Response:
     result = _require_completed(sub)
     if version is not None and version != (result.version or 1):
-        pdf, name = archived_pdf(db, sub, version)
+        pdf, name = archived_pdf(db, sub, version, history=history)
     else:
-        pdf, name = student_pdf(db, sub)
+        pdf, name = student_pdf(db, sub, history=history)
     return _attachment(pdf, name)
 
 
@@ -320,6 +338,10 @@ def result_versions(submission_id: int, db: DbSession) -> list[dict]:
 def result_version(submission_id: int, version: int, db: DbSession) -> ResultOut:
     """One version as a full Result; an archived one has superseded=true (404 unknown_version)."""
     sub = _load(db, submission_id)
+    return result_version_for(db, sub, version)
+
+
+def result_version_for(db: Session, sub: StudentSubmission, version: int) -> ResultOut:
     if sub.result is not None and version == (sub.result.version or 1) and result_view.is_completed(sub):
         return result_view.build_result(db, sub)
     archived = result_view.find_version(db, sub, version)
@@ -363,11 +385,62 @@ def _reviewer(body: ReleaseInput) -> tuple[str, str | None]:
     return name, note
 
 
+def release_gate_for(db: Session, sub: StudentSubmission) -> ReleaseGate:
+    result = _require_completed(sub)
+    out = result_view.build_result(db, sub)
+    key_required = out.rubric.status == "AUTHOR_DRAFT" and out.rubric.source != "saved_test"
+    hard_count = max(out.extraction.below_threshold, int(sub.low_confidence_answers or 0))
+    reviews = list(db.scalars(select(OcrReview).where(
+        OcrReview.submission_id == sub.id, OcrReview.created_at > result.created_at,
+    )))
+    confirmed = {n for review in reviews for n in (review.after or {}).get("confirmed_questions", [])}
+    flagged = {q.question for q in out.question_evaluations if q.student_answer.strip()
+               and (q.confidence < out.extraction.threshold or q.selected_option == "UNKNOWN")}
+    unresolved = flagged - confirmed
+    hard_required = bool(unresolved) or (hard_count > len(flagged) and hard_count > len(confirmed))
+    numbers = [
+        f"Q{q.question}" for q in out.question_evaluations
+        if q.question in unresolved
+    ]
+    hard_detail = (
+        f"{hard_count} {'answer was' if hard_count == 1 else 'answers were'} hard to read"
+        + (f" ({', '.join(numbers)})" if numbers else "") + "."
+        if hard_count else "No answers were flagged as hard to read."
+    )
+    if reviews and hard_count:
+        hard_detail += " The reading was reviewed after these marks were produced."
+    partial = attempt_scope.is_partial_result(result)
+    counts = analytics.outcome_counts(result.question_evaluations)
+    scorable = counts["total_questions"] - counts["bonus"]
+    checks = [
+        ReleaseCheck(id="key_checked", label="I checked the answer key", required=key_required,
+                     satisfied=not key_required,
+                     detail="The answer key was drafted from the paper and is not approved."
+                     if key_required else "The answer key is approved or comes from a saved test."),
+        ReleaseCheck(id="hard_to_read_checked", label="I checked the hard-to-read answers", required=hard_required,
+                     satisfied=not hard_required, detail=hard_detail),
+        ReleaseCheck(id="incomplete_attempt_ok", label="Release this incomplete attempt", required=partial,
+                     satisfied=not partial,
+                     detail=f"Only {counts['attempted']} of {scorable} questions were answered."
+                     if partial else "At least half of the questions were answered."),
+    ]
+    return ReleaseGate(submission_id=sub.id, can_release=all(c.satisfied for c in checks), checks=checks)
+
+
+@router.get("/api/results/{submission_id}/release-gate", response_model=ReleaseGate)
+def get_release_gate(submission_id: int, db: DbSession) -> ReleaseGate:
+    return release_gate_for(db, _load(db, submission_id))
+
+
 @router.post("/api/results/{submission_id}/release", response_model=ReleaseInfo)
 def release_result(submission_id: int, body: ReleaseInput, db: DbSession) -> ReleaseInfo:
     sub = _load(db, submission_id)
     result = _require_completed(sub)
     name, note = _reviewer(body)
+    gate = release_gate_for(db, sub)
+    missing = [c for c in gate.checks if c.required and not c.satisfied and c.id not in body.confirmations]
+    if missing:
+        raise ApiError(409, "Confirm before release: " + " ".join(f"{c.label}: {c.detail}" for c in missing), "release_gate")
     result.release_status = "RELEASED"
     result.reviewed_by = name
     result.reviewed_at = utcnow()
@@ -375,7 +448,8 @@ def release_result(submission_id: int, body: ReleaseInput, db: DbSession) -> Rel
     append_log(
         sub, "Faculty sign-off",
         f"Released by {name} - faculty sign-off recorded; the report is no longer provisional"
-        + (f". Note: {note}" if note else "."),
+        + (f". Note: {note}" if note else ".")
+        + f" Confirmations: {', '.join(body.confirmations) or 'none required'}.",
     )
     db.commit()
     return ReleaseInfo.model_validate(report_meta.release_info(result))
@@ -417,7 +491,7 @@ def create_deliveries(body: DeliveryInput, db: DbSession) -> list[DeliveryOut]:
     missing = []
     for sid in ids:
         sub = db.get(StudentSubmission, sid, options=[selectinload(StudentSubmission.result)])
-        if sub is None:
+        if sub is None or not visibility.is_staff_visible(sub):
             missing.append(sid)
         else:
             subs[sid] = sub
@@ -431,11 +505,15 @@ def create_deliveries(body: DeliveryInput, db: DbSession) -> list[DeliveryOut]:
             "invalid_state",
         )
 
+    unreleased = [sid for sid, sub in subs.items() if sub.result.release_status != "RELEASED"]
+    if unreleased:
+        raise ApiError(409, "Release the report first; not released: " + ", ".join(map(str, unreleased)) + ".", "not_released")
+
     status = report_meta.delivery_status()
     rows: list[Delivery] = []
     for sid in ids:
         sub = subs[sid]
-        pdf, _name = student_pdf(db, sub)
+        pdf, _name = student_pdf(db, sub, history=[])
         token, expires = report_meta.new_download_token(sid)
         detail = report_meta.delivery_detail(status, expires)
         row = Delivery(
@@ -462,7 +540,11 @@ def create_deliveries(body: DeliveryInput, db: DbSession) -> list[DeliveryOut]:
 
 @router.get("/api/deliveries", response_model=list[DeliveryOut])
 def list_deliveries(db: DbSession, submission_id: int | None = None) -> list[DeliveryOut]:
-    return [DeliveryOut.model_validate(d) for d in report_meta.deliveries_for(db, submission_id)]
+    if submission_id is not None:
+        _load(db, submission_id)
+    visible = set(db.scalars(select(StudentSubmission.id).where(visibility.staff_visible_clause())).all())
+    return [DeliveryOut.model_validate(d) for d in report_meta.deliveries_for(db, submission_id)
+            if d["submission_id"] in visible]
 
 
 @router.get(
@@ -477,7 +559,9 @@ def download(token: str, db: DbSession) -> Response:
     except report_meta.DownloadTokenError as exc:
         raise ApiError(403 if exc.code == "bad_signature" else 410, str(exc), exc.code) from exc
     sub = _load(db, submission_id)
-    pdf, name = student_pdf(db, sub)
+    if not result_view.is_completed(sub) or sub.result.release_status != "RELEASED":
+        raise ApiError(409, "This report is no longer released.", "not_released")
+    pdf, name = student_pdf(db, sub, history=[])
     return _attachment(pdf, name)
 
 
@@ -533,6 +617,7 @@ def dashboard_filters(db: DbSession) -> DashboardFilters:
     used: dict[int, set[int]] = {}
     for rubric_id, batch_id in db.execute(
         select(StudentSubmission.rubric_id, StudentSubmission.batch_id).distinct()
+        .where(visibility.staff_visible_clause())
     ).all():
         used.setdefault(rubric_id, set()).add(batch_id)
     tests = []
@@ -547,7 +632,7 @@ def dashboard_filters(db: DbSession) -> DashboardFilters:
     for topic_mastery in db.scalars(
         select(EvaluationResult.topic_mastery)
         .join(StudentSubmission, EvaluationResult.submission_id == StudentSubmission.id)
-        .where(StudentSubmission.status == SubmissionStatus.COMPLETED)
+        .where(StudentSubmission.status == SubmissionStatus.COMPLETED, visibility.staff_visible_clause())
     ).all():
         for tm in topic_mastery or []:
             if isinstance(tm, dict) and str(tm.get("topic") or "").strip():

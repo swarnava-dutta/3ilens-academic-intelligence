@@ -1,17 +1,25 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { CircleCheck, Table2, ChartNoAxesCombined } from "lucide-react";
+import { DataTable } from "@/components/ui/data-table";
+import { Tag } from "@/components/ui/tag";
 import { pct1 } from "@/lib/format";
 import type { TrendPoint } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmt, fmtDate, fmtShortDate } from "./format";
-import { dayText, SMALL_GROUP } from "./owner-ui";
-import { btnQuiet, EmptyNote, theadCls, thCls } from "./states";
+import { dayText, Disclosure, SMALL_GROUP } from "./owner-ui";
+import { AXIS, GRID, MUTED, SURFACE } from "@/components/charts/core";
+import { btn } from "@/components/ui/styles";
+import { Notice } from "@/components/ui/notice";
+import { EmptyNote } from "./states";
 
-/** Categorical slots in fixed order (validated default palette); a marker shape doubles the identity. */
-const SERIES = ["#0490aa", "#eb6834", "#6250d6", "#eda100", "#e87ba4", "#008300", "#1baf7a", "#e34948"];
+/** The chart series colours in fixed order; dashed lines distinguish repeated colours. */
+const SERIES = [1, 2, 3, 4].map((n) => `var(--color-series-${n})`);
+/** Chart text, gridlines and baseline use the shared semantic chart tokens. */
+const AXIS_TEXT = MUTED;
+const BASE = AXIS;
 type Shape = "circle" | "square" | "triangle" | "diamond";
-const SHAPES: Shape[] = ["circle", "square", "triangle", "diamond"];
 const DAY = 86_400_000;
 
 const W = 720;
@@ -36,9 +44,10 @@ function Marker({
   r?: number;
   hollow?: boolean;
 }) {
-  const common = hollow
-    ? { fill: "#ffffff", stroke: color, strokeWidth: 2 }
-    : { fill: color, stroke: "#ffffff", strokeWidth: 2 };
+  const common = {
+    style: hollow ? { fill: "var(--color-surface)", stroke: color } : { fill: color, stroke: "var(--color-surface)" },
+    strokeWidth: 2,
+  };
   if (shape === "square") return <rect x={x - r} y={y - r} width={r * 2} height={r * 2} rx={1} {...common} />;
   if (shape === "triangle")
     return <polygon points={`${x},${y - r - 1} ${x + r + 1},${y + r} ${x - r - 1},${y + r}`} {...common} />;
@@ -52,6 +61,7 @@ interface Series {
   name: string;
   color: string;
   shape: Shape;
+  dash?: string;
   points: TrendPoint[];
   /** Newest whole-class sitting (else the newest sitting). */
   last: TrendPoint;
@@ -61,9 +71,9 @@ const isMain = (p: TrendPoint) => p.main !== false;
 const dayMs = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).getTime();
 
 function tip(p: TrendPoint): string {
-  const marks = p.max_marks ? ` · out of ${fmt(p.max_marks, 0)} marks` : "";
-  const main = isMain(p) ? "" : " · small group, not joined";
-  return `${p.batch_name} · ${p.test_name} · ${fmtDate(p.date)}: ${pct1(p.average_pct)} average, ${p.students} student${p.students === 1 ? "" : "s"}${marks}${main}`;
+  const marks = p.max_marks ? `, out of ${fmt(p.max_marks, 0)} marks` : "";
+  const main = isMain(p) ? "" : ", small group, not joined";
+  return `${p.batch_name}, ${p.test_name}, ${fmtDate(p.date)}: ${pct1(p.average_pct)} average, ${p.students} student${p.students === 1 ? "" : "s"}${marks}${main}`;
 }
 
 /**
@@ -73,6 +83,7 @@ function tip(p: TrendPoint): string {
  */
 export function TrendChart({ trend }: { trend: TrendPoint[] }) {
   const [view, setView] = useState<"auto" | "chart" | "table">("auto");
+  const [all, setAll] = useState(false);
 
   const { series, t0, t1 } = useMemo(() => {
     const valid = (trend ?? []).filter((p) => p && typeof p.average_pct === "number" && p.date);
@@ -91,7 +102,9 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
         batchId: id,
         name: points[0]?.batch_name ?? `Batch ${id}`,
         color: SERIES[i % SERIES.length],
-        shape: SHAPES[i % SHAPES.length],
+        // Later batches use dashed lines when the series colours repeat.
+        shape: "circle" as Shape,
+        dash: i >= SERIES.length ? `${4 + Math.floor(i / SERIES.length) * 2} 3` : undefined,
         points,
         last: mains[mains.length - 1] ?? points[points.length - 1],
       };
@@ -111,9 +124,10 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
   if (span > 0) for (let t = t0; t <= t1 + DAY / 2; t += step * DAY) ticks.push(t);
   else if (Number.isFinite(t0)) ticks.push(t0);
 
-  const rows = (trend ?? [])
+  const ordered = (trend ?? [])
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date) || a.batch_name.localeCompare(b.batch_name));
+  const rows = all ? ordered : ordered.slice(0, 5);
   const hasSmall = (trend ?? []).some((p) => !isMain(p));
 
   if (series.length === 0) {
@@ -121,79 +135,43 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
   }
 
   const table = (
-    <div className="relative max-h-96 overflow-auto rounded-md border border-slate-200">
-      <table className="w-full border-collapse text-sm">
-        <caption className="sr-only">Average % per sitting: batch, test, date, students</caption>
-        <thead className={cn(theadCls, "sticky top-0")}>
-          <tr>
-            <th scope="col" className={thCls}>Date</th>
-            <th scope="col" className={thCls}>Batch</th>
-            <th scope="col" className={thCls}>Test</th>
-            <th scope="col" className={cn(thCls, "text-right")}>Avg %</th>
-            <th scope="col" className={cn(thCls, "text-right")}>Students</th>
-            <th scope="col" className={cn(thCls, "text-right")}>Max marks</th>
-            <th scope="col" className={thCls}>Whole class</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.map((p, i) => (
-            <tr key={`${p.batch_id}-${p.date}-${p.test_name}-${i}`}>
-              <td className="whitespace-nowrap px-3 py-1.5 text-slate-700">{dayText(p.date)}</td>
-              <td className="px-3 py-1.5 text-slate-800">{p.batch_name}</td>
-              <td className="px-3 py-1.5 text-slate-700">{p.test_name}</td>
-              <td className="px-3 py-1.5 text-right font-medium tabular-nums text-slate-900">{pct1(p.average_pct)}</td>
-              <td className="px-3 py-1.5 text-right tabular-nums text-slate-700">{p.students}</td>
-              <td className="px-3 py-1.5 text-right tabular-nums text-slate-700">{p.max_marks ? fmt(p.max_marks, 0) : "—"}</td>
-              <td className="px-3 py-1.5 text-slate-700">{isMain(p) ? "yes" : "no (small group)"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div id="owner-trend-rows" className="min-w-0">
+      <DataTable columns={[
+        { key: "batch", header: "Batch", cell: (p) => p.batch_name },
+        { key: "date", header: "Date", cell: (p) => dayText(p.date), sortValue: (p) => p.date },
+        { key: "test", header: "Paper", cell: (p) => p.test_name },
+        { key: "average", header: "Observed score", align: "right", cell: (p) => pct1(p.average_pct), sortValue: (p) => p.average_pct },
+        { key: "students", header: "Students", align: "right", cell: (p) => p.students, sortValue: (p) => p.students },
+        { key: "marks", header: "Max marks", align: "right", cell: (p) => p.max_marks ? fmt(p.max_marks, 0) : "\u2014" },
+        { key: "scope", header: "Scope", cell: (p) => isMain(p) ? <Tag tone="neutral" icon={CircleCheck}>Whole class</Tag> : <Tag tone="neutral">Small group</Tag> },
+      ]} rows={rows} rowKey={(p) => [p.batch_id, p.date, p.rubric_id ?? p.test_name].join("-")}
+        caption="Observed score per sitting: batch, paper, date, students and marks" />
     </div>
   );
 
-  // Below md: one stacked card per sitting (no nested two-way scrolling box).
-  const list = (
-    <ul className="divide-y divide-slate-100 rounded-md border border-slate-200" aria-label="Average % per sitting">
-      {rows.map((p, i) => (
-        <li key={`${p.batch_id}-${p.date}-${p.test_name}-${i}`} className="px-3 py-2 text-sm">
-          <p className="font-medium text-slate-900">
-            {dayText(p.date)} · {p.batch_name}
-          </p>
-          <p className="text-xs text-slate-600">{p.test_name}</p>
-          <p className="mt-0.5 text-xs tabular-nums text-slate-700">
-            <span className="text-sm font-medium text-slate-900">{pct1(p.average_pct)}</span> · {p.students} student
-            {p.students === 1 ? "" : "s"}
-            {p.max_marks ? ` · out of ${fmt(p.max_marks, 0)}` : ""} · {isMain(p) ? "whole class" : "small group"}
-          </p>
-        </li>
-      ))}
-    </ul>
-  );
-
   const chart = (
-    // Capped near the viewBox width so the 11px SVG text stays about 11px.
+    // Capped near the viewBox width so the 12 px SVG text stays about 12 px.
     <div className="max-w-[780px]">
-      <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-slate-700" aria-label="Legend">
+      <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-fg" aria-label="Legend">
         {series.map((s) => (
           <li key={s.batchId} className="inline-flex items-center gap-1.5">
             <svg width="22" height="12" aria-hidden>
-              <line x1="1" y1="6" x2="21" y2="6" stroke={s.color} strokeWidth="2" />
+              <line x1="1" y1="6" x2="21" y2="6" style={{ stroke: s.color }} strokeWidth="1.7" strokeDasharray={s.dash} />
               <Marker shape={s.shape} x={11} y={6} color={s.color} r={3.5} />
             </svg>
-            <span className="font-medium text-slate-900">{s.name}</span>
-            <span className="tabular-nums text-slate-600" title={tip(s.last)}>
+            <span className="font-medium text-heading">{s.name}</span>
+            <span className="tabular-nums text-fg-muted" title={tip(s.last)}>
               latest {pct1(s.last.average_pct)} ({dayText(s.last.date)}
               {isMain(s.last) ? "" : `, ${s.last.students} student${s.last.students === 1 ? "" : "s"}`})
             </span>
           </li>
         ))}
         {hasSmall ? (
-          <li className="inline-flex items-center gap-1.5 text-slate-600">
+          <li className="inline-flex items-center gap-1.5 text-fg-muted">
             <svg width="12" height="12" aria-hidden>
-              <circle cx={6} cy={6} r={3.5} fill="#ffffff" stroke="#64748b" strokeWidth={2} />
+              <circle cx={6} cy={6} r={3.5} fill={SURFACE} stroke={BASE} strokeWidth={2} />
             </svg>
-            hollow = fewer than {SMALL_GROUP} students (not joined)
+            Hollow: fewer than {SMALL_GROUP} students, not joined
           </li>
         ) : null}
       </ul>
@@ -207,8 +185,8 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
       >
         {[0, 25, 50, 75, 100].map((v) => (
           <g key={v}>
-            <line x1={M.left} x2={M.left + PW} y1={y(v)} y2={y(v)} stroke="#e2e8f0" strokeWidth={1} />
-            <text x={M.left - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill="#475569">
+            <line x1={M.left} x2={M.left + PW} y1={y(v)} y2={y(v)} stroke={v === 0 ? BASE : GRID} strokeWidth={1} />
+            <text x={M.left - 6} y={y(v) + 4} textAnchor="end" fontSize="16" fill={AXIS_TEXT}>
               {v}%
             </text>
           </g>
@@ -218,8 +196,8 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
           const tx = M.left + (span <= 0 ? PW / 2 : ((t - t0) / span) * PW);
           return (
             <g key={t}>
-              <line x1={tx} x2={tx} y1={M.top + PH} y2={M.top + PH + 4} stroke="#94a3b8" />
-              <text x={tx} y={H - 12} textAnchor="middle" fontSize="11" fill="#475569">
+              <line x1={tx} x2={tx} y1={M.top + PH} y2={M.top + PH + 4} stroke={BASE} />
+              <text x={tx} y={H - 12} textAnchor="middle" fontSize="16" fill={AXIS_TEXT}>
                 {fmtShortDate(iso)}
               </text>
             </g>
@@ -233,8 +211,9 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
                 <polyline
                   points={mains.map((p) => `${x(p.date)},${y(p.average_pct)}`).join(" ")}
                   fill="none"
-                  stroke={s.color}
-                  strokeWidth={2}
+                  style={{ stroke: s.color }}
+                  strokeWidth={1.7}
+                  strokeDasharray={s.dash}
                   strokeLinejoin="round"
                   strokeLinecap="round"
                 />
@@ -250,54 +229,50 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
           );
         })}
       </svg>
-      <p className="mt-1 text-xs text-slate-500">
+      <Notice className="mt-2" title="Trend Insight">
+        {series[0].name}: latest {pct1(series[0].last.average_pct)} on {dayText(series[0].last.date)}. {" "}
         Each line joins one batch&apos;s whole-class sittings ({SMALL_GROUP}+ students) in time order. The sittings can be
         different papers sat by different students, so read a line as indicative, not as one group&apos;s trajectory.
         Hover a point for the test, date and group size.
-      </p>
+      </Notice>
     </div>
   );
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-sm text-slate-600">
-          Average % of max marks per sitting (one test in one batch). x axis is proportional to the date.
+        <p className="text-dense text-fg-muted">
+          Average % of maximum marks per sitting (one test in one batch), on a time axis.
         </p>
         {view === "auto" ? (
           <>
-            <button type="button" onClick={() => setView("table")} className={cn(btnQuiet, "hidden md:inline-flex")}>
-              View as table
+            <button type="button" onClick={() => setView("table")} className={cn(btn.quiet, "hidden md:inline-flex")}>
+              <Table2 className="size-4" aria-hidden /> View as table
             </button>
-            <button type="button" onClick={() => setView("chart")} className={cn(btnQuiet, "h-10 md:hidden")}>
-              View as chart
+            <button type="button" onClick={() => setView("chart")} className={cn(btn.quiet, "md:hidden")}>
+              <ChartNoAxesCombined className="size-4" aria-hidden /> View as chart
             </button>
           </>
         ) : (
           <button
             type="button"
             onClick={() => setView(view === "table" ? "chart" : "table")}
-            className={cn(btnQuiet, "h-10 md:h-8")}
+            className={btn.quiet}
           >
-            {view === "table" ? "View as chart" : "View as table"}
+            {view === "table" ? <ChartNoAxesCombined className="size-4" aria-hidden /> : <Table2 className="size-4" aria-hidden />}{view === "table" ? "View as chart" : "View as table"}
           </button>
         )}
       </div>
       {view === "auto" ? (
-        <>
-          <div className="hidden md:block">{chart}</div>
-          <div className="md:hidden">{list}</div>
-        </>
+        <><div className="hidden max-w-full overflow-x-auto md:block"><div className="min-w-[560px]">{chart}</div></div><div className="md:hidden">{table}</div></>
       ) : view === "table" ? (
-        <>
-          <div className="hidden md:block">{table}</div>
-          <div className="md:hidden">{list}</div>
-        </>
+        table
       ) : (
         <div className="overflow-x-auto">
           <div className="min-w-[560px]">{chart}</div>
         </div>
       )}
+      {view !== "chart" && ordered.length > 5 ? <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls="owner-trend-rows" className={view === "auto" ? "md:hidden" : undefined}>{all ? "Show fewer" : "View all " + ordered.length + " sittings"}</Disclosure> : null}
     </div>
   );
 }

@@ -9,26 +9,33 @@ by AI, a deterministic engine turns the grades into topic mastery, exam-behaviou
 **Preparation ROI** study plan, and the results appear for faculty, students' mentors and the
 institute owner:
 
-- **Intake** (`/`): upload single sheets, folders or batches (PDF, images, DOCX, voice
+- **Intake** (`/institute/intake`): upload single sheets, folders or batches (PDF, images, DOCX, voice
   recordings), add the question paper and / or answer key for this intake (there are no saved
   rubrics: each intake drafts its own key), and watch the processing queue update live.
-- **Student Intelligence Report** (`/report/<id>`): a student view - score and band, "In short"
+- **Student Intelligence Report** (`/student/reports/<id>`, `/institute/reports/<id>`): a student view - score and band, "In short"
   and the key insights first, then subjects, where to focus and the question grid, with the
   study plan, exam technique, chapters, question details, sheet pages and the batch comparison
   folded under *More details* - and a teacher view that adds review and release, re-grade or
   re-run with another key, the files the key was drafted from, the study-plan lab, teaching
   actions and interventions, reading quality and the audit trail. Downloadable as a branded PDF.
-- **Students** (`/students`): one row per student (latest paper, change since the previous one,
+- **Students** (`/institute/students`): one row per student (latest paper, change since the previous one,
   urgency, weak topics, actions logged), an "Act on first" list, a student drawer, a Topics view
   and CSV export.
-- **Cohort Dashboard** (`/cohort`): one batch and test at a time - headline tiles and an action
+- **Cohort Dashboard** (`/institute/cohort`): one batch and test at a time - headline tiles and an action
   strip, then tabs for Students, Chapters, Questions, Exam behaviour and Progress, plus release
   and intervention dialogs.
-- **Owner** (`/owner`): a "needs your attention" list, institute KPIs and batches, then tabs for
+- **Owner** (`/institute/owner`, admin only): a "needs your attention" list, institute KPIs and batches, then tabs for
   Progress, Topics, Exam behaviour, Faculty, Interventions, What-if and Cost & operations.
-- **Integrations** (`/integrations`): LMS export keys and endpoints, and the AI provider chain
+- **Integrations** (`/institute/integrations`, admin only): LMS export keys and endpoints, and the AI provider chain
   with a fallback drill.
-- **How it works** (`/journey`): the end-to-end journey and what each step does in this PoC.
+- **How it works** (`/institute/journey`): the end-to-end journey and what each step does in this PoC.
+
+- **Tests** (`/institute/tests`, `/student/tests`): question papers built from official NEET and
+  AIPMT past papers (full mocks or chapter practice), saved with a fixed paper and key, printed as
+  question paper and answer key PDFs, assigned to a batch with a due date and taken online, scored
+  on the server. Students also build their own practice tests and get a plan with pending actions.
+
+See [Demo accounts and areas](#demo-accounts-and-areas) for the sign-in and which account sees what.
 
 The AI calls are real. Anthropic Claude (`claude-sonnet-5-5` by default) reads the sheets,
 grades them, maps voice transcripts to questions and drafts rubrics. OpenAI is used for voice
@@ -180,7 +187,7 @@ and LMS export). Requirement ids (FR-x.y) refer to the V5 requirements document.
   per-student cost target, batches with an editable faculty lead and their latest test,
   progress of re-tested students, topic gaps, exam behaviour, faculty, intervention
   effectiveness, the **what-if** simulator (FR-4.14, illustrative linear model) and spend.
-  There is no login in this PoC.
+  The web app requires the faculty or admin demo session; the staff API remains open in this PoC.
 - **LMS export API** (FR-5.10): read-only JSON and CSV for batches, students, results and topic
   mastery, behind `X-API-Key`. Keys are stored only as SHA-256 and shown once. Released results
   only by default.
@@ -191,6 +198,51 @@ synthetic voice clips, WhatsApp delivery (never sent), and Claude vision as the 
 Google Vision OCR.
 
 ---
+
+## Demo accounts and areas
+
+<http://localhost:3000> opens the sign-in page, or the home of the account already signed in.
+There is no landing page and no account database: three demo accounts are hardcoded in
+`frontend/src/lib/auth/accounts.ts` and listed on the sign-in page, each with a one-click button.
+
+| Account | Email / password | Opens on | What it shows |
+| --- | --- | --- | --- |
+| Student | `student@3ilens.test` / `demo-student` | `/student` | The sample student "AIPMT 2016 sample student" in batch NEET-A: dashboard, tests from the teacher and their own practice tests (taken online), upload a solved paper, reports, plan with pending actions, progress, account and help. |
+| Faculty | `faculty@3ilens.test` / `demo-faculty` | `/institute` | "Dr. A. Rao (demo)", lead of NEET-A: dashboard, Intake, tests (build, save, print, assign), reports, Students, Cohort, How it works, settings and help. |
+| Institute admin | `admin@3ilens.test` / `demo-admin` | `/institute/owner` | Everything faculty sees, plus Owner and Integrations. |
+
+- **Sign-up** (`/signup`) is a three-step demo flow. It saves nothing and ends signed in: a
+  student starts with an empty history under the name they typed, an institute signs in as an
+  admin of the demo institute.
+- **Areas:** `/student/**` is for the student account and `/institute/**` for faculty and admin;
+  `/institute/owner` and `/institute/integrations` are admin only. An account that opens another
+  area lands on its own home with a notice.
+- **Session:** a signed HttpOnly cookie (`3ilens_session`, 8 hours, signed with `SESSION_SECRET`).
+- **Old links still work.** `/students`, `/cohort`, `/owner`, `/integrations`, `/journey`,
+  `/tests/...`, `/mock-test` and `/report/<id>` redirect to their new paths, through the sign-in
+  page when signed out (the link, query included, is kept). `/report/<id>` opens the student
+  view for the student and the teacher view for staff; `/` with Intake filters opens Intake.
+- **Answer keys and solutions:** tests load without a key for students. After a visible result is
+  recorded, students can compare their answers with the key. Worked solutions remain staff-only
+  in test results, reports and PDFs. The key PDF and key-bearing test read require an institute
+  session in the web app.
+- **Proof-of-concept limits:** the accounts and passwords are public in the source code. The
+  FastAPI API on :8000 is open; staff pages and uploads still call it directly from the browser.
+  The web app gates access with its session. Student report data, uploads, plan changes and assignment state go through
+  the web server, which checks the session and calls `/api/me` or `/api/assignments` with the
+  internal token and session-derived student headers. This is not deployment-ready API access
+  control. There is no password change, recovery, OTP or lockout.
+- **Deployment configuration:** set `INTERNAL_API_TOKEN` to the same private value for the
+  backend and frontend before any deployment. The local development default is public; the
+  production web server requires an explicit value. Restart both services after changing it.
+- **Demo state:** institute-graded reports and assigned tests with `after_release` results stay
+  hidden from the student until faculty release them. Release report **3** from the institute
+  report page to show it to the sample student, confirming the applicable release checks.
+  A student's own practice stays private until shared. The backend adds the new database
+  columns on its next start; restart the backend and `next dev` after updating the code.
+- **Mock tests:** students can generate their own full mocks or chapter practice (Student Journey
+  H14). Faculty can generate, approve to lock the paper, and assign mocks or practice. The faculty
+  flow follows blueprint I22-I25 and remains a proposal awaiting client confirmation.
 
 ## Quick start (Windows)
 
@@ -402,6 +454,7 @@ the backend after editing it: `--reload` watches only Python files.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `INTERNAL_API_TOKEN` | Local public development fallback | Set the same private value for backend and frontend before deployment; used only by the session-gated web server. |
 | `ANTHROPIC_API_KEY` | *(empty)* | **Required for live grading.** Used for OCR (when `VISION_PROVIDER=anthropic`), grading, voice-transcript mapping, rubric drafts and Bloom suggestions. |
 | `OPENAI_API_KEY` | *(empty)* | Needed for voice answers, the GPT-4o fallback and `VISION_PROVIDER=openai`. |
 | `VISION_PROVIDER` | `anthropic` | Which model reads the answer sheets (ticks and typed answers): `anthropic` (Claude) or `openai` (GPT-4o). Grading always starts with Claude. |
@@ -413,6 +466,8 @@ the backend after editing it: `--reload` watches only Python files.
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Browser origins allowed to call the API. Any `localhost`/`127.0.0.1` port is also accepted. |
 | `DATABASE_URL`, `UPLOAD_DIR`, `ARTIFACT_DIR` | `backend/3ilens.db`, `uploads/`, `artifacts/` | Optional overrides, mainly for tests. |
 | `NEXT_PUBLIC_API_BASE_URL` (frontend env) | `http://localhost:8000` | Where the browser finds the API. `start.bat` sets it for you. |
+| `SESSION_SECRET` (frontend env) | *(public PoC default outside production)* | Signs the demo sign-in cookie (HMAC-SHA256, 8 hours). Production needs a long random value; changing it signs everyone out. See `frontend/.env.example`. |
+| `API_INTERNAL_URL` (frontend env) | `NEXT_PUBLIC_API_BASE_URL`, else `http://127.0.0.1:8000` | Where the web server reaches the API for the session-gated routes (answer keys for staff, attempts bound to the signed-in student). |
 | `VOICE_ANSWERS` | `1` | Voice answers (MP3/WAV/M4A/OGG) transcribed by OpenAI. **Not residency-approved - PoC only.** `0` turns voice intake off. Needs `OPENAI_API_KEY`. |
 | `OPENAI_TRANSCRIBE_MODEL` | `gpt-transcribe` | Transcription model (stand-in for Whisper large-v3 / Sarvam Saarika). Its per-minute price is not known, so voice cost is shown as "unknown". |
 | `LLM_FALLBACK` | `1` | When Claude fails (timeout, outage, rate limit, refusal, empty reply), retry OCR / grading / voice mapping once on OpenAI. **Not residency-approved - PoC only.** `0` turns it off. |
@@ -477,6 +532,116 @@ stops a proxy or key set up for another tool from leaking into the demo.
 
 ---
 
+## Question bank
+
+The question bank stores NEET and AIPMT past-paper MCQs so that mock tests can be built from
+random past questions. The sources are ExamGOAL "PYQ PDF" papers (pdf.questions.examgoal.com),
+downloaded by hand into `.run\neet-papers\` (git-ignored).
+
+For each paper, `qbank_parse.py` reads the PDF text layer without AI. It finds the cover facts
+(title, date, language), and for each question its number, printed subject, out-of-syllabus flag
+and region on the page, plus the answer key at the end (including several accepted letters and
+bonus entries). Each question region is saved as a PNG with the page watermark removed, and each
+embedded figure as its own PNG. `qbank_tag.py` then sends the questions to Claude, 8 per call,
+with the image, the text layer and the printed answer. Claude returns the stem and options as
+printed (maths in LaTeX), the chapter, a short topic, the question format, a difficulty and a
+short worked solution, solved first and then compared with the printed answer. When it doubts
+the printed answer, finds none or finds the question ambiguous, it adds a one-line note. The chapter is a NEET syllabus chapter, except for questions
+the paper prints under "Out of syllabus": those get the NCERT chapter they came from, which has
+since been dropped from the syllabus.
+
+- **Tables:** `bank_papers` has one row per paper and language, with the file's SHA-256.
+  `bank_questions` has one row per question: a public id `qid` (`neet-2018-q042`, Hindi
+  `neet-2018-hi-q042`, unchanged by `--replace`), subject, section, chapter, topic, format,
+  difficulty, out-of-syllabus and bonus flags, text, options, accepted answers, the answer type
+  (`single`, or `multiple` when the paper prints "More than One Correct Answer"), the solution
+  and its note, page and box in the source PDF, image paths with the slot of each figure (stem
+  or option), the text-layer source and a content hash. `ai_generated` names the columns Claude
+  wrote and `ai_model` the model; the answers, flags, paper and page come from the printed
+  paper. A question repeated in a later paper points at its first copy through `duplicate_of`;
+  a test draws each question once, from its first copy that passes the test's filters.
+- **Sections:** Physics, Chemistry, Botany or Zoology, from the printed subject (Claude's
+  subject only when the paper prints none). Biology is split by Claude's chapter
+  (`question_bank.BIOLOGY_SECTIONS`, every syllabus and dropped NCERT chapter); an untagged
+  Biology question stays `Biology` and is drawn only by a `Biology` practice blueprint.
+- **Images:** `artifacts\question_bank\<slug>-en-<random>\q001.png`, `q001-fig1.png`, and so on,
+  a new folder per ingest. Paths are stored relative to `artifacts\`. Nothing on disk changes
+  until the paper's rows are committed; `--replace` then removes the old folder, and a failed
+  ingest removes its own.
+- **Model usage:** one `model_invocations` row per call, with purpose `question_tag`, priced
+  like every other call and committed as soon as tagging ends, so a failed ingest keeps its cost.
+- **Concurrent ingest:** every database write of an ingest (its model usage, then the paper)
+  holds one lock in the process and the PNGs are written before the paper's transaction, so
+  `--jobs` threads never wait on each other's SQLite write lock.
+
+To ingest a folder, run the command below. It prints one line per file. A file already in the
+bank is skipped before any model call, matched first by file hash and then by paper and
+language. `--jobs` sets how many papers are ingested at the same time (default 3),
+`--replace` re-ingests papers already stored, `--include-hindi` also keeps Hindi editions
+(skipped by default), and `--source-url` records where the files came from.
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe question_bank.py ingest ..\.run\neet-papers --jobs 3
+```
+
+**Exam patterns.** A mock test has the real exam's question count per section:
+
+| Exam | Questions (Physics / Chemistry / Botany / Zoology) | Pattern |
+|---|---|---|
+| NEET 2013-2020 (AIPMT 2014, 2015 included), NEET 2025 onward | 180 (45 / 45 / 45 / 45) | `neet` (default) |
+| NEET 2021-2024 | 200 printed (50 each; Section B: answer 10 of 15 per subject), 180 answered | `neet-200` |
+| AIPMT prelims 1998-2012 | 200 (50 / 50 / 50 / 50) | `neet-200` |
+| AIPMT mains 2010-2012 | 120 (30 / 30 / 30 / 30) | `aipmt-mains` |
+| AIPMT 1988-1997 | irregular (132-207) | a blueprint |
+
+NTA prints Biology as Botany and Zoology. A practice test uses a blueprint instead of a pattern,
+with sections as keys, or `Biology` for Botany and Zoology together. Only answered, non-bonus,
+in-syllabus questions from English papers without a solution note are drawn, each once (its first
+copy that passes the filters); the API's `include_flagged` also draws questions with a note.
+The seed is written into the output, so a draw can be repeated. Chapter names are quoted one by
+one (some contain commas).
+
+```powershell
+.\.venv\Scripts\python.exe question_bank.py mock --pattern neet --seed 7 --out mock.json
+.\.venv\Scripts\python.exe question_bank.py mock --blueprint "Physics=20" --chapters "Laws of Motion" "Work, Energy and Power" --difficulties easy,medium
+```
+
+**HTTP API** (details in `API_CONTRACT.md`, "Question bank"):
+
+- `POST /api/question-bank/tests` returns the questions in section order (qid, section, chapter,
+  topic, difficulty, format, text, options, `image_url`, `figure_urls` with their slots, answer
+  type, which fields Claude wrote and its model, source paper), a separate `answer_key` and
+  `solutions` (text, note, model). Both come with the test, so a player shown to students hides
+  them until the test is submitted. An empty body gives the `neet` pattern. If a section has too few
+  questions, the answer is a 422 `not_enough_questions` naming each short section, e.g.
+  `Physics: need 45 questions, have 41`.
+- `GET /api/question-bank/images/<path>` serves the question PNGs, cached for a year. Each
+  ingest writes a new folder, so `--replace` gives new URLs.
+
+```json
+POST /api/question-bank/tests
+{"blueprint": {"Physics": 10, "Botany": 10, "Zoology": 10}, "difficulties": ["easy", "medium"], "exclude_qids": ["neet-2018-q001"]}
+```
+
+Building a test makes no AI call and does no PDF work: one indexed query for the candidate ids,
+a seeded random sample per section and one load of the chosen rows. The PNGs were rendered at
+ingest time. On a 10,000-question bank, a 180-question `neet` test takes about 25 ms through
+the app (p95 under 50 ms); with the 51 papers' solutions the response is about 205 KiB. Drawing
+a 20-question practice test takes about 4 ms. With NEET 2018 alone in the bank, the drawable questions are Physics 41, Chemistry 36,
+Botany 42 and Zoology 33, so the `neet` and `neet-200` patterns need more papers; `aipmt-mains`
+and practice tests work.
+
+Measured on NEET 2018 (44 pages, 180 questions) in two runs, the ingest took 1 min 36 s to
+1 min 53 s. It made 23 Claude calls, using 139k-162k input and 35k-60k output tokens, for
+USD 0.63-0.92 (Rs 53-78), Rs 0.30-0.43 per question. It wrote 207 PNGs (7 MB).
+Ingesting the same file again took 6 s and made no model call.
+
+`scripts\reset_data.py --yes` keeps the question bank: it leaves the `bank_*` rows and the
+`artifacts\question_bank\` images in place.
+
+---
+
 ## Client demo script
 
 The sample files are in `samples/` (see `samples/README.md`). The Genetics sheets in steps 2-4
@@ -492,8 +657,7 @@ sheet (step 5).
    1-2 minutes with live AI). Click
    **View report**: the student view opens with the score, band and key insights, then
    subjects, where to focus and the question grid, with the details folded under *More
-   details*. Switch to the **Teacher view** for review and release, the files the key was drafted
-   from, the study-plan lab, teaching actions, the AI route used for each stage and the audit
+   details*. Switch to the **Teacher view** for review and release, the stored source files for the key, the study-plan lab, teaching actions, the AI route used for each stage and the audit
    trail. Download the PDF from the report.
 3. **Safety constraint.** Upload `samples/answer_sheet_rohan_blurry.jpg`. Within a few seconds
    it turns amber, **Human review required** (OCR confidence 65%, below the 70% gate), and AI
@@ -673,7 +837,8 @@ scripts/
 backend/
   main.py               FastAPI app and core routes
   config.py, errors.py  settings from .env; coded API errors
-  routers/              pipeline ops, analytics, outputs, intake inspect / preview, voice, AI chain, insights, owner, LMS
+  routers/              pipeline ops, analytics, outputs, intake inspect / preview, voice, AI chain, insights, owner, LMS,
+                        question bank
   pipeline.py           worker: pre-processing/transcription -> OCR -> evaluation -> insights
   preprocessing.py      image/PDF normalisation for the vision model
   uploads.py            upload validation and content sniffing (documents and audio)
@@ -686,6 +851,9 @@ backend/
   mcq_marks.py          tick reader: the marked option (and, for a key-only key, the NCERT chapter)
                         of every question on a printed MCQ paper
   paper_match.py        checks a printed paper's questions against the rubric (same paper / code)
+  question_bank.py      past-paper question bank: ingest ExamGOAL PDFs, draw mock tests (CLI)
+  qbank_parse.py        ExamGOAL past-paper layout: questions, answer key, question images (no AI)
+  qbank_tag.py          question-bank tagging with Claude (text with LaTeX, chapter, topic, difficulty, solution)
   answer_keys.py        reads key-only answer files and applies them to rubrics
   ai.py, llm_route.py   Claude/OpenAI calls, fallback chain, route provenance, error mapping
   ai_schemas.py         data contracts between the AI layer and the pipeline

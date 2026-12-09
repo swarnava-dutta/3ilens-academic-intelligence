@@ -1,5 +1,6 @@
 "use client";
 
+import { DetailPanel } from "./analytics/shared";
 import { ChevronRight, Loader2, RefreshCcw } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { errorCode, errorMessage, rerunSubmission } from "@/lib/api";
@@ -80,14 +81,14 @@ export function RerunControl({
 
   const body = (
     <div className="space-y-3">
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-fg-muted">
         Upload this sheet&apos;s question paper, and its answer key when the paper has none printed. The key is drafted
         from them and used for this sheet only.
       </p>
       <KeyDraftFields state={key} disabled={busy !== null} />
       <div className="grid gap-2 sm:grid-cols-[minmax(0,14rem)_auto_auto] sm:items-end">
         <label className="block min-w-0">
-          <span className="mb-1 block text-xs font-medium text-slate-600">Reviewer name (optional)</span>
+          <span className="mb-1 block text-xs font-medium text-fg-muted">Reviewer name (optional)</span>
           <input
             className={cn(inputClass, "h-9 py-0")}
             value={reviewer}
@@ -104,7 +105,7 @@ export function RerunControl({
           disabled={locked || !drafted}
           title={drafted ? undefined : "Draft the key from the question paper first"}
         >
-          {busy === "new" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <RefreshCcw className="h-4 w-4" aria-hidden />}
+          {busy === "new" ? <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> : <RefreshCcw className="size-4" aria-hidden strokeWidth={1.75} />}
           {busy === "new" ? "Queuing…" : "Re-run with this key"}
         </button>
         <button
@@ -113,11 +114,11 @@ export function RerunControl({
           onClick={() => void rerun(false)}
           disabled={locked}
         >
-          {busy === "same" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+          {busy === "same" ? <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> : null}
           {busy === "same" ? "Queuing…" : "Re-run with the same key"}
         </button>
       </div>
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-fg-muted">
         {submission.input_kind === "voice"
           ? "The stored recording is transcribed and mapped again, then graded. Saved transcript corrections are replaced by the new transcript."
           : "The sheet is read again from the start (the stored reading is reused when this exact file was already read with these questions), then the paper check and grading run. Saved transcript corrections are replaced by the new reading."}
@@ -128,26 +129,23 @@ export function RerunControl({
 
   if (lead) {
     return (
-      <section aria-labelledby={titleId} className={cn("rounded-md border border-slate-200 bg-slate-50 p-3", className)}>
-        <h3 id={titleId} className="mb-2 text-sm font-semibold text-brand-navy">
-          {title}
-        </h3>
+      <DetailPanel titleId={titleId} title={title} icon={RefreshCcw} tone="info" className={cn("[&>div:first-child_h3]:text-base", className)}>
         {body}
-      </section>
+      </DetailPanel>
     );
   }
   return (
-    <Disclosure className={className} summary={title}>
+    <DetailPanel title="Re-run Sheet" icon={RefreshCcw} className={cn("[&>div:first-child_h3]:text-base", className)}><Disclosure summary={title}>
       {body}
-    </Disclosure>
+    </Disclosure></DetailPanel>
   );
 }
 
 function Disclosure({ summary, className, children }: { summary: string; className?: string; children: ReactNode }) {
   return (
     <details className={cn("group", className)}>
-      <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-sm text-sm font-medium text-brand-cyan-600 hover:text-brand-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="h-4 w-4 transition-transform duration-150 group-open:rotate-90" aria-hidden />
+      <summary className="inline-flex min-h-11 sm:min-h-9 cursor-pointer list-none items-center gap-1 rounded-tag text-sm font-medium text-accent-700 hover:text-accent-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 transition-transform duration-150 group-open:rotate-90" aria-hidden strokeWidth={1.75} />
         {summary}
       </summary>
       <div className="mt-2">{children}</div>

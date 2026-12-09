@@ -155,10 +155,15 @@ def export_batches(scope: LmsScope, db: DbSession) -> list[LmsBatch]:
 @router.get("/api/lms/v1/students", response_model=list[LmsStudent], tags=EXPORT_TAGS, summary="Student roster")
 def export_students(
     scope: LmsScope, db: DbSession, batch_id: Annotated[int | None, Query(description="Only this batch")] = None,
+    include_provisional: Annotated[bool, Query(
+        description="Also return PROVISIONAL results (not yet signed off by faculty)")] = False,
 ) -> list[LmsStudent]:
     """One row per student (student_ref = roll number when given, else a name slug) with the
-    latest graded result's percentage and urgency."""
-    return [LmsStudent.model_validate(s) for s in lms.students(db, scope.institution_id, batch_id)]
+    latest graded result's percentage and urgency. Only RELEASED results are used unless
+    include_provisional=true."""
+    return [LmsStudent.model_validate(s) for s in lms.students(
+        db, scope.institution_id, batch_id, include_provisional=include_provisional,
+    )]
 
 
 @router.get(

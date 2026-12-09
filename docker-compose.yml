@@ -1,0 +1,51 @@
+# 3iLens in two containers: the FastAPI backend and the Next.js frontend.
+# start.bat runs `docker compose up -d` (both start in parallel); stop.bat runs `docker compose stop`.
+#
+# Data:
+# - the backend keeps its own SQLite database in the `db` volume. On the very first start it imports a
+#   copy of backend/3ilens.db from this folder (read-only), so the local database is never changed;
+# - uploads/ and artifacts/ are shared with this folder.
+# Secrets come from .env (start.bat creates it from .env.example and adds the two container secrets).
+
+name: 3ilens
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: ../docker/backend.Dockerfile
+      additional_contexts:
+        docker: ./docker
+    image: 3ilens-backend:latest
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////data/3ilens.db
+      HOST_REPO_ROOT: ${HOST_REPO_ROOT:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    volumes:
+      - db:/data
+      - ./uploads:/app/uploads
+      - ./artifacts:/app/artifacts
+      - ./backend:/seed:ro
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../docker/frontend.Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    image: 3ilens-frontend:latest
+    environment:
+      # Server-side calls (route handlers, the session gate) reach the backend over the compose network.
+      API_INTERNAL_URL: http://backend:8000
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env (start.bat adds it)}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set in .env (start.bat adds it)}
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  db:

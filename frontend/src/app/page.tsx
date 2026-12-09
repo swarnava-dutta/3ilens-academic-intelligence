@@ -1,12 +1,9 @@
-import type { Metadata } from "next";
-import { FacultyWorkspace } from "@/components/workspace/faculty-workspace";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Intake · Faculty workspace",
-  description:
-    "Upload printed MCQ papers or typed answer sheets singly or as a folder, draft rubrics from question papers, and track OCR, grading and reports.",
-};
-
-export default function Page() {
-  return <FacultyWorkspace />;
+/**
+ * There is no landing page. src/proxy.ts sends "/" to the signed-in user's home, or old Intake links
+ * (/?status=...) to /institute/intake; anything that reaches this page goes to sign-in.
+ */
+export default function RootPage() {
+  redirect("/login");
 }

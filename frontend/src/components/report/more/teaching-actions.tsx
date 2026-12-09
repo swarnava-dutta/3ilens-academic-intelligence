@@ -1,22 +1,24 @@
 import type { Result, TeachingNudge } from "@/lib/types";
+import { DetailItems } from "../analytics/shared";
 import { cn } from "@/lib/utils";
 import { ActionPlanTable, ConfusionsCard, InterventionChooser } from "../action-plan";
 import { ExecutiveSummaryCard } from "../executive-summary";
 import { NUDGE_LOOK, SOURCE_LABEL } from "../format";
 import { QRefChip, observedPriorities } from "../immediate-reading";
 import { InterventionsPanel } from "../interventions-panel";
-import { Pill, SectionCard } from "../primitives";
+import { DetailTag as Pill } from "../analytics/shared";
+import { DetailPanel as FoldSection } from "../analytics/shared";
 
 function Nudge({ nudge }: { nudge: TeachingNudge }) {
   const look = NUDGE_LOOK[nudge.priority];
   return (
     <li className="py-2.5 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Pill className={cn("text-[11px]", look.pill)}>{look.label}</Pill>
-        <span className="font-semibold text-[#1E3A8A]">{nudge.label || "Teaching nudge"}</span>
-        <span className="ml-auto text-xs text-slate-500">{SOURCE_LABEL[nudge.source]}</span>
+        <Pill className={cn("text-xs", look.pill)}>{look.label}</Pill>
+        <span className="font-semibold text-heading">{nudge.label || "Teaching nudge"}</span>
+        <span className="ml-auto text-xs text-fg-muted">{SOURCE_LABEL[nudge.source]}</span>
       </div>
-      <p className="mt-1 text-[13px] leading-relaxed text-slate-700">{nudge.text}</p>
+      <p className="mt-1 text-dense leading-relaxed text-fg">{nudge.text}</p>
       {nudge.question_refs.length ? (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {nudge.question_refs.map((q) => (
@@ -28,7 +30,7 @@ function Nudge({ nudge }: { nudge: TeachingNudge }) {
   );
 }
 
-/** "2 priorities · 3 nudges" for the fold teaser. */
+/** "2 priorities, 3 nudges" for the fold teaser. */
 export function teachingTeaser(result: Result): string {
   const p = observedPriorities(result).length;
   const n = result.teaching_nudges.length;
@@ -37,7 +39,7 @@ export function teachingTeaser(result: Result): string {
     `${p} ${p === 1 ? "priority" : "priorities"}`,
     `${n} ${n === 1 ? "nudge" : "nudges"}`,
     i ? `${i} recorded ${i === 1 ? "intervention" : "interventions"}` : "record an intervention",
-  ].join(" · ");
+  ].join(", ");
 }
 
 /**
@@ -51,13 +53,13 @@ export function TeachingActions({ result }: { result: Result }) {
       <InterventionChooser result={result} showTriggers={false} />
       <ActionPlanTable result={result} />
       {result.teaching_nudges.length ? (
-        <SectionCard id="teaching-nudges" title="Teaching nudges" description="Short prompts for the next class.">
-          <ul className="divide-y divide-slate-200">
-            {result.teaching_nudges.map((n, i) => (
+        <FoldSection id="teaching-nudges" title="Teaching Nudges" description="Short prompts for the next class.">
+          <ul className="divide-y divide-line-soft">
+            <DetailItems>{result.teaching_nudges.map((n, i) => (
               <Nudge key={`${n.label}-${i}`} nudge={n} />
             ))}
-          </ul>
-        </SectionCard>
+          </DetailItems></ul>
+        </FoldSection>
       ) : null}
       {result.confusions.length ? <ConfusionsCard result={result} /> : null}
       <InterventionsPanel result={result} />

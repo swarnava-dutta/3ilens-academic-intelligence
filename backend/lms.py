@@ -27,6 +27,8 @@ from sqlalchemy.orm import Session, selectinload
 import analytics
 import hashing
 import result_view
+import sittings
+from visibility import staff_visible_clause
 from config import get_settings
 from database import (
     ApiKey,
@@ -58,7 +60,8 @@ ENDPOINTS: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/api/lms/v1/batches", "format": "json",
      "description": "Batches the key can see, with exam, faculty lead and student count."},
     {"method": "GET", "path": "/api/lms/v1/students", "format": "json",
-     "description": "Student roster (optional batch_id) with the latest result's percentage and urgency."},
+     "description": "Student roster (optional batch_id) with the latest result's percentage and urgency. "
+                    "RELEASED results only unless include_provisional=true."},
     {"method": "GET", "path": "/api/lms/v1/results", "format": "json",
      "description": "One row per graded test: score, percentage, urgency, topic mastery, focus topics and "
                     "nudges. RELEASED results only unless include_provisional=true. X-Total-Count header."},
@@ -180,6 +183,7 @@ def _submissions(db: Session, scope_institution_id: int | None, batch_id: int | 
     query = (
         select(StudentSubmission)
         .join(Batch, StudentSubmission.batch_id == Batch.id)
+        .where(staff_visible_clause())
         .options(
             selectinload(StudentSubmission.result),
             selectinload(StudentSubmission.rubric),
@@ -266,7 +270,7 @@ def result_rows(
     """(rows, total) of graded tests, oldest evaluation first (evaluated_at, then submission id)."""
     eligible = []
     for sub in _submissions(db, scope_institution_id, batch_id):
-        if not result_view.is_completed(sub):
+        if not sittings.is_institute_complete(sub):
             continue
         if rubric_id is not None and sub.rubric_id != rubric_id:
             continue
@@ -307,15 +311,25 @@ def batches(db: Session, scope_institution_id: int | None) -> list[dict[str, Any
     return out
 
 
-def students(db: Session, scope_institution_id: int | None, batch_id: int | None = None) -> list[dict[str, Any]]:
-    """LmsStudent dicts, one per student_ref; latest_* come from the newest completed result."""
+def students(
+    db: Session,
+    scope_institution_id: int | None,
+    batch_id: int | None = None,
+    include_provisional: bool = False,
+) -> list[dict[str, Any]]:
+    """LmsStudent dicts, one per student_ref; assessments and latest_* use eligible results."""
     groups: dict[str, list[StudentSubmission]] = {}
     for sub in _submissions(db, scope_institution_id, batch_id):
         groups.setdefault(hashing.student_key(sub), []).append(sub)
     out = []
     for ref, subs in groups.items():
         completed = sorted(
-            (s for s in subs if result_view.is_completed(s)), key=lambda s: (s.result.created_at, s.id)
+            (
+                s for s in subs if sittings.is_institute_complete(s)
+                and (include_provisional or (s.result.release_status or ReleaseStatus.PROVISIONAL)
+                     == ReleaseStatus.RELEASED)
+            ),
+            key=sittings.order,
         )
         latest = completed[-1] if completed else None
         urgency = pct = None

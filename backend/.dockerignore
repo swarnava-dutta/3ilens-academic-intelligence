@@ -1,0 +1,10 @@
+# Build context for docker/backend.Dockerfile is backend/ (see docker-compose.yml).
+# Exclude-only rules, so Docker never has to open the skipped folders.
+.venv
+.test-runs
+.pytest_cache
+tests
+**/__pycache__
+*.db
+*.db-*
+*.log

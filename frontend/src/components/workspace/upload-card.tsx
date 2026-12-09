@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, FileText, Upload } from "lucide-react";
 import { RubricDraftWorkbench, RubricSourceControl } from "@/components/rubrics/rubric-source";
 import { useRubricSource, type KeyOrigin, type RubricTarget } from "@/components/rubrics/use-rubric-source";
+import { focusRing, Notice, Panel, Segmented, Stepper } from "@/components/ui";
 import type { Health, LanguageHint, Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { DEFAULT_MAX_PDF_PAGES, DEFAULT_VOICE, MAX_UPLOAD_BYTES, type VoiceSettings } from "./format";
@@ -14,20 +16,18 @@ import { SingleSheetPanel, SingleSubmit } from "./intake/single-sheet";
 import {
   isVoiceRow,
   NO_KEY_MESSAGE,
-  QUEUE_API_NOTE_THRESHOLD,
   UPLOAD_CONCURRENCY,
   useBatchIntake,
   type UploadContext,
 } from "./intake/use-batch-intake";
-import { useSingleIntake } from "./intake/use-single-intake";
+import { useSingleIntake, type SheetIdentity } from "./intake/use-single-intake";
 import { rubricQuestionOptions } from "./intake/voice-fields";
+import { intakeSteps } from "./intake-steps";
+import { PaperCodeForm, TestKeyNote, useTestKey } from "./test-key";
 
 type Mode = "single" | "batch";
 
-const MODES: { value: Mode; label: string }[] = [
-  { value: "single", label: "Single sheet" },
-  { value: "batch", label: "Batch / folder" },
-];
+const MOBILE_SECTION = "max-[700px]:rounded-none max-[700px]:border-0 max-[700px]:bg-none max-[700px]:shadow-none max-[700px]:[&>div]:mx-0 max-[700px]:[&>div]:px-0 max-[700px]:[&>div:first-child]:pt-0";
 
 interface UploadCardProps {
   health: Health | null;
@@ -40,6 +40,20 @@ interface UploadCardProps {
   onIntakeStarted?: (intakeBatchId: string) => void;
   /** Sheets were queued for a re-grade: refresh the queue. */
   onQueueChanged?: () => void;
+  /** Review actions beside the upload panel above 1100 px. */
+  aside?: ReactNode;
+  /**
+   * A saved test (?test=<id>): its answer-key PDF becomes this intake's key source, read from the
+   * PDF's text with no AI call. Nothing is stored until the first sheet is uploaded with it.
+   */
+  testId?: number | null;
+  /**
+   * A student's own upload: one sheet, the name (and roll no) from the session and the batch fixed;
+   * no batch mode and no batch picker.
+   */
+  identity?: (SheetIdentity & { batchId?: number | null }) | null;
+  /** Where the "Follow it" link after an upload goes (the staff report by default). */
+  reportHref?: (submissionId: number) => string;
 }
 
 /**
@@ -56,11 +70,16 @@ export function UploadCard({
   onUploaded,
   onIntakeStarted,
   onQueueChanged,
+  aside,
+  testId = null,
+  identity = null,
+  reportHref,
 }: UploadCardProps) {
   const ids = useId();
   const [mode, setMode] = useState<Mode>("single");
   const [languages, setLanguages] = useState<LanguageHint[]>(["en"]);
-  const [batchId, setBatchId] = useState<number | null>(null);
+  const [pickedBatch, setBatchId] = useState<number | null>(null);
+  const batchId = identity ? (identity.batchId ?? null) : pickedBatch;
   /**
    * Sheets queued in the browser until the answer key is ready: the staged file / rows queued (a
    * file removed or replaced, or a cleared batch, is no longer queued) and the key's hand-edit count.
@@ -86,8 +105,9 @@ export function UploadCard({
     : DEFAULT_VOICE;
 
   const rubric = useRubricSource(submissions, onQueueChanged);
+  const testKey = useTestKey(testId, rubric.draftFromFile);
   // Printed papers are compared with the key's snapshot on the server (it exists after the first upload).
-  const single = useSingleIntake(onUploaded, maxBytes, voice.enabled, rubric.inspectRubricId);
+  const single = useSingleIntake(onUploaded, maxBytes, voice.enabled, rubric.inspectRubricId, identity);
   const batch = useBatchIntake(maxBytes, voice.enabled, rubric.inspectRubricId);
   // Sheets waiting for another upload to save the key count as busy: the key and options they go
   // with stay as they are until they are sent.
@@ -246,9 +266,9 @@ export function UploadCard({
   });
 
   const blockedReason = noKey
-    ? "Add the question paper or the answer key first (Answer key panel) - every upload is graded with its own key."
+    ? "Add the answer key or the question paper first: every upload is graded with its own key."
     : regrading
-      ? "The re-grade with this key is being queued - upload when it is done."
+      ? "The re-grade with this key is being queued. Upload when it is done."
       : null;
   const singleGate: IntakeGate = {
     blocked: blockedReason,
@@ -273,58 +293,64 @@ export function UploadCard({
     rubricRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  return (
-    <section
-      id="upload"
-      aria-labelledby={`${ids}-title`}
-      className="scroll-mt-24 rounded-md border border-slate-200 bg-white"
-    >
-      <div className="flex flex-col gap-3 border-b border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="flex items-start gap-3">
-          <div>
-            <h2 id={`${ids}-title`} className="text-base font-semibold text-brand-navy">
-              Answer sheet intake
-            </h2>
-            <p className="text-xs text-slate-500">
-              PDF (up to {maxPages} pages) - printed MCQ papers with ticked options or typed answer sheets, photo/scan
-              or Word{voice.enabled ? ", or a voice answer (MP3/WAV/M4A/OGG)" : ""} · max {Math.round(maxMb)} MB per
-              file · checked by magic bytes and SHA-256
-            </p>
-          </div>
-        </div>
-        <div role="radiogroup" aria-label="Intake mode" className="inline-flex shrink-0 rounded-md border border-slate-300 bg-white p-0.5">
-          {MODES.map(({ value, label }) => {
-            const active = mode === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                disabled={busy}
-                onClick={() => setMode(value)}
-                className={cn(
-                  "inline-flex h-8 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-sm font-medium transition-colors duration-150",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-60",
-                  active ? "bg-brand-navy text-white" : "text-slate-600 hover:bg-slate-50 hover:text-brand-navy",
-                )}
-              >
-                {label}
-                {value === "batch" && batch.views.length > 0 ? (
-                  <span className={cn("text-xs tabular-nums", active ? "text-white/80" : "text-slate-500")}>
-                    {batch.views.length}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+  const waitingSheets =
+    (singleWaiting ? 1 : 0) +
+    (batchWaiting && queuedBatch ? batch.views.filter((v) => v.uploadable && queuedBatch.rows.has(v.row.key)).length : 0);
+  const steps = intakeSteps(rubric, waitingSheets);
 
-      <div className="space-y-6 p-4 sm:p-5">
-        <div className="grid gap-6 lg:grid-cols-5">
-          {/* ---------------- Files ---------------- */}
-          <div className="min-w-0 space-y-3 lg:col-span-3">
+  const batchCount = batch.views.length;
+  const modes = [
+    { value: "single" as const, label: "Single sheet", disabled: busy },
+    {
+      value: "batch" as const,
+      label: (
+        <>
+          Batch or folder
+          {batchCount > 0 ? <span className="ml-1.5 tabular-nums">{batchCount}</span> : null}
+        </>
+      ),
+      disabled: busy,
+    },
+  ];
+
+  return (
+    <div className={cn("grid min-w-0 gap-4", aside ? "min-[1101px]:grid-cols-[minmax(0,5fr)_minmax(205px,1fr)] min-[1101px]:items-start" : null)}>
+      <Panel
+        id="upload"
+        titleId={`${ids}-title`}
+        title="Record offline intake"
+        icon={Upload}
+        description="Add the key · Stage the sheets · Upload and grade"
+        action={identity ? null : <Segmented<Mode> label="Upload mode" value={mode} onChange={setMode} options={modes} />}
+        flush
+      >
+
+        <div className="border-b border-border-soft px-3 py-3 sm:px-4 min-[1101px]:px-[11px] min-[1101px]:py-2.5">
+          <Stepper steps={steps} label="Grading steps for this upload" className="max-[700px]:hidden" />
+          <ol aria-label="Grading steps for this upload" className="hidden min-w-0 grid-cols-3 gap-2 max-[700px]:grid">
+            {steps.map((step, i) => (
+              <li key={step.id} aria-current={step.state === "current" ? "step" : undefined} title={typeof step.description === "string" ? step.description : undefined} className="flex min-w-0 items-start gap-1 text-xs">
+                <span aria-hidden className={cn("flex size-5 shrink-0 items-center justify-center rounded-full border font-semibold tabular-nums", step.state === "done" ? "border-success bg-success-soft text-success" : step.state === "error" ? "border-danger bg-danger-soft text-danger" : step.state === "current" ? "border-primary bg-primary-soft text-primary" : "border-border-strong text-fg-muted")}>{i + 1}</span>
+                <span className={cn("min-w-0 pt-0.5", step.state === "current" ? "font-semibold text-heading" : "text-fg-muted")}>
+                  {step.label}
+                  <span className="sr-only">, {step.state === "done" ? "complete" : step.state === "error" ? "needs attention" : step.state === "current" ? "current step" : "not started"}{step.description ? <>. {step.description}</> : null}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div className="grid min-w-0 gap-4 px-3 py-3 sm:px-4 min-[701px]:grid-cols-2 min-[701px]:gap-0 min-[1101px]:px-[11px]">
+          {/* ---------------- The answer key (first: every upload is graded with it) ---------------- */}
+          <div ref={rubricRef} className="min-w-0 min-[701px]:border-r min-[701px]:border-border-soft min-[701px]:pr-4">
+            <RubricSourceControl state={rubric} disabled={busy} className={MOBILE_SECTION}>
+              {testKey ? <TestKeyNote state={testKey} /> : <PaperCodeForm />}
+            </RubricSourceControl>
+          </div>
+
+          {/* ---------------- The answer sheets ---------------- */}
+          <div className="@container min-w-0 border-t border-border-soft pt-4 min-[701px]:border-t-0 min-[701px]:pt-0 min-[701px]:pl-4">
+            <Panel title={mode === "single" ? "Answer Sheet" : "Answer Sheets"} icon={FileText} className={MOBILE_SECTION}>
             {mode === "single" ? (
               <SingleSheetPanel
                 intake={single}
@@ -338,7 +364,7 @@ export function UploadCard({
                 canUseAsPaper={noKey}
               />
             ) : (
-              <>
+              <div className="space-y-3">
                 <DropZone
                   mode="batch"
                   disabled={batch.running}
@@ -348,59 +374,63 @@ export function UploadCard({
                   hintId={`${ids}-batch-hint`}
                   onFiles={(files) => void batch.addFiles(files)}
                 />
-                <ul className="list-disc space-y-1 pl-4 text-xs text-slate-500">
+                <details className="group min-w-0 rounded-control border border-border bg-surface px-3">
+                  <summary className={cn("flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-control text-xs font-semibold text-heading [&::-webkit-details-marker]:hidden", focusRing)}>
+                    Batch guidance
+                    <ChevronDown className="size-4 shrink-0 text-fg-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
+                  </summary>
+                  <ul className="list-disc space-y-1 break-words pb-3 pl-4 text-xs text-fg-muted">
                   <li>
-                    Each file becomes one student row: the name comes from the file name
-                    (&ldquo;answer_sheet_aarav_sharma.png&rdquo; &rarr; Aarav Sharma) or its sub-folder. Non-answer files
-                    (notes.txt, Thumbs.db) are listed as skipped.
+                    Each file becomes one student. The name comes from the file name
+                    (answer_sheet_aarav_sharma.png becomes Aarav Sharma) or its sub-folder; other files are listed as
+                    skipped.
                   </li>
                   <li>
-                    Uploads {UPLOAD_CONCURRENCY} at a time under one intake batch; a rejected file never blocks the
-                    rest. Target: 50 sheets processed in 30 min.
+                    Files upload {UPLOAD_CONCURRENCY} at a time, and a rejected file never holds up the rest.
                   </li>
                   <li>
-                    Printed MCQ papers are graded from the ticked, circled or shaded options. A question paper that
-                    carries its own answer key is tagged - use it as the answer key instead of grading it. Once the
-                    first sheet is uploaded, a printed paper that is not this key&apos;s paper (or is another code /
-                    set of it) is tagged, and held for faculty review on upload unless its answers map to the key.
+                    A printed paper that carries its own answer key is marked so you can use it as the key. A paper that
+                    does not match the key is held for your review.
                   </li>
-                  <li>
-                    Above {QUEUE_API_NOTE_THRESHOLD} files production uses the queue API; this PoC uploads from the
-                    browser.
-                  </li>
-                </ul>
-              </>
-            )}
-          </div>
-
-          {/* ---------------- Settings shared by both modes ---------------- */}
-          <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
-            <div ref={rubricRef} className="scroll-mt-24">
-              <RubricSourceControl state={rubric} disabled={busy} />
-            </div>
-            <LanguageChips value={languages} onChange={setLanguages} disabled={busy} voice={voiceStaged} />
-            <BatchSelect value={batchId} onChange={setBatchId} fallback={health?.batch ?? null} disabled={busy} />
-            {mode === "single" ? (
-              <div className="mt-auto">
-                <SingleSubmit intake={single} gate={singleGate} />
+                  </ul>
+                </details>
               </div>
-            ) : (
-              <p className="mt-auto text-xs text-slate-500">
-                The answer key, answer language and batch apply to every staged sheet. Review the rows below, then
-                upload.
-              </p>
             )}
-            {sendError ? (
-              <p className="border-l-2 border-rose-600 pl-3 text-sm text-rose-800" role="alert">
-                {sendError}
-              </p>
-            ) : null}
+            </Panel>
           </div>
         </div>
 
-        <RubricDraftWorkbench state={rubric} disabled={busy} />
+        {/* ---------------- Options for every sheet, then the one primary action ---------------- */}
+        <div className="space-y-3 border-t border-border-soft px-3 py-3 sm:px-4 min-[1101px]:px-[11px]">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-8">
+            <LanguageChips value={languages} onChange={setLanguages} disabled={busy} voice={voiceStaged} />
+            {identity ? null : (
+              <BatchSelect value={batchId} onChange={setBatchId} fallback={health?.batch ?? null} disabled={busy} />
+            )}
+          </div>
+          {mode === "single" ? (
+            <SingleSubmit intake={single} gate={singleGate} reportHref={reportHref} />
+          ) : (
+            <p className="text-dense text-fg-muted">
+              The answer key, answer language and batch apply to every staged sheet. Check the staged rows below, then
+              upload them.
+            </p>
+          )}
+          {sendError ? (
+            <Notice tone="bad">{sendError}</Notice>
+          ) : null}
+        </div>
+      </Panel>
 
-        {mode === "batch" ? (
+      {/* Review actions move below the upload panel at 1100 px and narrower. */}
+      {aside ? <div className="order-last min-w-0 min-[1101px]:order-none">{aside}</div> : null}
+
+      <div className={cn("min-w-0 empty:hidden", aside ? "min-[1101px]:col-span-2" : null)}>
+        <RubricDraftWorkbench state={rubric} disabled={busy} waitingSheets={waitingSheets} />
+      </div>
+
+      {mode === "batch" ? (
+        <div className={cn("min-w-0 empty:hidden", aside ? "min-[1101px]:col-span-2" : null)}>
           <BatchStaging
             intake={batch}
             gate={batchGate}
@@ -414,8 +444,8 @@ export function UploadCard({
             onUseForKey={takeFileForKey}
             canUseAsPaper={noKey}
           />
-        ) : null}
-      </div>
-    </section>
+        </div>
+      ) : null}
+    </div>
   );
 }

@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 
 import ai
 import hashing
+import internal_auth
 import pipeline
 import preprocessing
 import provenance
@@ -36,6 +37,7 @@ import rubric_sources
 import rubric_store
 import uploads
 import voice
+import visibility
 from ai_schemas import OcrAnswer, OcrResult
 from config import get_settings
 from database import (
@@ -48,6 +50,7 @@ from database import (
     Rubric,
     StudentSubmission,
     SubmissionStatus,
+    TestAttempt,
     append_log,
     get_db,
     utc_iso,
@@ -76,6 +79,7 @@ from schemas import (
     RubricVersionInput,
     RubricVersionResult,
     SubmissionOut,
+    SelfReviewInput,
 )
 
 logger = logging.getLogger("3ilens.pipeline_ops")
@@ -347,6 +351,21 @@ def _review_out(review: OcrReview) -> OcrReviewOut:
     )
 
 
+def _confirmed_answers(db: Session, sub: StudentSubmission, answers: dict[int, OcrAnswer]) -> set[int]:
+    confirmed: set[int] = set()
+    reset_at = max((str(entry.get("timestamp", "")) for entry in sub.processing_log or []
+                    if "full re-run from the stored upload" in str(entry.get("message", ""))), default="")
+    for review in db.scalars(select(OcrReview).where(OcrReview.submission_id == sub.id).order_by(OcrReview.id)):
+        if reset_at and utc_iso(review.created_at) <= reset_at:
+            continue
+        snapshot = review.after or {}
+        values = {a["question"]: a.get("answer", "") for a in snapshot.get("answers", [])}
+        for n in snapshot.get("confirmed_questions", []):
+            if n in answers and answers[n].answer == values.get(n):
+                confirmed.add(n)
+    return confirmed
+
+
 @router.get("/api/submissions/{submission_id}/ocr", response_model=OcrReviewData)
 def get_ocr_review(submission_id: int, db: DbSession) -> OcrReviewData:
     sub = result_view.get_submission(db, submission_id)
@@ -358,6 +377,7 @@ def get_ocr_review(submission_id: int, db: DbSession) -> OcrReviewData:
         by_question = _answers_from_result(sub)
         has_transcript = bool(by_question)
     answers = []
+    confirmed = _confirmed_answers(db, sub, by_question)
     for q in _rubric_questions(sub.rubric):
         answer = by_question.get(q["question"])
         answers.append(ReviewAnswer(
@@ -365,7 +385,7 @@ def get_ocr_review(submission_id: int, db: DbSession) -> OcrReviewData:
             topic=str(q.get("topic") or f"Q{q['question']}"),
             prompt=q.get("prompt"),
             answer=answer.answer if answer else "",
-            confidence=round(float(answer.confidence), 3) if answer else None,
+            confidence=1.0 if q["question"] in confirmed else round(float(answer.confidence), 3) if answer else None,
             source_pages=list(answer.pages) if answer else [],
             uncertain_words=[w.model_dump() for w in answer.uncertain_words] if answer else [],
         ))
@@ -389,21 +409,55 @@ def get_ocr_review(submission_id: int, db: DbSession) -> OcrReviewData:
 def review_submission(
     submission_id: int, body: ReviewInput, background_tasks: BackgroundTasks, db: DbSession
 ) -> SubmissionOut:
-    """approve: grade the OCR transcript as is. correct: replace the given answers (source
-    'faculty', confidence 1.0; an empty answer marks the question unattempted). Either way the
-    sheet is graded next WITHOUT a new OCR call (evaluation-only run, no confidence gate)."""
+    """Confirm or correct the stored reading. Completed approvals preserve marks; corrections
+    archive the current grade and reuse the transcript for an evaluation-only run."""
     sub = result_view.get_submission(db, submission_id)
-    if sub.status != SubmissionStatus.HUMAN_REVIEW_REQUIRED:
-        raise _invalid_state(sub, "HUMAN_REVIEW_REQUIRED")
-    reviewer = " ".join(body.reviewer.split())
+    return _apply_review(sub, body, background_tasks, db)
+
+
+@router.post("/api/me/submissions/{submission_id}/self-review", status_code=202, response_model=SubmissionOut)
+def self_review_submission(
+    submission_id: int, body: SelfReviewInput, background_tasks: BackgroundTasks, db: DbSession,
+    viewer: Annotated[internal_auth.StudentViewer, Depends(internal_auth.student_viewer)],
+) -> SubmissionOut:
+    sub = db.get(StudentSubmission, submission_id)
+    if sub is None or not visibility.owns(sub, viewer.student_key, viewer.is_demo):
+        raise ApiError(404, "Submission not found.", "unknown_submission")
+    if visibility.origin_of(sub) != "student":
+        raise ApiError(403, "Corrections to institute tests are made by your teacher.", "teacher_review")
+    if db.scalar(select(TestAttempt.id).where(TestAttempt.submission_id == sub.id).limit(1)) is not None:
+        raise ApiError(403, "Online test answers are kept as you submitted them and cannot be changed.",
+                       "online_attempt")
+    if sub.status not in (SubmissionStatus.HUMAN_REVIEW_REQUIRED, SubmissionStatus.COMPLETED):
+        raise _invalid_state(sub, "HUMAN_REVIEW_REQUIRED or COMPLETED")
+    return _apply_review(sub, body, background_tasks, db,
+                         reviewer=f"{viewer.name.strip() or sub.student_name} (student, own upload)")
+
+
+def _apply_review(
+    sub: StudentSubmission, body: ReviewInput | SelfReviewInput, background_tasks: BackgroundTasks, db: Session,
+    *, reviewer: str | None = None,
+) -> SubmissionOut:
+    allowed = (SubmissionStatus.HUMAN_REVIEW_REQUIRED, SubmissionStatus.COMPLETED)
+    if sub.status not in allowed:
+        raise _invalid_state(sub, "HUMAN_REVIEW_REQUIRED or COMPLETED")
+    completed = sub.status == SubmissionStatus.COMPLETED
+    own_review = reviewer is not None
+    reviewer = " ".join((reviewer if reviewer is not None else body.reviewer).split())
     if not reviewer:
         raise ApiError(422, "Reviewer name is required.", "invalid_reviewer")
     rubric = sub.rubric
     numbers = [q["question"] for q in _rubric_questions(rubric)]
     transcript, _name, _raw = pipeline.stored_transcript(sub.id)
+    if completed and transcript is None and sub.result is not None:
+        recorded = list(_answers_from_result(sub).values())
+        transcript = OcrResult(
+            answers=recorded,
+            overall_confidence=fmean(a.confidence for a in recorded) if recorded else 0.0,
+            provider="stored result", model="recorded answers",
+        )
     answers: dict[int, OcrAnswer] = {a.question: a for a in transcript.answers} if transcript else {}
-    before: list[dict[str, Any]] = []
-    after: list[dict[str, Any]] = []
+    before = [a.model_dump(mode="json") for a in answers.values()]
     changed: list[int] = []
 
     if body.action == "approve":
@@ -435,8 +489,6 @@ def review_submission(
             if (old.answer.strip() if old else "") == text:
                 continue  # unchanged - keep the OCR answer (and its confidence)
             changed.append(item.question)
-            before.append({"question": item.question, "answer": old.answer if old else ""})
-            after.append({"question": item.question, "answer": text})
             if text:
                 answers[item.question] = OcrAnswer(
                     question=item.question, answer=text, confidence=1.0,
@@ -445,6 +497,35 @@ def review_submission(
             else:
                 answers.pop(item.question, None)
 
+    after = [a.model_dump(mode="json") for a in answers.values()]
+    confirmed = _confirmed_answers(db, sub, answers)
+    scope = sorted({a.question for a in body.answers}) if body.answers else numbers
+    if body.action == "approve":
+        unknown = sorted(set(scope) - set(numbers))
+        if unknown:
+            raise ApiError(422, f"{_qlist(unknown)} not in rubric {rubric.version}.", "invalid_question")
+        confirmed.update(scope)
+    else:
+        confirmed.update(changed)
+    audit_before = {"answers": before, "transcript": transcript.model_dump(mode="json") if transcript else None}
+    audit_after = {"answers": after, "changed_questions": sorted(changed), "confirmed_questions": sorted(confirmed),
+                   "transcript": transcript.model_dump(mode="json") if transcript else None}
+    if body.action == "approve":
+        audit_before = audit_after
+    if completed and body.action == "approve":
+        db.add(OcrReview(
+            submission_id=sub.id, reviewer=reviewer, action=body.action,
+            before=audit_before, after=audit_after, note=(body.note or "").strip() or None,
+        ))
+        sub.low_confidence_answers = sum(
+            1 for n, a in answers.items() if n in numbers and a.answer.strip()
+            and a.source != "typed"
+            and a.confidence < get_settings().ocr_confidence_threshold and n not in confirmed
+        )
+        append_log(sub, "Human review", f"Confirmed {_qlist(scope)} by {reviewer}; marks unchanged.")
+        sub.updated_at = utcnow()
+        db.commit()
+        return result_view.submission_out(sub)
     _require_ai()
     ordered = [answers[n] for n in sorted(answers)]
     reviewed = OcrResult(
@@ -460,7 +541,9 @@ def review_submission(
         reviewed, rubric, reviewed_by=reviewer, reviewed_at=utc_iso(), review_action=body.action,
         changed_questions=sorted(changed),
     )
-    _claim(db, sub, (SubmissionStatus.HUMAN_REVIEW_REQUIRED,), "HUMAN_REVIEW_REQUIRED")
+    if body.action == "correct":
+        audit_after["transcript"] = reviewed.model_dump(mode="json")
+    _claim(db, sub, allowed, "HUMAN_REVIEW_REQUIRED or COMPLETED")
     try:
         job_dir = results_store.job_dir(sub.id)
         job_dir.mkdir(parents=True, exist_ok=True)
@@ -471,9 +554,17 @@ def review_submission(
         logger.exception("Could not save the reviewed transcript for submission %s", sub.id)
         raise HTTPException(500, "Could not save the reviewed transcript - see the backend logs.") from exc
 
+    if completed:
+        results_store.archive_current_result(db, sub, superseded_by_rubric_id=rubric.id)
+        sub.completed_at = None
+    sub.low_confidence_answers = sum(
+        1 for n, a in answers.items() if n in numbers and a.answer.strip()
+        and a.source != "typed"
+        and a.confidence < get_settings().ocr_confidence_threshold and n not in confirmed
+    )
     db.add(OcrReview(
         submission_id=sub.id, reviewer=reviewer, action=body.action,
-        before={"answers": before}, after={"answers": after, "changed_questions": sorted(changed)},
+        before=audit_before, after=audit_after,
         note=(body.note or "").strip() or None,
     ))
     if body.action == "approve":
@@ -482,7 +573,14 @@ def review_submission(
         message = f"Faculty corrected {_qlist(sorted(changed))} - cleared for grading by {reviewer}."
     else:
         message = f"Faculty reviewed the transcript with no changes - cleared for grading by {reviewer}."
+    if own_review:
+        message = message.replace("Faculty", "Student", 1)
     append_log(sub, "Human review", message)
+    if completed:
+        append_log(sub, "Human review", (
+            f"Re-graded after the student corrected {len(changed)} answers."
+            if own_review else f"Re-graded after a teacher corrected {len(changed)} answers; release again."
+        ))
     append_log(
         sub, "Queue", "Queued for grading (evaluation only): reviewed transcript re-used - no new OCR call."
     )

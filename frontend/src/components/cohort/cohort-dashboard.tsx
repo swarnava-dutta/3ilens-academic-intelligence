@@ -1,20 +1,24 @@
 "use client";
 
+import { useOptionalSession } from "@/components/shell/session-context";
+
+import { ClipboardList } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHealth } from "@/components/app-shell";
 import { getCohortSittings } from "@/lib/api";
 import { plural } from "@/lib/format";
 import type { Cohort, CohortChapter } from "@/lib/types";
+import { btn, EmptyState, Panel } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { AboutData } from "./about-data";
-import { QuestionsCard, ReteachCard, StudentsCard } from "./action-cards";
 import { ActionStrip } from "./action-strip";
 import { CohortHeader, StaleBanner } from "./cohort-header";
 import { CohortTabs, type RevealRequest, type TabDef } from "./cohort-tabs";
-import { btnSecondary, Toast, type ToastMessage } from "./dialog";
+import { Toast, type ToastMessage } from "./dialog";
 import { HeadlineTiles } from "./headline";
 import { LogInterventionDialog, todayIso, type LogTarget } from "./log-intervention-dialog";
-import { ScopeBar } from "./scope-bar";
+import { CohortOverview } from "./overview-tab";
+import { ScopeBar, ScopeNotes } from "./scope-bar";
 import { ScoreDistribution } from "./score-distribution";
 import { CohortEmpty, CohortErrorCard, CohortSkeleton, ScopeGone } from "./states";
 import { AtRiskCard, RankingCard } from "./student-lists";
@@ -32,11 +36,11 @@ import { WhatsAppDialog } from "./whatsapp-dialog";
 function LegacyCohort({ cohort }: { cohort: Cohort }) {
   return (
     <>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <RankingCard ranking={cohort.ranking ?? []} mixed={cohort.mixed_rubrics ?? false} />
         <AtRiskCard rows={cohort.at_risk ?? []} />
       </div>
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-5">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-5">
         <TopicMastery topics={cohort.topic_mastery} className="lg:col-span-3" />
         <ScoreDistribution buckets={cohort.score_distribution} className="lg:col-span-2" />
       </div>
@@ -46,13 +50,17 @@ function LegacyCohort({ cohort }: { cohort: Cohort }) {
 
 /**
  * Cohort page: one test sitting of one batch (each student once, their latest sheet), or each
- * student's latest test. Header and headline sentence, scope bar, what needs doing, 4 tiles, 3
- * action cards, then the detail one tab at a time, and "About this data" at the bottom. Links in
- * the tiles, cards and the action strip open a tab and scroll it into view.
+ * student's latest test. The title with the batch and test, what needs doing, the navy summary
+ * band, then the overview: students who need you (the focal module) beside where the batch stands;
+ * re-teach next beside the subjects; answers, questions to check and the change since the last
+ * test. Below that the detail, one tab at a time, and "About this data" at the bottom. Links in the
+ * band, the panels and the notice open a tab or a panel and scroll it into view.
  * Reads the URL (useSearchParams): render inside <Suspense>.
  */
 export function CohortDashboard() {
   const { params, href, update } = useCohortParams();
+  // Faculty land here as their Dashboard; the owner reaches it as Cohort intelligence.
+  const pageTitle = useOptionalSession()?.role === "faculty" ? "Dashboard" : "Cohort intelligence";
   const { health } = useHealth();
   const testRef = useRef<HTMLSelectElement>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -114,7 +122,7 @@ export function CohortDashboard() {
 
   if (!cohort) {
     if (scopeGone) return <ScopeGone kind={scopeGone} onLatest={toLatest} onAllBatches={toAllBatches} />;
-    if (error && !resolving) return <CohortErrorCard message={error} onRetry={() => void refresh()} retrying={refreshing} />;
+    if (error && !resolving) return <CohortErrorCard title={pageTitle} message={error} onRetry={() => void refresh()} retrying={refreshing} />;
     return <CohortSkeleton />;
   }
 
@@ -126,15 +134,18 @@ export function CohortDashboard() {
   const chapterCount = (cohort.chapters ?? []).filter((c) => !c.subject_level).length;
   const items = scope?.mode === "sitting" ? cohort.item_analysis ?? null : null;
   const tabs: TabDef[] = [
-    { id: "students", label: "Students", count: n },
+    { id: "overview", label: "Overview" },
     { id: "chapters", label: "Chapters", count: chapterCount },
     { id: "questions", label: "Questions", count: items?.length ?? null },
-    { id: "behaviour", label: "Exam behaviour" },
+    { id: "students", label: "Students", count: n },
+    { id: "behaviour", label: "Behaviour" },
     { id: "progress", label: "Progress" },
   ];
 
   let panel = null;
-  if (params.tab === "students") {
+  if (params.tab === "overview") {
+    panel = <CohortOverview cohort={cohort} href={href} onLog={onLog} onReveal={onReveal} onOpenKey={openKey} onPickTest={pickTest} />;
+  } else if (params.tab === "students") {
     panel = (
       <StudentsTab
         cohort={cohort}
@@ -162,8 +173,9 @@ export function CohortDashboard() {
   }
 
   return (
-    <div className="space-y-5" aria-busy={busy || refreshing}>
+    <div className="min-w-0 space-y-3 [&_button]:min-h-11 max-[700px]:[&_a]:inline-flex max-[700px]:[&_a]:min-h-11 max-[700px]:[&_a]:items-center min-[701px]:[&_button]:min-h-0" aria-busy={busy || refreshing}>
       <CohortHeader
+        title={pageTitle}
         cohort={cohort}
         updatedLabel={updatedLabel}
         pollSeconds={pollSeconds}
@@ -172,32 +184,42 @@ export function CohortDashboard() {
         announcement={announcement}
         onOpenAbout={() => setAboutOpen(true)}
         paused={Boolean(error) && !scopeGone}
+        controls={
+          <ScopeBar
+            cohort={cohort}
+            params={params}
+            update={update}
+            switching={busy}
+            testRef={testRef}
+            onExamSaved={refresh}
+            onRefresh={() => void refresh()}
+            refreshing={refreshing}
+            refreshHint={
+              error && !scopeGone
+                ? `Refresh failed${updatedLabel ? `; showing data from ${updatedLabel}` : ""}. Retrying on its own.`
+                : `${updatedLabel ? `Last change ${updatedLabel}. ` : ""}Checks for new results every ${pollSeconds} s.`
+            }
+            onWhatsApp={() =>
+              setWhatsApp({
+                ids: (cohort.students_view ?? []).map((r) => r.submission_id),
+                names: new Map((cohort.students_view ?? []).map((r) => [r.submission_id, r.student_name])),
+              })
+            }
+          />
+        }
       />
       {error && !scopeGone ? <StaleBanner message={error} updatedLabel={updatedLabel} /> : null}
-      <ScopeBar
-        cohort={cohort}
-        params={params}
-        update={update}
-        switching={busy}
-        testRef={testRef}
-        onExamSaved={refresh}
-        onWhatsApp={() =>
-          setWhatsApp({
-            ids: (cohort.students_view ?? []).map((r) => r.submission_id),
-            names: new Map((cohort.students_view ?? []).map((r) => [r.submission_id, r.student_name])),
-          })
-        }
-        onOpenKey={openKey}
-      />
+      <ScopeNotes cohort={cohort} testRef={testRef} onOpenKey={openKey} />
 
       {scopeGone ? (
         <ScopeGone kind={scopeGone} onLatest={toLatest} onAllBatches={toAllBatches} />
       ) : (
-        <div className={cn("space-y-5 transition-opacity", busy && "pointer-events-none opacity-60")}>
+        <div className={cn("min-w-0 max-w-full space-y-4 transition-opacity duration-150", busy && "pointer-events-none opacity-60")}>
           <ActionStrip
             cohort={cohort}
             notReleasedHref={href({ tab: "students", release: "provisional", urgency: null })}
             onReveal={onReveal}
+            onPickPaper={pickTest}
           />
 
           {!scope ? (
@@ -205,27 +227,20 @@ export function CohortDashboard() {
           ) : noSheets ? (
             <CohortEmpty reading={cohort.processing ?? 0} />
           ) : n === 0 ? (
-            <section className="rounded-md border border-slate-200 bg-white p-5">
-              <p className="text-base font-semibold text-brand-navy">
-                No graded sheets for {scope.test_name ?? "this test"}
-                {scope.batch_name ? ` in ${scope.batch_name}` : ""}
-              </p>
-              <p className="mt-1 text-sm text-slate-600">
-                Sheets held for your check, still being read or not readable are not counted. Pick another test, or open the
-                latest one.
-              </p>
-              <button type="button" onClick={toLatest} className={cn(btnSecondary, "mt-4")}>
-                Open the latest test
-              </button>
-            </section>
+            <Panel icon={ClipboardList} title={`No graded sheets for ${scope.test_name ?? "this test"}${scope.batch_name ? ` in ${scope.batch_name}` : ""}`}>
+              <EmptyState
+                title="Sheets held for your check, still being read or not readable are not counted."
+                body="Pick another test, or open the latest one."
+                action={
+                  <button type="button" onClick={toLatest} className={btn.secondary}>
+                    Open the latest test
+                  </button>
+                }
+              />
+            </Panel>
           ) : (
             <>
               <HeadlineTiles cohort={cohort} href={href} onReveal={onReveal} />
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <StudentsCard cohort={cohort} href={href} onReveal={onReveal} />
-                <ReteachCard cohort={cohort} href={href} onLog={onLog} onReveal={onReveal} />
-                <QuestionsCard cohort={cohort} href={href} onOpenKey={openKey} onPickTest={pickTest} onReveal={onReveal} />
-              </div>
               <CohortTabs tabs={tabs} selected={params.tab} onSelect={(tab: CohortTab) => update({ tab })} reveal={reveal}>
                 {panel}
               </CohortTabs>

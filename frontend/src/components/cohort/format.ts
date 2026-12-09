@@ -1,4 +1,6 @@
+import type { staffRoutes } from "@/lib/staff-routes";
 // Cohort-only presentation helpers. Shared formatters live in @/lib/format.
+import { subjectSeries as chartSubjectSeries, type Series } from "@/components/charts/core";
 import { numOrNull } from "@/lib/coerce";
 import { clampPct, MINUS } from "@/lib/format";
 import { masteryTone } from "@/lib/utils";
@@ -43,23 +45,23 @@ export const TONES: Record<
   weak: {
     label: "Needs focus",
     range: "below 50%",
-    bar: "bg-rose-500",
-    dot: "bg-rose-500",
-    chip: "bg-rose-50 text-rose-700 ring-rose-200",
+    bar: "bg-bad-600",
+    dot: "bg-bad-600",
+    chip: "bg-bad-50 text-bad-600 ring-bad-600/30",
   },
   ok: {
     label: "Developing",
     range: "50–74%",
-    bar: "bg-amber-500",
-    dot: "bg-amber-500",
-    chip: "bg-amber-50 text-amber-800 ring-amber-200",
+    bar: "bg-warn-500",
+    dot: "bg-warn-500",
+    chip: "bg-warn-50 text-warn-700 ring-warn-500/40",
   },
   good: {
     label: "Strong",
     range: "75% and above",
-    bar: "bg-brand-lime-600",
-    dot: "bg-brand-lime-600",
-    chip: "bg-brand-lime-50 text-lime-800 ring-brand-lime/50",
+    bar: "bg-ok-600",
+    dot: "bg-ok-600",
+    chip: "bg-ok-50 text-ok-600 ring-ok-600/30",
   },
 };
 
@@ -79,6 +81,25 @@ export function signed1(value: number | null | undefined): string {
   if (v === null) return "—";
   const text = Math.abs(v).toFixed(1);
   return v > 0 ? `+${text}` : v < 0 ? `${MINUS}${text}` : text;
+}
+
+/**
+ * The colour of a change in points, by the same rule as Students (roster trend): +5 or more is
+ * better, −5 or less is worse, anything between is steady and stays neutral. One rule, so a −0.4
+ * never reads as a decline on one page and as steady on another.
+ */
+export const STEADY_PTS = 5;
+
+export function changeTone(value: number | null | undefined): "ok" | "bad" | "neutral" {
+  const v = numOrNull(value);
+  if (v === null) return "neutral";
+  return v >= STEADY_PTS ? "ok" : v <= -STEADY_PTS ? "bad" : "neutral";
+}
+
+/** Text colour class for a change in points (see changeTone). */
+export function changeText(value: number | null | undefined): string {
+  const t = changeTone(value);
+  return t === "ok" ? "text-ok-600" : t === "bad" ? "text-bad-600" : "text-fg-muted";
 }
 
 /** Signed change in percentage points: "+5.9 pts". */
@@ -136,18 +157,25 @@ export const RETEACH_LINE = 60;
 
 /** The urgency rule in the page's words (chapters, not topics). */
 export const COHORT_URGENCY_RULE =
-  "70% or more: on track · 55% to under 70%: needs attention · below 55%: at risk. One level worse when 2 or more chapters are below 40%";
+  "70% or more is on track, 55% to under 70% needs attention, below 55% is at risk; one level worse when 2 or more chapters are below 40%";
 
 /** At least a third of the students who sat a chapter (2 or more) below the re-teach line. */
 export const RETEACH_RULE = `a third or more of the students who sat it (2 or more) below ${RETEACH_LINE}%`;
 
-/** Link text with AA contrast on white and on cyan-50 (brand-cyan-600 is 3.8:1 - fills only). */
-export const LINK_TEXT = "text-cyan-700 hover:text-cyan-800";
-export const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700";
+/** Link text: the one accent (6.1:1 on white, 5.6:1 on the canvas). */
+export const LINK_TEXT = "text-accent-600 hover:text-accent-700";
+export const FOCUS_RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
 
-/** The shared Popover's panel on this page: flat (a border, no shadow), sized for a short form or note. */
-export const POPOVER_PANEL =
-  "min-w-0 w-[min(22rem,calc(100vw-2rem))] border-slate-300 p-3 text-sm text-slate-700 shadow-none print:block";
+/** A filter toggle on the canvas (40 px on phones): selected is the accent tint, never a dark fill. */
+export const CHIP =
+  "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control border px-3 text-dense font-medium " +
+  "transition-colors duration-150 ease-out sm:min-h-8 " +
+  FOCUS_RING;
+export const CHIP_ON = "border-accent-600 bg-accent-50 text-accent-800";
+export const CHIP_OFF = "border-line-strong bg-surface text-fg hover:bg-canvas";
+
+/** The shared Popover's panel on this page, sized for a short form or note. */
+export const POPOVER_PANEL = "min-w-0 w-[min(22rem,calc(100vw-2rem))] p-3 text-sm text-fg print:block";
 
 const LOW_CHAPTER = 40;
 
@@ -155,13 +183,13 @@ export type ChapterTone = "low" | "under" | "ok";
 
 /**
  * Chapter colours on the cohort page follow the re-teach line, so a 58% chapter reads as "below
- * the line" (red below 40%, amber 40-59%, lime 60% and above). The 50 / 75 mastery bands stay on
+ * the line" (bad below 40%, warn 40-59%, ok 60% and above; bars themselves use the subject colour). The 50 / 75 mastery bands stay on
  * the student report.
  */
 export const CHAPTER_TONES: Record<ChapterTone, { label: string; bar: string; chip: string }> = {
-  low: { label: `Below ${LOW_CHAPTER}%`, bar: "bg-red-600", chip: "bg-red-50 text-red-800 ring-red-200" },
-  under: { label: `${LOW_CHAPTER}–${RETEACH_LINE - 1}%`, bar: "bg-amber-500", chip: "bg-amber-50 text-amber-900 ring-amber-200" },
-  ok: { label: `${RETEACH_LINE}% or more`, bar: "bg-brand-lime-600", chip: "bg-brand-lime-50 text-lime-800 ring-brand-lime/50" },
+  low: { label: `Below ${LOW_CHAPTER}%`, bar: "bg-bad-600", chip: "bg-bad-50 text-bad-600" },
+  under: { label: `${LOW_CHAPTER}–${RETEACH_LINE - 1}%`, bar: "bg-warn-500", chip: "bg-warn-50 text-warn-700" },
+  ok: { label: `${RETEACH_LINE}% or more`, bar: "bg-ok-600", chip: "bg-ok-50 text-ok-600" },
 };
 
 
@@ -178,4 +206,30 @@ export function chapterTone(value: number | null | undefined) {
 export function neetWeight(value: number | null | undefined): string {
   const v = numOrNull(value);
   return v === null ? "—" : `${(v * 100).toFixed(1)}%`;
+}
+
+/**
+ * Chart series of a subject (the colour follows the subject everywhere, as in the charts): 1 Physics,
+ * 2 Chemistry, 3 Botany or combined Biology, 4 Zoology; anything else is the context grey.
+ */
+export function subjectSeries(subject: string | null | undefined): Series {
+  return chartSubjectSeries(subject) ?? "context";
+}
+
+const SUBJECT_FILL: Record<string, string> = {
+  "1": "bg-series-1",
+  "2": "bg-series-2",
+  "3": "bg-series-3",
+  "4": "bg-series-4",
+  context: "bg-series-context",
+};
+
+/** Background class of a subject's series colour ("bg-series-2" for Chemistry). */
+export function subjectFill(subject: string | null | undefined): string {
+  return SUBJECT_FILL[String(subjectSeries(subject))];
+}
+
+/** A student's report opened from this faculty page: the teacher view (keeps the staff navigation). */
+export function reportHref(staff: ReturnType<typeof staffRoutes>, submissionId: number, hash = ""): string {
+  return staff.report(submissionId, { hash });
 }

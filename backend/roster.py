@@ -11,11 +11,11 @@ Deterministic, no AI. Definitions (the /students page reads every number from he
   the urgency and topic params narrow the rows only.
 * Order, rounding and the up / down threshold are sittings.py's (the cohort and owner pages use
   the same): sheets in sittings.order (upload time, then id; a re-grade never moves a sheet).
-* latest = the student's newest graded sheet in scope.
+* latest = the student's newest staff-visible complete attempt in scope.
   previous = the paper just before latest, any batch or test (same is_demo): sittings.pairs.
   delta = sittings.change_pts(previous pct, latest pct) (exact on the shown 1-dp percentages).
   The pair is *comparable* by sittings.comparable (the owner and cohort pages' rule): the same
-  test (a retake counts), or both full papers (10+ questions) over the same subjects. Only a
+  test (a retake counts), or both full papers (45+ questions) over the same subjects and total marks. Only a
   comparable pair gets a trend (sittings.movement: up 5+ improving, down 5+ slipping, else
   steady); otherwise trend is null and the delta is context only (never counted as improving /
   slipping, never in a priority reason).
@@ -57,6 +57,7 @@ import report_meta
 import result_view
 import sittings
 import voice
+from visibility import staff_visible_clause
 from analytics import norm as _norm, num as _num
 from database import (
     InterventionRecord,
@@ -104,7 +105,7 @@ _order = sittings.order  # (upload time, id)
 
 def _graded_paper(sub: StudentSubmission) -> bool:
     """A COMPLETED, usable, non-voice sheet (what previous / spark / papers_count are built from)."""
-    return not voice.is_voice(sub) and result_view.is_completed(sub)
+    return not voice.is_voice(sub) and sittings.is_institute_complete(sub)
 
 
 def _day(dt: datetime | None) -> str:
@@ -294,11 +295,14 @@ def _records_by_student(db: Session, refs: set[str]) -> dict[tuple[str, bool, in
         return {}
     rows = db.scalars(
         select(InterventionRecord)
-        .where(InterventionRecord.student_ref.in_(sorted(refs)))
+        .join(StudentSubmission, StudentSubmission.id == InterventionRecord.submission_id)
+        .where(InterventionRecord.student_ref.in_(sorted(refs)), staff_visible_clause())
         .order_by(InterventionRecord.applied_at.desc(), InterventionRecord.id.desc())
     ).all()
     out: dict[tuple[str, bool, int], list[InterventionRecord]] = {}
     for rec in rows:
+        if not sittings.is_institute_complete(db.get(StudentSubmission, rec.submission_id)):
+            continue
         out.setdefault((rec.student_ref, bool(rec.is_demo), rec.institution_id), []).append(rec)
     return out
 
@@ -359,12 +363,14 @@ def _row(
     batches: dict[int, Any],
     families: sittings.Families,
     narrowed: bool,
+    practice: frozenset[int] = frozenset(),
 ) -> dict[str, Any]:
     """One RosterRow (with private _-prefixed helpers removed by build_roster)."""
     ref, demo = key
     scope_subs = sorted(scope_subs, key=_order)
-    graded = [s for s in scope_subs if result_view.is_completed(s)]
-    latest_sub = graded[-1] if graded else None
+    graded = [s for s in scope_subs if sittings.is_institute_complete(s)]
+    assessed = graded
+    latest_sub = assessed[-1] if assessed else None
     anchor = latest_sub or scope_subs[-1]
     if anchor.batch_id not in batches:
         batches[anchor.batch_id] = result_view.batch_out(anchor.batch)
@@ -460,7 +466,7 @@ def _row(
             "test_name": _test_name(s),
             "short_name": short_test_name(_test_name(s)),
         }
-        for s in upto[-SPARK_POINTS:]
+        for s in [p for p in upto if sittings.comparable(p, latest_sub, families)][-SPARK_POINTS:]
     ]
     newest = history[-1] if history else None
     if narrowed and newest is not None and _order(newest) > _order(latest_sub):
@@ -611,7 +617,7 @@ def _topic_summary(rows: list[dict[str, Any]], follow: _FollowUps) -> list[dict[
 # Entry point
 # --------------------------------------------------------------------------- #
 def _load(db: Session, *, batch_id: int | None, rubric_id: int | None, demo: bool | None) -> list[StudentSubmission]:
-    query = select(StudentSubmission).options(
+    query = select(StudentSubmission).where(staff_visible_clause()).options(
         selectinload(StudentSubmission.result),
         selectinload(StudentSubmission.rubric),
         selectinload(StudentSubmission.batch),
@@ -657,13 +663,14 @@ def build_roster(
     batches: dict[int, Any] = {}
     families = sittings.Families(db)
     narrowed = batch_id is not None or rubric_id is not None
+    practice = sittings.self_practice_ids(db)
 
     rows = []
     for key, subs in grouped.items():
-        anchor = max((s for s in subs if result_view.is_completed(s)), key=_order, default=None) or max(subs, key=_order)
+        anchor = max((s for s in subs if sittings.is_institute_complete(s)), key=_order, default=None) or max(subs, key=_order)
         institution_id = anchor.batch.institution_id if anchor.batch is not None else None
         mine = records.get((key[0], key[1], institution_id), []) if institution_id is not None else []
-        rows.append(_row(key, subs, history.get(key, []), mine, follow, batches, families, narrowed))
+        rows.append(_row(key, subs, history.get(key, []), mine, follow, batches, families, narrowed, practice))
     rows.sort(key=_sort_key)
 
     summary = _summary(rows, scope_subs)

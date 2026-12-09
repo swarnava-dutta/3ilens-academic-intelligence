@@ -211,7 +211,7 @@ function describeRows(
   });
 }
 
-/** "10 queued · 1 corrupt · 1 duplicate skipped" groups for the intake summary. */
+/** "10 queued, 1 corrupt, 1 duplicate skipped" groups for the intake summary. */
 export function summarize(views: RowView[], skipped: SkippedFile[]): { label: string; count: number; tone: "good" | "bad" | "muted" }[] {
   const groups = new Map<string, { count: number; tone: "good" | "bad" | "muted" }>();
   const bump = (label: string, tone: "good" | "bad" | "muted") => {

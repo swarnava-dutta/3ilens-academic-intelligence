@@ -4,9 +4,10 @@
 // field by field. Keep to the subset its parser understands:
 //   - `export interface X { ... }` and `export type X = "a" | "b";` (string-literal unions only)
 //   - field types: string, number, boolean, null, a named interface/union, T[], T | null,
-//     inline `{ a: T; b: U }` objects
-//   - NOT allowed: Record<>, generics, unknown, any, (A | B)[], numeric literal types,
-//     `type X = { ... }` aliases. Every literal union must be a named exported type.
+//     inline `{ a: T; b: U }` objects, Record<string, T> (an object keyed by ids)
+//   - NOT allowed: other generics (Partial<>, Record<K, T>), tuples, unknown, any, (A | B)[],
+//     numeric literal types, `type X = { ... }` aliases. Every literal union must be a named
+//     exported type.
 
 // --------------------------------------------------------------------------- //
 // Named unions
@@ -37,6 +38,8 @@ export type Urgency = "on_track" | "needs_attention" | "at_risk";
 export type QuestionOutcome = "FULL" | "PARTIAL" | "ZERO" | "BLANK";
 export type ReleaseStatus = "PROVISIONAL" | "RELEASED";
 export type RubricStatus = "AUTHOR_DRAFT" | "FACULTY_APPROVED";
+/** saved_test: a saved test's answer key (its question-bank answers), never drafted from a paper. */
+export type RubricKeySource = "drafted" | "saved_test";
 export type NudgePriority = "high" | "medium" | "low";
 export type ContentSource = "ai" | "template" | "faculty";
 export type StrategyMode = "broad" | "focused" | "revision" | "consolidation";
@@ -56,9 +59,12 @@ export type InvocationPurpose =
   | "transcription"
   | "voice_mapping"
   | "bloom_detect"
-  | "llm_drill";
+  | "llm_drill"
+  | "question_tag";
 export type LanguageHint = "en" | "hi" | "ta" | "kn" | "te";
 export type ReviewAction = "approve" | "correct" | "rescan";
+export type ReviewInputAction = "approve" | "correct";
+export type DeliveryChannel = "whatsapp";
 export type RubricSource = "text" | "pdf" | "docx" | "json" | "image";
 /** What an intake file looks like (POST /api/intake/inspect, read from its text layer, no AI). */
 export type PaperRole = "answer_key_paper" | "question_paper" | "answer_sheet" | "unknown";
@@ -216,6 +222,7 @@ export interface RubricContent {
   marking_policy?: MarkingPolicy;
   /** Printed paper code / set / version ("Code A", "Set 2", "Code 45"); absent or null when unknown. */
   paper_code?: string | null;
+  exam_meta?: ExamMeta | null;
 }
 
 export interface Rubric {
@@ -238,6 +245,8 @@ export interface RubricRef {
   total_marks: number;
   status: RubricStatus;
   rubric_hash: string;
+  /** Absent on older API builds (read as "drafted"). */
+  source?: RubricKeySource;
 }
 
 export interface Submission {
@@ -285,6 +294,17 @@ export interface Submission {
   detected_languages: string[];
   /** Set only while HUMAN_REVIEW_REQUIRED; absent on older API builds (read as null). */
   review_reason?: ReviewReason | null;
+  origin?: SubmissionOrigin;
+  shared_with_institute?: boolean;
+  withheld?: boolean;
+  test_id?: number | null;
+  assignment_id?: number | null;
+  self_reported_started_at?: string | null;
+  self_reported_finished_at?: string | null;
+  test_conditions?: string | null;
+  low_confidence_answers?: number;
+  /** Fewer than half the scorable questions answered (lib/attempt-scope); false until COMPLETED. */
+  partial_attempt?: boolean;
 }
 
 // --------------------------------------------------------------------------- //
@@ -341,6 +361,7 @@ export interface UncertainWord {
 }
 
 export interface QuestionEvaluation {
+  review_confirmed?: boolean;
   question: number;
   topic: string;
   estimated_marks: number;
@@ -582,6 +603,7 @@ export interface ScoringControls {
   reported_total: number;
   parity: boolean;
   llm_total_used: boolean;
+  key_source?: RubricKeySource;
 }
 
 export interface RoiBasis {
@@ -688,6 +710,8 @@ export interface HistoryEntry {
   input_kind?: InputKind;
   /** The test (rubric) id, so repeats of the same test can be labelled. */
   rubric_id?: number | null;
+  /** Chapters the paper's questions were placed in (none for a subject-only paper). */
+  chapters?: string[];
 }
 
 export interface EvaluationVersion {
@@ -900,6 +924,7 @@ export interface ResultPending {
   submission: Submission;
   /** Audit trail so far (same entries as Result.processing_log). */
   processing_log: ProcessingLogEntry[];
+  withheld?: WithheldReason | null;
 }
 
 // --------------------------------------------------------------------------- //
@@ -966,6 +991,7 @@ export interface ExcludedStudents {
   review: string[];
   failed: string[];
   processing: string[];
+  incomplete?: string[];
 }
 
 export interface Operations {
@@ -1211,6 +1237,8 @@ export interface CohortChapter {
   below_60_students: CohortChapterStudent[];
   /** 1 = re-teach first; null = not eligible (thin, subject-level or nobody below 60%). */
   reteach_rank: number | null;
+  confidence?: EvidenceLevel;
+  suppressed?: boolean;
 }
 
 export interface CohortSubject {
@@ -1251,6 +1279,8 @@ export interface CohortItem {
   /** Top 27% minus bottom 27%; only from 8 answers. */
   discrimination: number | null;
   flags: CohortItemFlag[];
+  students_wrong?: CohortItemStudent[];
+  students_blank?: CohortItemStudent[];
 }
 
 export interface CohortPairedRow {
@@ -1911,6 +1941,8 @@ export interface ChapterWeight {
   effort_hours: EffortBands;
   historic_error_rate: number | null;
   confidence: number;
+  /** A grouping of syllabus chapters (its aliases), not a syllabus chapter itself. */
+  rollup?: boolean;
 }
 
 export interface WeightageMatrix {
@@ -1918,7 +1950,7 @@ export interface WeightageMatrix {
   version: string;
   source: string;
   confidence: number;
-  /** Always true in this PoC: sample matrix, not licensed past-paper data. */
+  /** False for the measured matrix (NEET 2022-2026 main papers); true only for sample data. */
   illustrative: boolean;
   total_marks: number;
   chapters: ChapterWeight[];
@@ -1947,7 +1979,7 @@ export interface ApiErrorBody {
 export interface ReviewInput {
   reviewer: string;
   /** Only "approve" or "correct" are accepted here (rescan is its own endpoint). */
-  action: ReviewAction;
+  action: ReviewInputAction;
   answers: { question: number; answer: string }[];
   note: string | null;
 }
@@ -2020,12 +2052,13 @@ export interface BatchPatchInput {
 export interface ReleaseInput {
   reviewer_name: string;
   note: string | null;
+  confirmations?: ReleaseCheckId[];
 }
 
 export interface DeliveryInput {
   submission_ids: number[];
   /** "whatsapp" only (simulated). */
-  channel: string;
+  channel: DeliveryChannel;
   recipient: string | null;
 }
 
@@ -2742,6 +2775,7 @@ export interface OwnerTotals {
 
 export interface BatchSummary {
   batch: Batch;
+  mixed_tests?: boolean;
   students: number;
   completed: number;
   average_pct: number | null;
@@ -2936,4 +2970,455 @@ export interface LmsStudent {
   latest_submission_id: number | null;
   latest_percentage: number | null;
   latest_urgency: Urgency | null;
+}
+
+// --------------------------------------------------------------------------- //
+// Question bank mock tests (POST /api/question-bank/tests)
+// --------------------------------------------------------------------------- //
+export type MockPattern = "neet" | "neet-200" | "aipmt-mains";
+export type MockSectionKey = "Physics" | "Chemistry" | "Botany" | "Zoology" | "Biology";
+export type MockDifficulty = "easy" | "medium" | "hard";
+/** "multiple": the paper prints "More than One Correct Answer". */
+export type MockAnswerType = "single" | "multiple";
+/** Where a figure sits: the stem or an option. */
+export type MockFigureSlot = "stem" | "A" | "B" | "C" | "D";
+/** Question fields Claude wrote; everything else (answer key, flags, paper, year) is from the printed paper. */
+export type MockAiField =
+  | "question_text"
+  | "options"
+  | "chapter"
+  | "topic"
+  | "question_format"
+  | "difficulty"
+  | "solution"
+  | "solution_note"
+  | "subject"
+  | "section";
+
+export interface MockTestInput {
+  pattern?: MockPattern;
+  /** Overrides pattern: MockSectionKey -> count; "Biology" = Botany and Zoology together. */
+  blueprint?: Record<string, number> | null;
+  chapters?: string[] | null;
+  difficulties?: MockDifficulty[] | null;
+  /** Inclusive [from, to]. */
+  years?: number[] | null;
+  include_out_of_syllabus?: boolean;
+  /** Also questions with a solution note (printed answer doubted or missing, ambiguous question). */
+  include_flagged?: boolean;
+  exclude_qids?: string[];
+  seed?: number | null;
+}
+
+export interface MockQuestion {
+  qid: string;
+  section: string;
+  chapter: string;
+  topic: string;
+  difficulty: string | null;
+  question_format: string;
+  question_text: string;
+  options: string[];
+  /** Relative to API_BASE_URL. */
+  image_url: string;
+  figure_urls: string[];
+  /** One per figure_urls entry. */
+  figure_slots: MockFigureSlot[];
+  answer_type: MockAnswerType;
+  /** Empty: untagged (text layer only). */
+  ai_generated: MockAiField[];
+  /** Model behind ai_generated, e.g. "claude-sonnet-5-5". */
+  ai_model: string | null;
+  source: { paper: string; title: string; year: number; number: number };
+}
+
+export interface MockSolution {
+  /** Worked solution ($...$ LaTeX), ending "Answer: (B)". */
+  text: string;
+  /** "" or why the printed answer looks wrong, is missing, or the question is ambiguous. */
+  note: string;
+  /** Always true: Claude wrote it. */
+  ai_generated: boolean;
+  ai_model: string | null;
+}
+
+export interface MockTest {
+  seed: number;
+  pattern: string;
+  blueprint: Record<string, number>;
+  total: number;
+  questions: MockQuestion[];
+  /** qid -> accepted letters. Hide from students until the test is submitted. */
+  answer_key: Record<string, string[]>;
+  /** qid -> solution, for the questions that have one. Hide from students until the test is submitted. */
+  solutions: Record<string, MockSolution>;
+}
+
+// --------------------------------------------------------------------------- //
+// Saved tests (/api/tests, /api/assignments; backend/routers/test_routes.py)
+// --------------------------------------------------------------------------- //
+export type TestKind = "mock" | "practice";
+/** staff: made on the institute's Tests page; student: a student's own practice test (kept off that list). */
+export type TestOrigin = "staff" | "student";
+
+/** POST /api/tests: MockTestInput plus a title, and who made it. */
+export interface TestInput {
+  /** Blank: "Mock test" or "Practice test". */
+  title?: string;
+  /** Default staff. A student's own test sends "student" with its student_key. */
+  origin?: TestOrigin;
+  student_key?: string | null;
+  pattern?: MockPattern;
+  blueprint?: Record<string, number> | null;
+  chapters?: string[] | null;
+  difficulties?: MockDifficulty[] | null;
+  years?: number[] | null;
+  include_out_of_syllabus?: boolean;
+  include_flagged?: boolean;
+  exclude_qids?: string[];
+  seed?: number | null;
+  objective?: TestObjective | null;
+  delivery_format?: PaperFormat | null;
+  exclude_seen?: boolean;
+  action_id?: number | null;
+  prior_submission_id?: number | null;
+}
+
+export interface AssignmentInput {
+  batch_id?: number | null;
+  /** Direct assignment: 1..100 emails, normalized server-side. Give this or batch_id. */
+  student_emails?: string[] | null;
+  /** ISO date. */
+  due_date: string;
+  delivery_mode?: DeliveryMode;
+  max_attempts?: number;
+  duration_min?: number | null;
+  result_visibility?: ResultVisibility;
+}
+
+export interface AssignmentOut {
+  id: number;
+  test_id: number;
+  batch_id: number | null;
+  batch_name: string | null;
+  target?: AssignmentTarget;
+  /** Staff only: the named students (target "students"), in the order added. */
+  student_emails?: string[];
+  /** ISO date. */
+  due_date: string;
+  delivery_mode?: DeliveryMode;
+  max_attempts?: number;
+  duration_min?: number | null;
+  result_visibility?: ResultVisibility;
+  started?: number;
+  submitted?: number;
+  expired?: number;
+  printed_sheets?: number;
+}
+
+export interface TestSummary {
+  id: number;
+  title: string;
+  kind: TestKind;
+  total: number;
+  created_at: string;
+  /** The batches and student lists the test is assigned to, by due date. */
+  assignments: AssignmentOut[];
+  origin: TestOrigin;
+  /** The student who made it (origin student). */
+  student_key: string | null;
+  objective?: TestObjective | null;
+  status?: TestStatus;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  delivery_format?: PaperFormat | null;
+  content_version?: string | null;
+  action_id?: number | null;
+}
+
+export interface TestOut {
+  id: number;
+  title: string;
+  kind: TestKind;
+  pattern: string | null;
+  blueprint: Record<string, number>;
+  seed: number;
+  total: number;
+  created_at: string;
+  duration_min: number;
+  questions: MockQuestion[];
+  /** Staff only (?include_key=true through the gated web route); never in the student payload. */
+  answer_key?: Record<string, string[]> | null;
+  solutions?: Record<string, MockSolution> | null;
+  objective?: TestObjective | null;
+  status?: TestStatus;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  delivery_format?: PaperFormat | null;
+  content_version?: string | null;
+  action_id?: number | null;
+}
+
+export interface AttemptInput {
+  assignment_id?: number | null;
+  student_name: string;
+  roll_no?: string | null;
+  /** qid -> the chosen letter ([] or missing = not answered). */
+  answers: Record<string, string[]>;
+  started_at?: string | null;
+  /** Random per attempt (at most 64 characters): a retried submit reuses the first attempt. */
+  attempt_token?: string | null;
+  action_id?: number | null;
+}
+
+export interface SectionScore {
+  correct: number;
+  wrong: number;
+  blank: number;
+  score: number;
+}
+
+export interface AttemptOut {
+  id: number;
+  score: number;
+  max_score: number;
+  correct: number;
+  wrong: number;
+  blank: number;
+  per_section: Record<string, SectionScore>;
+  /** Empty unless the gated web route asked for the key (only once the attempt is recorded). */
+  answer_key: Record<string, string[]>;
+  solutions: Record<string, MockSolution>;
+  /** The graded submission behind the attempt (its report), when one was made. */
+  submission_id: number | null;
+  result_withheld?: boolean;
+  partial_attempt?: boolean;
+  action_completed?: boolean | null;
+}
+
+/** One row of GET /api/tests/{id}/attempts. */
+export interface AttemptRow {
+  id: number;
+  assignment_id: number | null;
+  student_name: string;
+  roll_no: string | null;
+  score: number;
+  max_score: number;
+  correct: number;
+  wrong: number;
+  blank: number;
+  submission_id: number | null;
+  started_at: string | null;
+  submitted_at: string;
+}
+
+export interface AssignedAttempt {
+  id: number;
+  score: number;
+  max_score: number;
+  submission_id: number | null;
+  submitted_at: string;
+  result_withheld?: boolean;
+  partial_attempt?: boolean;
+}
+
+/** One row of GET /api/assignments?batch_id=&student_key=. */
+export interface AssignedTest {
+  assignment_id: number;
+  test_id: number;
+  title: string;
+  kind: TestKind;
+  total: number;
+  duration_min: number;
+  batch_id: number | null;
+  batch_name: string | null;
+  target?: AssignmentTarget;
+  /** ISO date. */
+  due_date: string;
+  /** The student's latest attempt through this assignment (only with student_key). */
+  attempt: AssignedAttempt | null;
+  delivery_mode?: DeliveryMode;
+  max_attempts?: number;
+  attempts_used?: number;
+  result_visibility?: ResultVisibility;
+  access?: AssignedAccess;
+  objective?: TestObjective | null;
+  deadline_at?: string | null;
+}
+
+// --------------------------------------------------------------------------- //
+// Pending actions (/api/students/{student_key}/actions, /api/actions/{id}; routers/action_routes.py)
+// Named StudentAction: PlanAction is the study-plan union above.
+// --------------------------------------------------------------------------- //
+export type StudentActionKind = "practice" | "review" | "reassess";
+export type StudentActionStatus = "pending" | "done";
+
+export interface StudentActionInput {
+  /** The report the action came from. */
+  submission_id?: number | null;
+  title: string;
+  chapter?: string | null;
+  /** Picks the section of a practice test on the chapter. */
+  subject?: string | null;
+  kind: StudentActionKind;
+  /** "done": Do it now records the action as done at once. */
+  status?: StudentActionStatus;
+  /** ISO date; null: no date. */
+  due_date?: string | null;
+  reason?: string | null;
+  priority?: ActionPriority | null;
+  estimate_min?: number | null;
+}
+
+export interface StudentActionPatch {
+  status?: StudentActionStatus | null;
+  /** Sent as null: no date. */
+  due_date?: string | null;
+  reason?: string | null;
+}
+
+export interface StudentAction {
+  id: number;
+  /** The roll number, else a slug of the name (Submission.student_ref). */
+  student_key: string;
+  submission_id: number | null;
+  title: string;
+  chapter: string | null;
+  subject: string | null;
+  kind: StudentActionKind;
+  status: StudentActionStatus;
+  /** ISO date (YYYY-MM-DD); null: no date. */
+  due_date: string | null;
+  created_at: string;
+  completed_at: string | null;
+  reason?: string | null;
+  priority?: ActionPriority | null;
+  estimate_min?: number | null;
+  completion_type?: CompletionType | null;
+  evidence_submission_id?: number | null;
+  evidence_attempt_id?: number | null;
+}
+
+/** GET /api/question-bank/chapters: a section's chapter and how many questions a practice test can draw from it. */
+export interface BankChapter {
+  section: string;
+  chapter: string;
+  count: number;
+}
+
+export type SubmissionOrigin = "staff" | "student" | "assignment";
+
+export type WithheldReason = "awaiting_release";
+
+export type TestObjective = "baseline" | "full_mock" | "unit_test" | "topic_diagnostic" | "reassessment" | "practice";
+
+export type TestStatus = "draft" | "approved";
+
+export type DeliveryMode = "online" | "offline";
+export type AssignmentTarget = "batch" | "students";
+
+export type PaperFormat = "online" | "paper";
+
+export type ResultVisibility = "after_release" | "immediate";
+
+export type AttemptSessionStatus = "in_progress" | "submitted" | "expired";
+
+export type AssignedAccess = "open" | "in_progress" | "submitted" | "no_attempts_left" | "past_due" | "offline";
+
+export type ActionPriority = "high" | "medium" | "low";
+
+export type CompletionType = "self_reported" | "evidence";
+
+export type ReleaseCheckId = "key_checked" | "hard_to_read_checked" | "incomplete_attempt_ok";
+
+export type EvidenceLevel = "high" | "moderate" | "limited";
+
+export interface ExamMeta {
+  exam?: string | null;
+  year?: number | null;
+  source?: string | null;
+  language?: string | null;
+}
+
+export interface CohortItemStudent {
+  submission_id: number;
+  student_name: string;
+  student_ref: string;
+  selected_option: string | null;
+}
+
+export interface ReleaseCheck {
+  id: ReleaseCheckId;
+  label: string;
+  required: boolean;
+  satisfied: boolean;
+  detail: string;
+}
+
+export interface ReleaseGate {
+  submission_id: number;
+  can_release: boolean;
+  checks: ReleaseCheck[];
+}
+
+export interface ShareInput {
+  shared: boolean;
+}
+
+export interface TestApproveInput {
+  reviewer_name: string;
+}
+
+export interface AssignmentPatch {
+  student_emails?: string[] | null;
+  due_date?: string | null;
+  max_attempts?: number | null;
+  duration_min?: number | null;
+  result_visibility?: ResultVisibility | null;
+}
+
+export interface AttemptStartInput {
+  assignment_id?: number | null;
+  student_name?: string;
+  roll_no?: string | null;
+  attempt_token: string;
+}
+
+export interface AttemptStart {
+  attempt_token: string;
+  status: AttemptSessionStatus;
+  started_at: string;
+  deadline_at: string;
+  duration_min: number;
+  answers: Record<string, string[]>;
+  attempts_used: number;
+  max_attempts: number | null;
+  saved_at: string | null;
+}
+
+export interface AttemptSaveInput {
+  answers: Record<string, string[]>;
+}
+
+export interface AttemptSave {
+  status: AttemptSessionStatus;
+  saved_at: string;
+  deadline_at: string;
+}
+
+export interface SelfReportInput {
+  self_reported_started_at?: string | null;
+  self_reported_finished_at?: string | null;
+  test_conditions?: string | null;
+}
+
+export interface SelfReviewInput {
+  action: ReviewInputAction;
+  answers?: ReviewAnswerInput[];
+  note?: string | null;
+}
+
+export interface ReviewAnswerInput {
+  question: number;
+  answer: string;
 }

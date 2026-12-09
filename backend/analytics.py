@@ -9,14 +9,14 @@ report keys (defaults are filled in when the report is read).
 * BRD ROI (insights.py) stays on roi_recommendations unchanged: weightage x (100 - mastery) /
   effort_hours, top 5, mastered >= 90% excluded. Engine v2 only feeds StudyPlan and the
   optional Priority fields (projected gain, target, range, qualitative rank).
-* Engine v2 (build_study_plan), per topic, with an ILLUSTRATIVE chapter matrix
-  (data/weightage/neet.json - sample data, not calibrated):
+* Engine v2 (build_study_plan), per topic, with measured chapter frequency
+  (data/weightage/neet.json) and uncalibrated effort-response estimates:
       gain_marks  = exam_marks x max(0, 85 - mastery) / 100
       roi         = gain_marks x time_factor / effort_hours
       target_mastery = max(mastery, 85): the level gain_marks and effort_hours (base hours) refer
       to; allocated_hours is this window's share of effort_hours, and the projected score credits
       min(1, allocated / effort) of each focus topic's gap.
-      time_factor = 1.0 (>= 90 days) | 1 + 0.12 x exam_marks/26 (30-89) |
+      time_factor = 1.0 (>= 90 days) | 1 + 0.12 x exam_marks/max_chapter_marks (30-89) |
                     0.76 + 0.5 x error (7-29) | 0.5 + 0.62 x mastery/100 + 0.25 x error (< 7)
   plus mode rules (broad / focused / revision / consolidation) that change which topics are
   in the top 5 and what the student does with them. Projections are labelled illustrative.
@@ -46,6 +46,8 @@ from sqlalchemy.orm import Session
 
 import insights
 import marking
+import attempt_scope
+import visibility
 from config import get_settings
 from database import Batch, EvaluationResult, Institution, Rubric, StudentSubmission, SubmissionStatus, ist_today
 from hashing import student_key
@@ -62,10 +64,10 @@ URGENCY_RULE = (
 )
 
 MARKING_RULE = "Partial credit in 0.5-mark steps, clamped to each question max; totals summed server-side"
-CALCULATION_VERSION = "roi-engine-v2-illustrative"
+CALCULATION_VERSION = "roi-engine-v2-measured-weightage"
 PROVISIONAL_NOTE = "All prescriptions are provisional pending teacher review."
 PROJECTION_LABEL = "Illustrative - not a calibrated forecast"
-FORECAST_REASON = "no calibrated effort-response data; NEET chapter matrix is illustrative"
+FORECAST_REASON = "no calibrated effort-response data; chapter frequency does not calibrate study gains"
 
 # --- engine v2 parameters (illustrative, see module docstring) ------------------------------
 TARGET_MASTERY = 85.0
@@ -89,7 +91,7 @@ NEET_SUBJECT_WEIGHTS = {"physics": 0.25, "chemistry": 0.25, "biology": 0.50, "bo
 MATRIX_DIR = Path(__file__).resolve().parent / "data" / "weightage"
 MATRIX_FILES = {"NEET": "neet.json"}
 EXAM_OPTIONS: tuple[tuple[str, bool, str], ...] = (
-    ("NEET", True, "Illustrative NEET chapter matrix (sample data, not calibrated)"),
+    ("NEET", True, "Measured NEET chapter weights; effort-response estimates are not calibrated"),
     ("JEE Main", False, "Matrix not loaded in this PoC"),
     ("JEE Advanced", False, "Matrix not loaded in this PoC"),
     ("CAT", False, "Matrix not loaded in this PoC"),
@@ -105,14 +107,14 @@ STRATEGY_TEXT = {
 MODE_RULE = {
     "broad": "topics ranked by recoverable exam marks; foundational (<40%) topics allowed; one slot reserved "
              "per assessed subject with a gap",
-    "focused": "topics ranked by ROI (marks recoverable per study hour, time factor 1 + 0.12 x exam marks/26)",
+    "focused": "topics ranked by ROI (marks recoverable per study hour, time factor 1 + 0.12 x exam marks/maximum chapter marks)",
     "revision": "topics ranked by ROI with an error-rate time factor; no large new topics (effort above a third of "
                 "the weekly budget, or mastery below 40%); topics with confusions or repeated gaps boosted 25%",
     "consolidation": "only topics at 50%+ mastery; maintain and secure marks, no new material",
 }
 TIME_FACTOR_RULE = {
     "broad": "1 (90+ days)",
-    "focused": "1 + 0.12 × exam marks ÷ 26 (30-89 days)",
+    "focused": "1 + 0.12 × exam marks ÷ maximum chapter marks (30-89 days)",
     "revision": "0.76 + 0.5 × error rate (7-29 days)",
     "consolidation": "0.5 + 0.62 × mastery/100 + 0.25 × error rate (under 7 days)",
     None: "1 (exam date unknown - focused rule)",
@@ -237,10 +239,16 @@ def _days_text(days: int | None) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Weightage matrix (illustrative)
+# Weightage matrix
 # --------------------------------------------------------------------------- #
 def exam_options() -> list[dict[str, Any]]:
-    return [{"exam": exam, "enabled": enabled, "note": note} for exam, enabled, note in EXAM_OPTIONS]
+    options = []
+    for exam, enabled, note in EXAM_OPTIONS:
+        matrix = load_matrix(exam) if enabled else None
+        if matrix:
+            note = f"{matrix['version']}: {matrix['source']}"
+        options.append({"exam": exam, "enabled": enabled, "note": note})
+    return options
 
 
 def _exam_key(exam: str | None) -> str:
@@ -275,12 +283,31 @@ def _matrix_index(name: str) -> tuple[dict[str, dict[str, Any]], dict[str, dict[
     by_alias: dict[str, dict[str, Any]] = {}
     for row in matrix.get("chapters") or []:
         by_name.setdefault(_key(row.get("chapter")), row)
+    # Exact syllabus names still win; legacy aliases retain their topic-level effort bands.
+    for row in sorted(matrix.get("chapters") or [], key=lambda row: not row.get("rollup", False)):
         for alias in row.get("aliases") or []:
             by_alias.setdefault(_key(alias), row)
-    # Bottom third of the top-level chapters (sub-chapter rows carry a 'parent').
-    marks = sorted(float(row.get("avg_marks") or 0) for row in matrix.get("chapters") or [] if not row.get("parent"))
+    # Legacy units and topic slices use a different scale from syllabus chapters.
+    marks = sorted(float(row.get("avg_marks") or 0) for row in _matrix_chapters(matrix))
     lower_third = marks[max(0, math.ceil(len(marks) / 3) - 1)] if marks else 0.0
     return by_name, by_alias, lower_third
+
+
+def _matrix_chapters(matrix: dict[str, Any]) -> list[dict[str, Any]]:
+    syllabus = matrix.get("syllabus") or {}
+    canonical = {(subject, chapter) for subject, chapters in syllabus.items() for chapter in chapters}
+    return [row for row in matrix.get("chapters") or []
+            if (row.get("subject"), row.get("chapter")) in canonical] if canonical else [
+        row for row in matrix.get("chapters") or [] if not row.get("parent") and not row.get("rollup")]
+
+
+def _max_chapter_marks(exam: str | None = "NEET") -> float:
+    return max((num(row.get("avg_marks")) for row in _matrix_chapters(load_matrix(exam) or {})), default=0.0)
+
+
+def _matrix_label(exam: str | None = "NEET") -> str:
+    matrix = load_matrix(exam) or {}
+    return "Illustrative matrix" if matrix.get("illustrative", True) else "Measured matrix"
 
 
 def _subject_ok(row_subject: Any, subject: Any) -> bool:
@@ -292,11 +319,16 @@ def _subject_ok(row_subject: Any, subject: Any) -> bool:
 
 
 def map_chapter(topic: str, subject: str | None, rubric_chapter: str | None, exam: str | None = "NEET") -> dict[str, Any] | None:
-    """Matrix row for a topic: exact chapter name, then alias, then the rubric's chapter field."""
+    """Prefer syllabus chapter names, then retain exact topic and alias mappings."""
     name = MATRIX_FILES.get(_exam_key(exam))
     if name is None or load_matrix(exam) is None:
         return None
     by_name, by_alias, _ = _matrix_index(name)
+    for candidate in (topic, rubric_chapter):
+        key = _key(candidate)
+        row = by_name.get(key) if key else None
+        if row is not None and not row.get("rollup") and _subject_ok(row.get("subject"), subject):
+            return row
     for candidate in (topic, rubric_chapter):
         key = _key(candidate)
         if not key:
@@ -624,11 +656,12 @@ def _exact_pct(result: EvaluationResult | Any) -> float:
 # --------------------------------------------------------------------------- #
 # Engine v2: study plan
 # --------------------------------------------------------------------------- #
-def _time_factor(days: int | None, exam_marks: float, mastery: float, err: float) -> float:
+def _time_factor(days: int | None, exam_marks: float, mastery: float, err: float, exam: str | None = "NEET") -> float:
     if days is None or days >= 90:
         return 1.0
     if days >= 30:
-        return 1.0 + 0.12 * (exam_marks / 26.0)
+        maximum = _max_chapter_marks(exam)
+        return 1.0 + 0.12 * (exam_marks / maximum) if maximum > 0 else 1.0
     if days >= 7:
         return 0.76 + 0.5 * err
     return 0.5 + 0.62 * (mastery / 100.0) + 0.25 * err
@@ -655,7 +688,8 @@ def _plan_rows(
 ) -> list[dict[str, Any]]:
     """One engine row per topic (with private helper keys prefixed by '_')."""
     matrix = load_matrix(exam) or {}
-    matrix_conf = num(matrix.get("confidence"), 0.3)
+    # Frequency stability does not establish confidence in an effort-response estimate.
+    matrix_conf = 0.3 if matrix.get("measured_fields") else num(matrix.get("confidence"), 0.3)
     topic_of_question = {q.get("question"): str(q.get("topic")) for q in questions}
     confused_topics = {topic_of_question.get(c.get("question")) for c in confusions if c.get("question") is not None}
     subject_totals: dict[str, float] = {}
@@ -694,7 +728,7 @@ def _plan_rows(
         else:
             err = num(hist_err, 0.5)
         gain = exam_marks * max(0.0, TARGET_MASTERY - mastery) / 100.0
-        factor = _time_factor(days, exam_marks, mastery, err)
+        factor = _time_factor(days, exam_marks, mastery, err, exam)
         n = int(num(t.get("n"), 0)) or sum(1 for q in questions if str(q.get("topic")) == name)
         not_full = n - int(num(t.get("full"), 0))
         boosted = strategy_mode_for(days) == "revision" and (name in confused_topics or not_full >= 2)
@@ -917,7 +951,7 @@ def _effort_flags(
                 "kind": "over_investing",
                 "message": (
                     f"Mastery {_g(r['mastery'], 1)}% on a {_g(r['exam_marks'])}-mark chapter (bottom third of the "
-                    f"illustrative matrix, <= {_g(cutoff)} marks; {days_text}): maintain with a 20-minute weekly "
+                    f"{_matrix_label(exam).lower()}, <= {_g(cutoff)} marks; {days_text}): maintain with a 20-minute weekly "
                     f"refresher; {target}."
                 ),
             })
@@ -1495,31 +1529,44 @@ def score_band(
 
 
 BATCH_MEDIAN_MIN_PEERS = 5
+BatchMedianMemo = dict[tuple[int, int, bool], dict[int, float]]
 
 
-def batch_median_marks(db: Session | None, sub: StudentSubmission | None) -> float | None:
+def batch_median_marks(db: Session | None, sub: StudentSubmission | None, *,
+                       memo: BatchMedianMemo | None = None) -> float | None:
     """Median total of the OTHER completed students on the same test in the same batch (demo rows
-    only compare with demo rows); None below BATCH_MEDIAN_MIN_PEERS peers."""
+    only compare with demo rows); None below BATCH_MEDIAN_MIN_PEERS peers. An optional memo
+    belongs to one read request and must not be reused after writes."""
     if db is None or sub is None or getattr(sub, "id", None) is None:
         return None
-    scores = db.scalars(
-        select(EvaluationResult.total_score)
-        .join(StudentSubmission, EvaluationResult.submission_id == StudentSubmission.id)
-        .where(
-            StudentSubmission.rubric_id == sub.rubric_id,
-            StudentSubmission.batch_id == sub.batch_id,
-            StudentSubmission.status == SubmissionStatus.COMPLETED,
-            StudentSubmission.id != sub.id,
-            StudentSubmission.is_demo == bool(sub.is_demo),
-        )
-    ).all()
-    values = [float(v) for v in scores if v is not None]
+    if not visibility.is_staff_visible(sub) or (sub.result is not None and attempt_scope.is_partial_result(sub.result)):
+        return None
+    key = (sub.rubric_id, sub.batch_id, bool(sub.is_demo))
+    scores = memo.get(key) if memo is not None else None
+    if scores is None:
+        peers = db.execute(
+            select(StudentSubmission.id, EvaluationResult.total_score, EvaluationResult.question_evaluations)
+            .join(StudentSubmission, EvaluationResult.submission_id == StudentSubmission.id)
+            .where(
+                StudentSubmission.rubric_id == sub.rubric_id,
+                StudentSubmission.batch_id == sub.batch_id,
+                StudentSubmission.status == SubmissionStatus.COMPLETED,
+                StudentSubmission.is_demo == bool(sub.is_demo),
+                visibility.staff_visible_clause(),
+                EvaluationResult.total_score.is_not(None),
+            )
+        ).all()
+        scores = {sid: float(score) for sid, score, questions in peers
+                  if not attempt_scope.is_partial_counts(outcome_counts(questions))}
+        if memo is not None:
+            memo[key] = scores
+    values = [score for sid, score in scores.items() if sid != sub.id]
     return round(float(median(values)), 2) if len(values) >= BATCH_MEDIAN_MIN_PEERS else None
 
 
 def _chapter_level(topics: list[dict[str, Any]]) -> bool:
-    """topic_mastery is per chapter: at least 2 topics that are not just their subject's name."""
-    return sum(1 for t in topics if norm(t.get("topic")) != norm(t.get("subject"))) >= 2
+    """A named chapter remains a chapter even when this test covers only one."""
+    return any(norm(t.get("topic")) != norm(t.get("subject")) for t in topics)
 
 
 def _area_rows(
@@ -1993,7 +2040,8 @@ def focus_topics(
             "blank_refs": r["blank_refs"],
             "low_evidence": r["n"] < 3,
         })
-    warm = sorted((r for r in rows if r["gain"] <= 1e-9), key=lambda r: (r["pct_exact"], r["name"]))
+    # Keep warm needs 2 or more questions: one question is a hint, not a measure.
+    warm = sorted((r for r in rows if r["gain"] <= 1e-9 and r["n"] >= 2), key=lambda r: (r["pct_exact"], r["name"]))
     return {
         "level": level,
         "chapters_available": level == "chapter",
@@ -2194,11 +2242,19 @@ def _priority_items(
         item["qualitative_rank"] = qualitative.get(topic)
         item["calibrated"] = False
         rationale = str(item.get("rationale") or "")
-        if row is not None and "Illustrative matrix:" not in rationale:
+        if row is not None:
+            rationale = re.split(r"\s*(?:(?:Illustrative|Measured) matrix|Subject mark share):", rationale, maxsplit=1)[0]
+            exam = plan.get("exam") if plan else "NEET"
+            matrix = load_matrix(exam) or {}
+            mapped = row.get("_mapped", False)
+            label = _matrix_label(exam) if mapped else "Subject mark share"
+            source = (f"Weightage {matrix.get('version', 'none')}; source: {matrix.get('source', 'subject mark share')}."
+                      if mapped else "Source: NEET subject weights x rubric marks share.")
             placement = f"study-plan rank #{row['rank']}" if row.get("rank") else "outside this week's study-plan top 5"
             item["rationale"] = (
-                f"{rationale} Illustrative matrix: {_g(row['exam_marks'])} of {_g(EXAM_TOTAL_MARKS)} exam marks; "
-                f"{_days_text(days)} ({mode} mode): {placement}."
+                f"{rationale} {label}: {_g(row['exam_marks'])} of {_g(EXAM_TOTAL_MARKS)} exam marks; "
+                f"{_days_text(days)} ({mode} mode): {placement}. "
+                f"{source}"
             ).strip()
         items.append(item)
     return items
@@ -2212,6 +2268,7 @@ def result_extras(
     rubric: Rubric,
     batch: Batch,
     institution: Institution,
+    median_memo: BatchMedianMemo | None = None,
 ) -> dict[str, Any]:
     """Keys: urgency, urgency_reasons, percentage, summary, executive_summary, student_summary,
     key_insights, score_band, focus_topics, strengths_gaps, teaching_nudges, confusions,
@@ -2230,10 +2287,14 @@ def result_extras(
     total_score, total_marks = num(result.total_score), num(result.total_marks)
     band = _guarded("score_band", lambda: score_band(
         questions, urgency=urgency, total_score=total_score, total_marks=total_marks, batch=batch,
-        batch_median=_guarded("batch_median", lambda: batch_median_marks(db, sub), None)), None)
+        batch_median=_guarded("batch_median", lambda: batch_median_marks(db, sub, memo=median_memo), None)), None)
     # One target for the student: the score card's (On track line or batch target), else 85%.
     target, target_name = focus_target(band)
-    focus = _guarded("focus_topics", lambda: focus_topics(questions, topics, rubric, target=target),
+    # An incomplete attempt (under half answered): unanswered questions were most likely never reached,
+    # so priorities rest on the answered ones only, never on untouched blanks.
+    partial = attempt_scope.is_partial_counts(outcome_counts(questions))
+    focus_questions = [q for q in questions if q.get("result_kind") != "blank"] if partial else questions
+    focus = _guarded("focus_topics", lambda: focus_topics(focus_questions, topics, rubric, target=target),
                      {"level": "subject", "chapters_available": False, "reason": NO_CHAPTERS_REASON, "rows": [],
                       "target_pct": target, "keep_warm": [], "keep_warm_more": 0})
     effort_kind = _effort_source_kind(rows)
@@ -2260,6 +2321,7 @@ def result_extras(
         "outcome_counts": outcome_counts(questions),
         "subject_rollup": _subject_rollup(topics, questions, rubric),
         "scoring_controls": {
+            "key_source": "saved_test" if getattr(rubric, "source", None) == "saved_test" else "drafted",
             # DEFAULT_MARKING_RULE (== MARKING_RULE) unless the rubric has MCQs or a marking policy.
             "marking_rule": marking.marking_rule_text(rubric.content if rubric is not None else None),
             "rubric_version": rubric.version,
@@ -2275,7 +2337,7 @@ def result_extras(
             "matrix_version": str(matrix.get("version") or "none"),
             "weightage_source": str(matrix.get("source") or "NEET subject weights x rubric marks share"),
             "effort_source": "Matrix effort bands by mastery (from_low <40%, from_mid 40-70%, from_high 70%+); "
-                             "rubric effort_hours for unmapped topics"
+                              "rubric effort_hours where matrix bands are absent or zero"
                              + ("; the focus topics carry placeholder effort (a whole subject or the 1 h rubric "
                                 "default), so ROI per hour is not meaningful" if effort_kind == "placeholder" else ""),
             "forecast_status": "UNAVAILABLE",

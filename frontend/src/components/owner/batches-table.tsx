@@ -1,21 +1,28 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import type { staffRoutes } from "@/lib/staff-routes";
 import Link from "next/link";
-import { Fragment, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown, Loader2, Pencil, X } from "lucide-react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { Check, ChevronDown, CircleCheck, Clock3, Layers, LoaderCircle, Pencil, TriangleAlert, X } from "lucide-react";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { Notice } from "@/components/ui/notice";
+import { Tag } from "@/components/ui/tag";
+import { Panel } from "@/components/ui/panel";
+import { btn, field, iconBtn, link, nameLink } from "@/components/ui/styles";
 import { errorMessage } from "@/lib/api";
 import { inr, pct1 } from "@/lib/format";
 import type { BatchSummary, OwnerSittingRef, SamePaperComparison } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmt, fmtDate, pct } from "./format";
 import { UrgencyBar } from "./kpis";
-import { ageText, BatchDataTag, ChangeText, dayText, linkCls, SMALL_GROUP, SmallGroupTag } from "./owner-ui";
-import { btnQuiet, EmptyNote, focusRing, Panel, theadCls, thCls } from "./states";
+import { ageText, BatchDataTag, ChangeText, dayText, Disclosure, SMALL_GROUP, SmallGroupTag } from "./owner-ui";
+import { EmptyNote } from "./states";
 
 const CHANGE_TOOLTIP =
   "Students of the latest whole-class test against the test each sat before, when the papers are comparable (the same test, or full papers over the same subjects). Not the change in the batch average.";
 /** The cohort view a batch row describes: every student's latest test in the batch. */
-const cohortHref = (s: BatchSummary) => `/cohort?view=all&batch_id=${s.batch.id}`;
+const cohortHref = (staff: ReturnType<typeof staffRoutes>, s: BatchSummary) => `${staff.cohort()}?view=all&batch_id=${s.batch.id}`;
 const SMALL = SMALL_GROUP;
 
 function FacultyLeadCell({
@@ -46,7 +53,7 @@ function FacultyLeadCell({
     try {
       await onSave(summary.batch.id, next ? next : null);
     } catch (err) {
-      setError(`Not saved (restored): ${errorMessage(err)}`);
+      setError(`Not saved, the previous name is back: ${errorMessage(err)}`);
     } finally {
       setSaving(false);
     }
@@ -65,7 +72,7 @@ function FacultyLeadCell({
 
   if (editing) {
     return (
-      <div className="flex min-w-48 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+      <div className="flex min-w-0 max-w-full items-center gap-1 sm:min-w-48">
         <label htmlFor={inputId} className="sr-only">
           Faculty lead for {summary.batch.name}
         </label>
@@ -77,52 +84,41 @@ function FacultyLeadCell({
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKey}
           placeholder="e.g. Dr. A. Rao"
-          className={cn("h-8 w-full min-w-0 rounded-md border border-slate-300 px-2 text-sm", focusRing)}
+          className={cn(field, "sm:h-8")}
         />
-        <button
-          type="button"
-          onClick={() => void save()}
-          className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-700 hover:bg-slate-100", focusRing)}
-          aria-label={`Save faculty lead for ${summary.batch.name}`}
-        >
-          <Check className="h-4 w-4" aria-hidden />
+        <button type="button" onClick={() => void save()} className={cn(iconBtn, "sm:size-8")} aria-label={`Save faculty lead for ${summary.batch.name}`}>
+          <Check className="size-4" strokeWidth={1.75} aria-hidden />
         </button>
-        <button
-          type="button"
-          onClick={() => setEditing(false)}
-          className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-slate-100", focusRing)}
-          aria-label="Cancel"
-        >
-          <X className="h-4 w-4" aria-hidden />
+        <button type="button" onClick={() => setEditing(false)} className={cn(iconBtn, "sm:size-8")} aria-label="Cancel">
+          <X className="size-4" strokeWidth={1.75} aria-hidden />
         </button>
       </div>
     );
   }
 
   return (
-    <div onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center gap-1">
-        <span className={cn("min-w-0", lead ? "text-slate-800" : "italic text-slate-500")}>{lead || "Not set"}</span>
-        {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-500" aria-label="Saving" /> : null}
+    <div className="min-w-0">
+      <div className="flex max-w-48 items-center gap-0.5">
+        <span className={cn("min-w-0 truncate whitespace-nowrap text-xs", lead ? "text-fg-muted" : "text-fg-muted italic")} title={lead || "No faculty lead"}>{lead || "No faculty lead"}</span>
+        {saving ? <LoaderCircle className="size-3.5 animate-spin text-fg-muted" aria-label="Saving" /> : null}
         <button
           type="button"
           onClick={start}
-          className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-brand-navy", focusRing)}
+          className={cn(iconBtn, "sm:size-7")}
           aria-label={`Edit faculty lead for ${summary.batch.name}`}
           title="Edit faculty lead"
         >
-          <Pencil className="h-3.5 w-3.5" aria-hidden />
+          <Pencil className="size-3.5" strokeWidth={1.75} aria-hidden />
         </button>
       </div>
       {error ? (
-        <p role="alert" className="mt-1 max-w-56 text-xs text-rose-700">
+        <p role="alert" className="mt-1 max-w-56 text-xs text-danger">
           {error}
         </p>
       ) : null}
     </div>
   );
 }
-
 
 function graded(s: BatchSummary): number {
   return s.students_graded ?? s.students;
@@ -131,19 +127,19 @@ function graded(s: BatchSummary): number {
 /** Same-student change with its n, or why there is none. */
 function BatchChange({ s, compact = false }: { s: BatchSummary; compact?: boolean }) {
   const p = s.progress;
-  const none = <span className="text-xs text-slate-500">{compact ? "no repeat test" : "— no repeat test"}</span>;
+  const none = <span className="text-xs text-fg-muted">No repeat test</span>;
   if (p) {
     if ((p.students === 0 || p.mean_change === null) && p.not_comparable) {
       return (
-        <span className="text-xs text-slate-500" title={CHANGE_TOOLTIP}>
-          {p.not_comparable} re-tested · not comparable
+        <span className="text-xs text-fg-muted" title={CHANGE_TOOLTIP}>
+          {p.not_comparable} re-tested, not comparable
         </span>
       );
     }
     if (p.students === 0 || p.mean_change === null) return none;
     if (p.students < SMALL) {
       return (
-        <span className="inline-flex flex-wrap items-center gap-1 text-xs text-slate-500" title={CHANGE_TOOLTIP}>
+        <span className="inline-flex flex-wrap items-center gap-1 text-xs text-fg-muted" title={CHANGE_TOOLTIP}>
           <SmallGroupTag n={p.students} /> {p.students} of {graded(s)} re-tested
         </span>
       );
@@ -155,8 +151,7 @@ function BatchChange({ s, compact = false }: { s: BatchSummary; compact?: boolea
     <span title={CHANGE_TOOLTIP}>
       <ChangeText value={p ? p.mean_change : s.trend_delta_pct} suffix="" className="font-medium" />
       {p ? (
-        <span className={cn("text-xs text-slate-500", compact && "block")}>
-          {compact ? "" : " · "}
+        <span className={cn("text-xs text-fg-muted", compact ? "block" : "ml-1")}>
           {p.students} of {graded(s)}
         </span>
       ) : null}
@@ -166,31 +161,31 @@ function BatchChange({ s, compact = false }: { s: BatchSummary; compact?: boolea
 }
 
 function Awaiting({ s }: { s: BatchSummary }) {
-  if (s.awaiting_release === undefined) {
-    return (
-      <span className="tabular-nums" title={`${s.released} released of ${s.completed} graded sheets`}>
-        {s.provisional}
-      </span>
-    );
-  }
+  const n = s.awaiting_release ?? s.provisional;
   const old = s.oldest_awaiting_days ?? null;
+  const oldestWait = old === null ? null : old < 1 ? ageText(old) : `${Math.round(old)} day${Math.round(old) === 1 ? "" : "s"}`;
+  const description = s.awaiting_release === undefined
+    ? `${s.released} released of ${s.completed} graded sheets`
+    : "Students whose latest report is not released yet";
   return (
-    <span className="whitespace-nowrap tabular-nums" title="Students whose latest report is not released yet">
-      {s.awaiting_release}
-      {s.awaiting_release > 0 && old !== null ? (
-        <span className={cn("ml-1 text-xs", old >= 2 ? "text-amber-800" : "text-slate-500")}>(oldest {ageText(old, true)})</span>
-      ) : null}
-    </span>
+    <Tag
+      tone={n > 0 ? "warn" : "ok"}
+      icon={n > 0 ? Clock3 : CircleCheck}
+      className="whitespace-nowrap tabular-nums"
+      title={`${description}${n > 0 && oldestWait !== null ? `; oldest waiting ${oldestWait}` : ""}`}
+    >
+      {n}
+    </Tag>
   );
 }
 
 function Weakest({ s }: { s: BatchSummary }) {
-  if (!s.top_gap_topic) return <span className="text-slate-500">—</span>;
+  if (!s.top_gap_topic) return <span className="text-fg-muted">—</span>;
   return (
     <span title={s.top_gap_students ? `${s.top_gap_students} students, latest test each` : undefined}>
       {s.top_gap_topic}
       {s.top_gap_mastery !== null && s.top_gap_mastery !== undefined ? (
-        <span className="ml-1 tabular-nums text-slate-500">{pct(s.top_gap_mastery)}</span>
+        <span className="ml-1 tabular-nums text-fg-muted">{pct(s.top_gap_mastery)}</span>
       ) : null}
     </span>
   );
@@ -201,8 +196,8 @@ function Avg({ s, start = false }: { s: BatchSummary; start?: boolean }) {
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-1", start ? "justify-start" : "justify-end")}>
       <span
-        className="font-medium tabular-nums text-slate-900"
-        title={`${pct1(s.average_pct)} · ${n} student${n === 1 ? "" : "s"}, latest test each`}
+        className="font-medium tabular-nums text-heading"
+        title={`${pct1(s.average_pct)}, ${n} student${n === 1 ? "" : "s"}, latest test each`}
       >
         {pct1(s.average_pct)}
       </span>
@@ -216,23 +211,23 @@ function sittingsText(list: OwnerSittingRef[] | undefined): string | null {
   if (!list || list.length === 0) return null;
   return list
     .map((r) => `${r.test_name} (${dayText(r.date)}${list.length > 1 ? `, ${r.students}` : ""})`)
-    .join(" + ");
+    .join(" and ");
 }
 
 function PreviousSitting({ s }: { s: BatchSummary }) {
   const prev = s.previous_test;
-  if (!prev) return <p className="text-slate-800">none yet</p>;
+  if (!prev) return <p className="text-fg">None yet</p>;
   const shared = prev.shared_students;
   return (
     <>
-      <p className="text-slate-800">
-        {prev.test_name} · {prev.students} students · {dayText(prev.date)} ·{" "}
+      <p className="text-fg">
+        {prev.test_name}, {prev.students} students, {dayText(prev.date)}:{" "}
         <span className="tabular-nums">{pct1(prev.average_pct)}</span>
       </p>
       {shared === 0 ? (
-        <p className="mt-0.5 text-xs text-amber-800">Different students from the main test, so not like for like.</p>
+        <p className="mt-0.5 text-xs text-warning">Different students from the main test, so not like for like.</p>
       ) : typeof shared === "number" && shared < prev.students ? (
-        <p className="mt-0.5 text-xs text-slate-500">
+        <p className="mt-0.5 text-xs text-fg-muted">
           {shared} of its {prev.students} students also sat the main test.
         </p>
       ) : null}
@@ -240,110 +235,127 @@ function PreviousSitting({ s }: { s: BatchSummary }) {
   );
 }
 
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-fg-muted">{label}</dt>
+      <dd className="mt-0.5 text-dense">{children}</dd>
+    </div>
+  );
+}
+
 function Details({ s, id }: { s: BatchSummary; id: string }) {
+  const staff = useStaffRoutes();
   const main = s.latest_test;
   const exam = s.batch.exam_date ? fmtDate(s.batch.exam_date) : "—";
   const p = s.progress;
   const from = sittingsText(p?.before_sittings);
   const to = sittingsText(p?.after_sittings);
   return (
-    <div id={id} className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">{s.latest_test_main === false ? "Newest test (no whole-class sitting yet)" : "Main test"}</p>
-        {main ? (
-          <p className="text-slate-800">
-            {main.name} · {s.latest_test_students ?? "—"} of {s.students} students · {dayText(s.latest_test_date)} ·{" "}
-            <span className="tabular-nums">{pct1(s.latest_test_avg_pct)}</span>
-          </p>
-        ) : (
-          <p className="text-slate-500">—</p>
-        )}
-        {s.newer_small_sitting ? (
-          <p className="mt-0.5 text-xs text-slate-500">
-            Newer: {s.newer_small_sitting.test_name}, {s.newer_small_sitting.students} student
-            {s.newer_small_sitting.students === 1 ? "" : "s"}, {dayText(s.newer_small_sitting.date)}
-          </p>
-        ) : null}
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">Previous whole-class sitting</p>
-        <PreviousSitting s={s} />
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">Re-tested students (each against the test they sat before)</p>
-        {p && p.students > 0 ? (
-          <>
-            <p className="text-slate-800">
-              {p.students} of {graded(s)} · <span className="tabular-nums">{pct1(p.mean_before)}</span> &rarr;{" "}
-              <span className="tabular-nums">{pct1(p.mean_after)}</span> (<ChangeText value={p.mean_change} suffix=" pts" />) ·{" "}
-              {p.improved} up 5+ · {p.declined} down 5+ · {p.steady} steady
+    <div id={id}>
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Fact label="Batch">
+          <p className="break-words text-fg">{s.batch.name}</p>
+        </Fact>
+        <Fact label="Faculty lead">
+          <p className="break-words text-fg">{s.batch.faculty_lead || "No faculty lead"}</p>
+        </Fact>
+        <Fact label={s.latest_test_main === false ? "Newest test (no whole-class sitting yet)" : "Main test"}>
+          {main ? (
+            <p className="text-fg">
+              {main.name}, {s.latest_test_students ?? "—"} of {s.students} students, {dayText(s.latest_test_date)}:{" "}
+              <span className="tabular-nums">{pct1(s.latest_test_avg_pct)}</span>
             </p>
-            {from || to ? (
-              <p className="mt-0.5 text-xs text-slate-500">
-                {from ? `From ${from}` : ""}
-                {from && to ? " to " : ""}
-                {to ?? ""}.
+          ) : (
+            <p className="text-fg-muted">—</p>
+          )}
+          {s.newer_small_sitting ? (
+            <p className="mt-0.5 text-xs text-fg-muted">
+              Newer: {s.newer_small_sitting.test_name}, {s.newer_small_sitting.students} student
+              {s.newer_small_sitting.students === 1 ? "" : "s"}, {dayText(s.newer_small_sitting.date)}
+            </p>
+          ) : null}
+        </Fact>
+        <Fact label="Previous whole-class sitting">
+          <PreviousSitting s={s} />
+        </Fact>
+        <Fact label="Re-tested students, each against the test they sat before">
+          {p && p.students > 0 ? (
+            <>
+              <p className="text-fg">
+                {p.students} of {graded(s)}: <span className="tabular-nums">{pct1(p.mean_before)}</span> to{" "}
+                <span className="tabular-nums">{pct1(p.mean_after)}</span> (<ChangeText value={p.mean_change} suffix=" pts" />
+                ); {p.improved} up 5+, {p.declined} down 5+, {p.steady} steady
               </p>
-            ) : null}
-            {p.not_comparable ? (
-              <p className="mt-0.5 text-xs text-slate-500">{p.not_comparable} more re-tested on a paper that is not comparable.</p>
-            ) : null}
-          </>
-        ) : p && p.not_comparable ? (
-          <p className="text-slate-500">
-            {p.not_comparable} of {graded(s)} re-tested, on a paper that is not comparable with their previous one (a
-            different test, not full papers over the same subjects), so no change is shown.
+              {from || to ? (
+                <p className="mt-0.5 text-xs text-fg-muted">
+                  {from ? `From ${from}` : ""}
+                  {from && to ? " to " : ""}
+                  {to ?? ""}.
+                </p>
+              ) : null}
+              {p.not_comparable ? (
+                <p className="mt-0.5 text-xs text-fg-muted">{p.not_comparable} more re-tested on a paper that is not comparable.</p>
+              ) : null}
+            </>
+          ) : p && p.not_comparable ? (
+            <p className="text-fg-muted">
+              {p.not_comparable} of {graded(s)} re-tested on a paper that is not comparable with their previous one, so no
+              change is shown.
+            </p>
+          ) : !p && s.trend_delta_pct !== null ? (
+            <p className="text-fg"><BatchChange s={s} /></p>
+          ) : (
+            <p className="text-fg-muted">Nobody has sat two whole-class tests yet.</p>
+          )}
+        </Fact>
+        <Fact label="Weakest chapter">
+          <p className="text-fg">{graded(s) > 0 ? <Weakest s={s} /> : "—"}</p>
+        </Fact>
+        <Fact label="Sheets">
+          <p className="tabular-nums text-fg">
+            {s.completed} graded, {s.released} released, {s.provisional} provisional
+            {s.review_backlog ? `, ${s.review_backlog} held` : ""}
+            {s.failed ? `, ${s.failed} failed` : ""}
           </p>
-        ) : (
-          <p className="text-slate-500">nobody has sat two whole-class tests yet</p>
-        )}
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">Sheets</p>
-        <p className="tabular-nums text-slate-800">
-          {s.completed} graded · {s.released} released · {s.provisional} provisional
-          {s.review_backlog ? ` · ${s.review_backlog} held` : ""}
-          {s.failed ? ` · ${s.failed} failed` : ""}
-        </p>
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">At risk with no action since their latest test</p>
-        <p className={cn("tabular-nums", (s.at_risk_unactioned ?? 0) > 0 ? "font-medium text-rose-700" : "text-slate-800")}>
-          {s.at_risk_unactioned ?? "—"} of {s.urgency_counts.at_risk}
-        </p>
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">AI grading spend</p>
-        <p className="tabular-nums text-slate-800">{inr(s.cost_inr)}</p>
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-slate-500">Exam date</p>
-        <p className="text-slate-800">
-          {exam}
-          {s.batch.exam_date_assumed ? <span className="text-slate-500"> (default, not set for this batch)</span> : null}
-        </p>
-      </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 sm:col-span-2 lg:col-span-3">
-        <Link href={cohortHref(s)} className={cn(linkCls, "inline-flex min-h-10 items-center sm:min-h-0")}>
-          Open cohort
-        </Link>
-        <Link
-          href={`/students?batch_id=${s.batch.id}&urgency=at_risk`}
-          className={cn(linkCls, "inline-flex min-h-10 items-center sm:min-h-0")}
-        >
-          At-risk students
-        </Link>
-      </div>
+        </Fact>
+        <Fact label="At risk with no action since their latest test">
+          <p className={cn("tabular-nums", (s.at_risk_unactioned ?? 0) > 0 ? "font-medium text-danger" : "text-fg")}>
+            {s.at_risk_unactioned ?? "—"} of {s.urgency_counts.at_risk}
+          </p>
+        </Fact>
+        <Fact label="AI grading spend">
+          <p className="tabular-nums text-fg">{inr(s.cost_inr)}</p>
+        </Fact>
+        <Fact label="Exam date">
+          <p className="text-fg">
+            {exam}
+            {s.batch.exam_date_assumed ? <span className="text-fg-muted"> (default, not set for this batch)</span> : null}
+          </p>
+        </Fact>
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-1 text-dense">
+          <Link href={cohortHref(staff, s)} className={cn(link, "inline-flex min-h-11 items-center sm:min-h-0")}>
+            Open cohort
+          </Link>
+          <Link
+            href={staff.students({ batch_id: s.batch.id, urgency: "at_risk" })}
+            className={cn(link, "inline-flex min-h-11 items-center sm:min-h-0")}
+          >
+            At-risk students
+          </Link>
+        </div>
+      </dl>
     </div>
   );
 }
 
 function NoGraded() {
+  const staff = useStaffRoutes();
   return (
-    <span className="text-sm text-slate-500">
-      — No graded sheets yet ·{" "}
-      <Link href="/" className={linkCls}>
-        Intake
+    <span className="text-dense text-fg-muted">
+      No graded sheets yet.{" "}
+      <Link href={staff.intake()} className={link}>
+        Open Intake & review
       </Link>
     </span>
   );
@@ -352,15 +364,18 @@ function NoGraded() {
 function SamePaperLine({ papers }: { papers: SamePaperComparison[] }) {
   if (!papers.length) return null;
   return (
-    <div className="space-y-1 text-xs text-slate-600">
+    <div className="space-y-1 border-t border-border-soft px-4 py-3 text-xs text-fg-muted">
       {papers.map((p) => (
         <p key={p.rubric_id}>
-          <span className="font-medium text-slate-700">Same paper, like for like:</span> {p.test_name} &rarr;{" "}
+          <span className="font-medium text-fg">Same paper, like for like:</span> {p.test_name}:{" "}
           {p.rows.map((r, i) => (
             <span key={r.batch_id}>
-              {i > 0 ? " · " : ""}
-              {r.batch_name} <span className="font-medium tabular-nums text-slate-900" title={pct1(r.avg_pct)}>{pct1(r.avg_pct)}</span> (
-              {r.students} student{r.students === 1 ? "" : "s"}, {dayText(r.date)}
+              {i > 0 ? "; " : ""}
+              {r.batch_name}{" "}
+              <span className="font-medium tabular-nums text-heading" title={pct1(r.avg_pct)}>
+                {pct1(r.avg_pct)}
+              </span>{" "}
+              ({r.students} student{r.students === 1 ? "" : "s"}, {dayText(r.date)}
               {r.students < SMALL ? ", small group" : ""})
             </span>
           ))}
@@ -370,9 +385,22 @@ function SamePaperLine({ papers }: { papers: SamePaperComparison[] }) {
   );
 }
 
+function DetailsButton({ expanded, controls, onClick, className }: { expanded: boolean; controls: string; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" aria-expanded={expanded} aria-controls={controls} onClick={onClick} className={cn(btn.quiet, "max-sm:-ml-3", className)}>
+      Details
+      <ChevronDown
+        className={cn("size-4 transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-180")}
+        strokeWidth={1.75}
+        aria-hidden
+      />
+    </button>
+  );
+}
+
 /**
- * Batches: each student counted once, in the batch of their latest test. Desktop: a table with
- * a details row per batch; below md: one card per batch.
+ * Batches: each student counted once, in the batch of their latest test. A wide panel shows a table with a
+ * details row per batch; a narrower panel shows a stacked list (name, average, change, at risk).
  */
 export function BatchesTable({
   batches,
@@ -383,194 +411,49 @@ export function BatchesTable({
   samePaper?: SamePaperComparison[];
   onSaveLead: (batchId: number, lead: string | null) => Promise<void>;
 }) {
+  const staff = useStaffRoutes();
   const [open, setOpen] = useState<number | null>(null);
-  const td = "px-3 py-2.5 align-top text-sm text-slate-700";
-  const toggle = (id: number) => setOpen((v) => (v === id ? null : id));
+  const [all, setAll] = useState(false);
+  const shown = all ? batches : batches.slice(0, 5);
+  const withResults = batches.filter((s) => graded(s) > 0).length;
+  const detailId = (s: BatchSummary) => "batch-details-" + s.batch.id;
+  function toggle(id: number) {
+    const next = open === id ? null : id;
+    setOpen(next);
+    if (next !== null) window.requestAnimationFrame(() => document.getElementById("batch-details-" + next)?.scrollIntoView({ block: "nearest" }));
+  }
+  const columns: DataTableColumn<BatchSummary>[] = [
+    {
+      key: "batch", header: "Batch", sortValue: (s) => s.batch.name,
+      cell: (s) => <div className="min-w-0"><div className="flex min-w-0 flex-wrap items-center gap-1.5"><Link href={cohortHref(staff, s)} className={cn(nameLink, "inline-flex min-h-11 min-w-0 items-center text-sm sm:min-h-0")}>{s.batch.name}</Link><BatchDataTag summary={s} />{s.mixed_tests ? <Tag tone="neutral">Mixed papers</Tag> : null}</div><FacultyLeadCell summary={s} onSave={onSaveLead} />{graded(s) === 0 ? <p className="mt-1 font-normal"><NoGraded /></p> : null}</div>,
+    },
+    { key: "graded", header: "Graded", align: "right", sortValue: (s) => graded(s), cell: (s) => <span>{graded(s)}<span className="text-fg-muted">/{s.students}</span></span> },
+    { key: "average", header: "Observed score", align: "right", sortValue: (s) => graded(s) > 0 ? s.average_pct : null, cell: (s) => graded(s) > 0 ? <Avg s={s} start /> : "—" },
+    { key: "urgency", header: "Urgency", cell: (s) => graded(s) > 0 ? <div className="min-w-36"><UrgencyBar counts={s.urgency_counts} className="mb-1 h-1.5" /><div className="flex flex-wrap gap-1"><Tag tone={s.urgency_counts.at_risk ? "bad" : "ok"} icon={s.urgency_counts.at_risk ? TriangleAlert : CircleCheck}>{s.urgency_counts.at_risk} at risk</Tag><Tag tone={s.urgency_counts.needs_attention ? "warn" : "neutral"}>{s.urgency_counts.needs_attention} need attention</Tag></div></div> : "—" },
+    { key: "awaiting", header: "Awaiting release", cell: (s) => graded(s) > 0 ? <Awaiting s={s} /> : "—" },
+    { key: "details", header: "Action", stackFull: true, cell: (s) => <DetailsButton expanded={open === s.batch.id} controls={detailId(s)} onClick={() => toggle(s.batch.id)} /> },
+  ];
 
   return (
-    <Panel
-      id="owner-batches-title"
-      title="Batches"
-      subtitle="Latest test per student. Select a batch to open its cohort dashboard."
-    >
-      {batches.length === 0 ? (
-        <EmptyNote>No batches yet.</EmptyNote>
-      ) : (
+    <Panel id="owner-batches" titleId="owner-batches-title" title="Batches" icon={Layers}
+      description={batches.length ? "Latest test per student · Graded institute evidence" : undefined} flush>
+      {batches.length === 0 ? <div className="px-3 pb-3 sm:px-4"><EmptyNote>No batches yet.</EmptyNote></div> : (
         <>
-          <div className="relative -mx-4 -mt-4 hidden overflow-x-auto sm:-mx-5 md:block">
-            <table className="w-full border-collapse">
-              <caption className="sr-only">Batches: graded students, average, change, urgency, release backlog, weakest topic</caption>
-              <thead className={theadCls}>
-                <tr>
-                  <th scope="col" className={cn(thCls, "pl-4 sm:pl-5")}>Batch</th>
-                  <th scope="col" className={cn(thCls, "text-right")} title="Students with a graded sheet / all students">Graded</th>
-                  <th scope="col" className={cn(thCls, "text-right")}>Avg %</th>
-                  <th scope="col" className={thCls} title={CHANGE_TOOLTIP}>Re-tested change</th>
-                  <th scope="col" className={thCls}>Urgency</th>
-                  <th scope="col" className={thCls} title="Students whose latest report is not released">Awaiting release</th>
-                  <th scope="col" className={thCls}>Weakest topic</th>
-                  <th scope="col" className={cn(thCls, "pr-4 sm:pr-5")}><span className="sr-only">Details</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {batches.map((s) => {
-                  const href = cohortHref(s);
-                  const detailId = `batch-details-${s.batch.id}`;
-                  const expanded = open === s.batch.id;
-                  const none = graded(s) === 0;
-                  return (
-                    <Fragment key={s.batch.id}>
-                      <tr className={cn(expanded && "bg-slate-50")}>
-                        <th scope="row" className={cn(td, "pl-4 text-left font-normal sm:pl-5")}>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link href={href} className={linkCls}>
-                              {s.batch.name}
-                            </Link>
-                            <BatchDataTag summary={s} />
-                          </div>
-                          <div className="mt-0.5 text-xs text-slate-600">
-                            <FacultyLeadCell summary={s} onSave={onSaveLead} />
-                          </div>
-                        </th>
-                        {none ? (
-                          <td className={td} colSpan={6}>
-                            <NoGraded />
-                          </td>
-                        ) : (
-                          <>
-                            <td className={cn(td, "text-right tabular-nums")}>
-                              {graded(s)}
-                              <span className="text-slate-500"> / {s.students}</span>
-                            </td>
-                            <td className={cn(td, "text-right")}>
-                              <Avg s={s} />
-                            </td>
-                            <td className={td}>
-                              <BatchChange s={s} />
-                            </td>
-                            <td className={cn(td, "min-w-36")}>
-                              <UrgencyBar counts={s.urgency_counts} className="mt-1.5 h-1.5" />
-                              <p className="mt-1 text-xs tabular-nums text-slate-600">
-                                {s.urgency_counts.at_risk} at risk · {s.urgency_counts.needs_attention} attention
-                              </p>
-                            </td>
-                            <td className={td}>
-                              <Awaiting s={s} />
-                            </td>
-                            <td className={td}>
-                              <Weakest s={s} />
-                            </td>
-                          </>
-                        )}
-                        <td className={cn(td, "pr-4 text-right sm:pr-5")}>
-                          <button
-                            type="button"
-                            aria-expanded={expanded}
-                            aria-controls={detailId}
-                            onClick={() => toggle(s.batch.id)}
-                            className={cn(btnQuiet, "px-2")}
-                          >
-                            Details
-                            <ChevronDown className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
-                          </button>
-                        </td>
-                      </tr>
-                      <tr className="bg-slate-50" hidden={!expanded}>
-                        <td colSpan={8} className="px-4 pb-4 pt-1 sm:px-5">
-                          {/* w-0 min-w-full: the details take the table's width but never widen its columns. */}
-                          <div className="w-0 min-w-full">
-                            <Details s={s} id={detailId} />
-                          </div>
-                        </td>
-                      </tr>
-                    </Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <ul className="space-y-3 md:hidden">
-            {batches.map((s) => {
-              const detailId = `batch-card-details-${s.batch.id}`;
-              const expanded = open === s.batch.id;
-              const none = graded(s) === 0;
-              return (
-                <li key={s.batch.id} className="rounded-md border border-slate-200 px-3 py-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link href={cohortHref(s)} className={cn(linkCls, "text-[15px]")}>
-                      {s.batch.name}
-                    </Link>
-                    <BatchDataTag summary={s} />
-                  </div>
-                  <div className="text-xs text-slate-600">
-                    <FacultyLeadCell summary={s} onSave={onSaveLead} />
-                  </div>
-                  {none ? (
-                    <p className="mt-2">
-                      <NoGraded />
-                    </p>
-                  ) : (
-                    <>
-                      <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
-                        <div>
-                          <dt className="text-xs text-slate-500">Avg</dt>
-                          <dd>
-                            <Avg s={s} start />
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-slate-500">Re-tested</dt>
-                          <dd>
-                            <BatchChange s={s} compact />
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-xs text-slate-500">At risk</dt>
-                          <dd className="tabular-nums">
-                            <span className={cn("font-medium", s.urgency_counts.at_risk ? "text-rose-700" : "text-slate-900")}>
-                              {s.urgency_counts.at_risk}
-                            </span>
-                            <span className="text-xs text-slate-500"> of {graded(s)}</span>
-                          </dd>
-                        </div>
-                      </dl>
-                      <UrgencyBar counts={s.urgency_counts} className="mt-2 h-1.5" />
-                      <p className="mt-2 text-xs text-slate-600">
-                        Awaiting release <Awaiting s={s} /> · Weakest: <Weakest s={s} />
-                      </p>
-                    </>
-                  )}
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <Link href={cohortHref(s)} className={cn(btnQuiet, "h-10")}>
-                      Open cohort
-                    </Link>
-                    <button
-                      type="button"
-                      aria-expanded={expanded}
-                      aria-controls={detailId}
-                      onClick={() => toggle(s.batch.id)}
-                      className={cn(btnQuiet, "h-10")}
-                    >
-                      Details
-                      <ChevronDown className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
-                    </button>
-                  </div>
-                  <div className="mt-3 border-t border-slate-200 pt-3" hidden={!expanded}>
-                    <Details s={s} id={detailId} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <dl className="mx-3 mb-3 grid grid-cols-2 gap-3 rounded-control border border-border bg-kpi p-3 sm:mx-4">
+            <div className="min-w-0"><dt className="text-xs text-fg-muted">Batches in scope</dt><dd className="text-figure font-extrabold text-heading">{batches.length}</dd></div>
+            <div className="min-w-0"><dt className="text-xs text-fg-muted">With graded evidence</dt><dd className="text-figure font-extrabold text-heading">{withResults}</dd></div>
+          </dl>
+          <div id="owner-batches-rows"><DataTable columns={columns} rows={shown} rowKey={(s) => s.batch.id} caption="Batches: graded students, observed score, urgency, release backlog and details" /></div>
+          {shown.map((s) => <div key={s.batch.id} id={detailId(s)} hidden={open !== s.batch.id} className="mx-3 mb-3 rounded-control border border-border bg-primary-soft p-3 sm:mx-4"><h4 className="mb-3 text-sm font-bold text-heading">{s.batch.name} · Details</h4><Details s={s} id={detailId(s) + "-facts"} /></div>)}
+          {batches.length > 5 ? <div className="px-3 pb-2 sm:px-4"><Disclosure open={all} onToggle={() => setAll((v) => !v)} controls="owner-batches-rows">{all ? "Show fewer" : "View all " + batches.length + " batches"}</Disclosure></div> : null}
         </>
       )}
       <SamePaperLine papers={samePaper} />
-      <p className="text-xs text-slate-500">
-        Avg = each student&apos;s latest test as % of max marks (net of negative marking). Re-tested change = the latest
-        whole-class test against the test each student sat before, only on comparable papers (the same test, or full
-        papers over the same subjects). {fmt(SMALL, 0)}+ students make a whole-class test.
-      </p>
+      <Notice className="mx-3 my-3">
+        Observed score is each student&apos;s latest test as a share of its maximum marks, net of negative marking.
+        Re-tested change uses comparable papers only; {fmt(SMALL, 0)} or more students make a whole-class test.
+        Compare the same paper/version only. No teacher ranking or causal attribution.
+      </Notice>
     </Panel>
   );
 }

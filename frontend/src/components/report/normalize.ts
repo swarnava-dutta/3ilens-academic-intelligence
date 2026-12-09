@@ -570,6 +570,7 @@ export function normalizeResult(r: Result): Result {
     total_marks: num(rubricRaw?.total_marks, totalMarks),
     status: rubricRaw?.status === "FACULTY_APPROVED" ? "FACULTY_APPROVED" : "AUTHOR_DRAFT",
     rubric_hash: str(rubricRaw?.rubric_hash),
+    source: rubricRaw?.source === "saved_test" ? "saved_test" : "drafted",
   };
 
   const metaRaw = obj<ReportMeta>(r.report_meta);
@@ -605,7 +606,7 @@ export function normalizeResult(r: Result): Result {
     weightage_source: str(rb?.weightage_source, "NEET subject weights x rubric marks share"),
     effort_source: str(rb?.effort_source, "rubric effort_hours"),
     forecast_status: str(rb?.forecast_status, "UNAVAILABLE"),
-    reason: str(rb?.reason, "no calibrated effort-response data; NEET chapter matrix is illustrative"),
+    reason: str(rb?.reason, "no calibrated effort-response data; chapter weightage is measured from NEET 2022-2026 papers"),
     calibrated: bool(rb?.calibrated),
     effort_source_kind: strOrNull(rb?.effort_source_kind),
   };

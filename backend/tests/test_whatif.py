@@ -11,6 +11,32 @@ from database import Batch, EvaluationResult, Rubric, StudentSubmission, Submiss
 from hashing import student_ref_for
 from tests.test_contract import check_interface
 
+
+def test_scope_uses_latest_shared_complete_attempt(client, db_session):
+    from tests.test_cohort_scope import make_paper, make_sheet
+
+    paper = make_paper(db_session)
+    complete = make_sheet(db_session, paper, "Whatif Scope", days_ago=3)
+    private = make_sheet(db_session, paper, "Whatif Scope", origin="student", days_ago=2)
+    make_sheet(db_session, paper, "Whatif Scope", answered=6)
+    assert [s.id for s in whatif.scope(db_session)] == [complete.id]
+    private.shared_with_institute = True
+    db_session.commit()
+    assert [s.id for s in whatif.scope(db_session)] == [private.id]
+
+
+def test_options_omit_batches_with_only_private_or_incomplete_attempts(client, db_session):
+    from tests.test_cohort_scope import make_paper, make_sheet
+
+    paper = make_paper(db_session)
+    private = make_sheet(db_session, paper, "Private Options", origin="student")
+    partial = make_sheet(db_session, paper, "Partial Options", answered=6)
+    assert whatif.options(db_session)["batches"] == []
+    private.shared_with_institute = True
+    db_session.commit()
+    assert [b["id"] for b in whatif.options(db_session)["batches"]] == [private.batch_id]
+    assert partial.id not in {s.id for s in whatif.scope(db_session)}
+
 SUBJECTS = {
     "Human Physiology": "Biology", "Ecology": "Biology", "Mechanics": "Physics", "Organic Chemistry": "Chemistry",
     "Genetics": "Biology", "Quantum Gravity": "Physics",
@@ -63,7 +89,7 @@ def _run(client, scenarios, **scope):
 # Math
 # --------------------------------------------------------------------------- #
 def test_effort_bands_prediction_and_exam_marks():
-    # Human Physiology: from_low 10.5 / from_mid 7 / from_high 3.5, avg 26 marks (illustrative matrix).
+    # Human Physiology: legacy effort bands, measured unit rollup of 37.84 exam marks.
     assert whatif.hours_to_target("Human Physiology", "Biology", None, 30, None) == 10.5
     assert whatif.hours_to_target("Human Physiology", "Biology", None, 50, None) == 7.0
     assert whatif.hours_to_target("Human Physiology", "Biology", None, 70, None) == 3.5
@@ -74,8 +100,10 @@ def test_effort_bands_prediction_and_exam_marks():
     assert whatif.predicted_gain_pct(55, 3, None) == 15.0  # 6 h fallback
     assert whatif.predicted_gain_pct(50, 5, 7, 0.5) == 12.5
     assert whatif.predicted_gain_pct(90, 5, 7) == 0.0
-    assert whatif.exam_marks_for("Human Physiology", "Biology", None, 0.05) == 26.0
+    assert whatif.exam_marks_for("Human Physiology", "Biology", None, 0.05) == 37.84
     assert whatif.exam_marks_for("Quantum Gravity", "Physics", None, 0.05) == 36.0  # 0.05 x 720
+    assert whatif.analytics.load_matrix("NEET")["confidence"] == 0.84
+    assert whatif._confidence("Quantum Gravity", "Physics", None) == 0.3
 
 
 def test_one_student_at_50_percent_gains_25_points(client, db_session):
@@ -89,17 +117,20 @@ def test_one_student_at_50_percent_gains_25_points(client, db_session):
     assert scenario["hours_to_target"] == 7.0 and scenario["students_assessed"] == 1
     [row] = scenario["students"]
     assert row["submission_id"] == sub.id and row["mastery_before"] == 50 and row["mastery_after"] == 75
-    assert row["exam_marks_gain"] == pytest.approx(26 * 0.25)
+    assert row["exam_marks_gain"] == pytest.approx(37.84 * 0.25)
     impact = scenario["impact"]
-    assert impact["exam_marks_avg"] == pytest.approx(6.5)
-    assert impact["exam_marks_low"] == pytest.approx(6.5 * 0.3) and impact["exam_marks_high"] == pytest.approx(6.5 * 1.7)
+    assert impact["exam_marks_avg"] == pytest.approx(9.46)
+    assert impact["exam_marks_low"] == pytest.approx(round(9.46 * 0.3, 2))
+    assert impact["exam_marks_high"] == pytest.approx(round(9.46 * 1.7, 2))
     assert impact["test_pct_points_avg"] == pytest.approx(25.0) and impact["exam_scale_max"] == 720
     assert body["baseline_avg_pct"] == 50 and body["projected_avg_pct"] == 75
-    assert body["combined"]["exam_marks_avg"] == pytest.approx(6.5)
+    assert body["combined"]["exam_marks_avg"] == pytest.approx(9.46)
     assert body["calibrated"] is False and body["calibration_factor"] == 1.0
     assert body["label"].startswith("Illustrative - linear effort-response model")
-    assert 5 <= len(body["assumptions"]) <= 6
-    assert scenario["headline"].startswith("+5 h of Human Physiology for every student in this scope -> about +6.5 NEET marks")
+    assert len(body["assumptions"]) == 7
+    assert any("neet-pyq-2022-2026-5p" in a and "Measured from NEET 2022-2026" in a
+               for a in body["assumptions"])
+    assert scenario["headline"].startswith("+5 h of Human Physiology for every student in this scope -> about +9.5 NEET marks")
 
 
 def test_students_at_target_gain_nothing_and_combined_sums_scenarios(client, db_session):
@@ -111,10 +142,10 @@ def test_students_at_target_gain_nothing_and_combined_sums_scenarios(client, db_
     high = next(s for s in physiology["students"] if s["student_name"] == "Whatif High")
     assert high["exam_marks_gain"] == 0 and high["mastery_after"] == 90
     assert ecology["students_assessed"] == 1
-    # Ecology at 40%: from_mid 3 h -> 45 pts x 3/3 = 45; 13 exam marks x 0.45 = 5.85.
-    assert ecology["students"][0]["exam_marks_gain"] == pytest.approx(5.85)
-    # Combined: Whatif High 0 + 5.85, Whatif Mid 6.5 -> mean 6.175 over the two assessed students.
-    assert body["combined"]["exam_marks_avg"] == pytest.approx((5.85 + 6.5) / 2, abs=0.01)
+    # Ecology at 40%: from_mid 3 h -> 45 points; 22.04 exam marks x 0.45 = 9.918 (rounded to 9.92).
+    assert ecology["students"][0]["exam_marks_gain"] == pytest.approx(9.92)
+    # Combined: Whatif High 9.918, Whatif Mid 9.46 -> mean 9.689 over the two assessed students.
+    assert body["combined"]["exam_marks_avg"] == pytest.approx((9.918 + 9.46) / 2, abs=0.01)
     assert body["students_considered"] == 2
 
 

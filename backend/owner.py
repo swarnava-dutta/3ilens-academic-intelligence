@@ -32,7 +32,7 @@ from statistics import fmean, median
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 import analytics
@@ -42,6 +42,7 @@ import patterns
 import provenance
 import result_view
 import sittings
+from visibility import staff_visible_clause
 from config import get_settings
 from database import (
     IST,
@@ -400,6 +401,7 @@ def _exam_behaviour(
     latest: list[StudentSubmission],
     completed: list[StudentSubmission],
     batches: dict[int, Batch],
+    families: sittings.Families | None = None,
 ) -> dict[str, Any]:
     profiles = _Profiles()
     history: dict[str, list[StudentSubmission]] = {}
@@ -417,6 +419,8 @@ def _exam_behaviour(
         rows.append((sub, profile))
         earlier = [s for s in history.get(_ref(sub), []) if _order(s) < _order(sub)]
         for prior in reversed(earlier):
+            if families is not None and not sittings.comparable(prior, sub, families):
+                continue
             prior_profile = profiles.get(prior)
             if prior_profile is not None:
                 previous[sub.id] = (prior_profile, profile, prior)
@@ -818,12 +822,12 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
     if batches:
         subs = list(db.scalars(
             select(StudentSubmission)
-            .where(StudentSubmission.batch_id.in_(list(by_id)))
+            .where(StudentSubmission.batch_id.in_(list(by_id)), staff_visible_clause())
             .options(selectinload(StudentSubmission.result), selectinload(StudentSubmission.rubric))
             .order_by(StudentSubmission.id)
         ).all())
-    completed = [s for s in subs if result_view.is_completed(s)]
-    latest = sittings.latest_per_student(completed)
+    completed = [s for s in subs if sittings.is_institute_complete(s)]
+    latest = sittings.latest_per_student(completed, sittings.self_practice_ids(db))
     latest_by_batch: dict[int, list[StudentSubmission]] = {b.id: [] for b in batches}
     for sub in latest:
         latest_by_batch.setdefault(sub.batch_id, []).append(sub)
@@ -831,7 +835,10 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
     all_sittings = sittings.class_sittings(db, completed, families=families)  # newest first
     sitting_of = {(s["batch_id"], s["test_id"]): s for s in all_sittings}
     interventions = list(db.scalars(
-        select(InterventionRecord).where(InterventionRecord.institution_id == institution.id)
+        select(InterventionRecord).where(
+            InterventionRecord.institution_id == institution.id,
+            InterventionRecord.submission_id.in_([s.id for s in completed]),
+        )
     ).all())
     records_by_ref: dict[str, list[InterventionRecord]] = {}
     for rec in interventions:
@@ -894,14 +901,14 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
     gaps, hidden = _topic_gaps(latest, by_id)
     behaviour: dict[str, Any] = {"overall": None, "by_batch": []}
     try:
-        behaviour = _exam_behaviour(latest, completed, by_id)
+        behaviour = _exam_behaviour(latest, completed, by_id, families)
     except Exception:  # noqa: BLE001 - like the intervention summary, never break the dashboard
         logger.exception("Exam behaviour unavailable for institution %s", institution.id)
 
     batch_rows: list[dict[str, Any]] = []
     for batch in batches:
         mine = [s for s in subs if s.batch_id == batch.id]
-        done = [s for s in mine if result_view.is_completed(s)]
+        done = [s for s in mine if sittings.is_institute_complete(s)]
         latest_here = latest_by_batch.get(batch.id, [])
         main = main_by_batch[batch.id]
         newest = main["subs"][0] if main is not None else None
@@ -921,13 +928,17 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
         waiting = [s for s in unreleased if s.batch_id == batch.id]
         risk_here = [s for s in at_risk if s["batch_id"] == batch.id]
         cost = sum(float(r or 0.0) for r in db.scalars(
-            select(ModelInvocation.cost_inr).where(ModelInvocation.batch_id == batch.id)
+            select(ModelInvocation.cost_inr).where(
+                ModelInvocation.batch_id == batch.id,
+                or_(ModelInvocation.submission_id.is_(None), ModelInvocation.submission_id.in_([s.id for s in mine])),
+            )
         ).all())
         demo = sum(1 for s in mine if s.is_demo)
         batch_rows.append({
             "batch": result_view.batch_out(batch),
             "students": len({_ref(s) for s in mine}),
             "students_graded": len(latest_here),
+            "mixed_tests": len({families.root(s.rubric_id) for s in latest_here}) > 1,
             "completed": len(done),
             "average_pct": _mean(_pct(s) for s in latest_here),
             "previous_average_pct": progress["mean_before"],

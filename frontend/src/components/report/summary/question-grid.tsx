@@ -1,10 +1,11 @@
 "use client";
 
-import { Lock, Star, X } from "lucide-react";
+import { ChevronDown, Star, X } from "lucide-react";
 import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -12,24 +13,28 @@ import {
   type Ref,
 } from "react";
 import { ChartFrame } from "@/components/charts";
+import { MathText } from "@/components/tests/math-text";
+import { rubricPrompts, useRubric } from "../use-rubric";
+import { answerLabel } from "../question-evaluations";
 import { formatConfidence } from "@/lib/format";
 import type { QuestionEvaluation, Result, ResultKind } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { FacultyBadge } from "../faculty-badge";
 import { fmtMarks, orJoin } from "../format";
 import { subjectMap } from "../normalize-summary";
 import { GRID_FILTER_EVENT, focusQuestion, openSourcePage, type GridFilter } from "../report-events";
 import { useReportView } from "../report-view-mode";
+import { subjectColor } from "./focus-list";
 import { SEGMENT_STYLE, Swatch } from "./subject-cards";
-import { COLOR, WRONG_HATCH, card, focusRing, linkButton, numeric } from "./tokens";
+import { COLOR, focusRing, linkButton, linkInline, numeric } from "./tokens";
 
+/** Answer-outcome colours with ink numbers (4.5:1 or more on each fill). */
 const CELL_STYLE: Record<ResultKind, CSSProperties> = {
-  right: { background: COLOR.navy, color: "#fff" },
-  wrong: { backgroundImage: WRONG_HATCH, color: "#fff" },
-  zero: { backgroundImage: WRONG_HATCH, color: "#fff" },
-  blank: { background: "#fff", color: "#475569", boxShadow: "inset 0 0 0 1.5px #94A3B8" },
-  bonus: { background: COLOR.bonus, color: "#1E3A8A" },
-  partial: { ...SEGMENT_STYLE.partial, color: "#78350F" },
+  right: { ...SEGMENT_STYLE.right, color: COLOR.ink },
+  wrong: { ...SEGMENT_STYLE.wrong, color: COLOR.ink },
+  zero: { ...SEGMENT_STYLE.wrong, color: COLOR.ink },
+  blank: { ...SEGMENT_STYLE.blank, color: COLOR.ink },
+  bonus: { background: COLOR.bonus, color: COLOR.ink },
+  partial: { ...SEGMENT_STYLE.partial, color: COLOR.ink },
 };
 
 const FILTER_LABEL: Record<Exclude<GridFilter, "all">, string> = {
@@ -46,6 +51,8 @@ const FILTER_LABEL: Record<Exclude<GridFilter, "all">, string> = {
 const answered = (q: QuestionEvaluation) => Boolean(q.selected_option) || q.student_answer.trim() !== "";
 
 function marked(q: QuestionEvaluation): string {
+  const label = answerLabel(q);
+  if (label) return label;
   const sel = (q.selected_option ?? "").trim().toUpperCase();
   if (!sel) return "not answered";
   if (sel === "MULTI") return "more than one option marked";
@@ -75,18 +82,66 @@ function cellLabel(q: QuestionEvaluation, subject: string, unclear: boolean): st
 
 type Popover = { n: number; top: number; left: number; sheet: boolean };
 
+const PHONE_QUERY = "(max-width: 700px)";
+const phoneSnapshot = () => window.matchMedia(PHONE_QUERY).matches && !window.matchMedia("print").matches;
+const serverPhoneSnapshot = () => false;
+
+function subscribePhone(onChange: () => void) {
+  const phone = window.matchMedia(PHONE_QUERY);
+  const print = window.matchMedia("print");
+  phone.addEventListener("change", onChange);
+  print.addEventListener("change", onChange);
+  return () => {
+    phone.removeEventListener("change", onChange);
+    print.removeEventListener("change", onChange);
+  };
+}
+
+/** Subject groups fold on phones; desktop and print keep every question visible. */
+function SubjectQuestions({ phone, initiallyOpen, heading, onCollapse, children }: {
+  phone: boolean;
+  initiallyOpen: boolean;
+  heading: ReactNode;
+  onCollapse: () => void;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(initiallyOpen);
+  if (!phone) return <div className="space-y-1">{heading}{children}</div>;
+  return (
+    <details
+      open={expanded}
+      className="group space-y-1 print:[&::details-content]:[content-visibility:visible] print:[&>ul]:block"
+      onToggle={(e) => {
+        setExpanded(e.currentTarget.open);
+        if (!e.currentTarget.open) onCollapse();
+      }}
+    >
+      <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control py-1 [&::-webkit-details-marker]:hidden", focusRing)}>
+        <span className="min-w-0 flex-1">{heading}</span>
+        <ChevronDown className="size-4 shrink-0 text-primary group-open:rotate-180 print:hidden" aria-hidden strokeWidth={1.75} />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 /**
- * The paper at a glance: one band of numbered cells per subject. Right = navy, wrong = red hatch,
- * blank = hollow outline, bonus = star, hard to read = dashed outline, so colour is never the only
- * cue. Filter chips (with counts) dim the other cells; a cell opens a small popover (a bottom sheet
+ * The paper at a glance: one band of numbered cells per subject. Right = solid teal-green, wrong =
+ * orange hatch, blank = light lavender tint with an edge, bonus = star, hard to read = dashed outline,
+ * so colour is never the only cue. Filter chips (with counts) dim the other cells; a cell opens a small popover (a bottom sheet
  * on phones) with the marked option, the key, the marks and the page.
  */
 export function QuestionGrid({ result }: { result: Result }) {
+  const phone = useSyncExternalStore(subscribePhone, phoneSnapshot, serverPhoneSnapshot);
+  const prompts = rubricPrompts(useRubric(result.rubric.id));
   const qs = [...result.question_evaluations].sort((a, b) => a.question - b.question);
   const subjectOf = subjectMap(result.topic_mastery);
+  const chapterOf = new Map(result.topic_mastery.flatMap((t) => t.questions.map((n) => [
+    n, t.chapter || (t.topic !== t.subject ? t.topic : "Not mapped"),
+  ] as const)));
   const isDemo = result.submission.is_demo;
   const threshold = result.extraction.threshold;
-  const unclear = (q: QuestionEvaluation) => !isDemo && answered(q) && q.confidence > 0 && q.confidence < threshold;
+  const unclear = (q: QuestionEvaluation) => !isDemo && !q.review_confirmed && !q.corrected_by_faculty && answered(q) && (q.confidence < threshold || q.selected_option === "UNKNOWN");
   const { teacher } = useReportView();
 
   const [filter, setFilter] = useState<GridFilter>("all");
@@ -130,7 +185,7 @@ export function QuestionGrid({ result }: { result: Result }) {
     };
   }, [pop]);
 
-  if (!qs.length) return <p className="text-sm text-slate-600">No question-level marks were recorded for this result.</p>;
+  if (!qs.length) return <p className="text-sm text-fg-muted">No question-level marks were recorded for this result.</p>;
 
   // Subjects in paper order (first appearance); questions no topic lists go under "Other".
   const bySubject = new Map<string, QuestionEvaluation[]>();
@@ -154,7 +209,10 @@ export function QuestionGrid({ result }: { result: Result }) {
 
   const focusCell = (n: number) => {
     setActive(n);
-    cells.current.get(n)?.focus();
+    const cell = cells.current.get(n);
+    const group = cell?.closest("details");
+    if (group && !group.open) group.open = true;
+    cell?.focus();
   };
 
   const onCellKey = (e: ReactKeyboardEvent<HTMLButtonElement>, n: number) => {
@@ -170,6 +228,7 @@ export function QuestionGrid({ result }: { result: Result }) {
       const down = e.key === "ArrowDown";
       let best: { n: number; dy: number; dx: number } | null = null;
       for (const [k, el] of cells.current) {
+        if (!el.getClientRects().length) continue;
         const r = el.getBoundingClientRect();
         const dy = down ? r.top - cur.top : cur.top - r.top;
         if (dy < 4) continue;
@@ -202,9 +261,13 @@ export function QuestionGrid({ result }: { result: Result }) {
   };
 
   const selected = pop ? qs.find((q) => q.question === pop.n) : undefined;
+  const selectFilter = (next: GridFilter) => {
+    setFilter(next);
+    setPop(null);
+  };
 
   return (
-    <div className={cn(card, "p-3 sm:p-4")}>
+    <div>
       <ChartFrame
         title={`All ${qs.length} questions${groups.length > 1 ? " by subject" : ""}`}
         titleClassName="sr-only"
@@ -223,14 +286,14 @@ export function QuestionGrid({ result }: { result: Result }) {
         <div
           role="group"
           aria-label="Show questions"
-          className="-mx-1 flex flex-wrap gap-1.5 px-1 pb-1 print:hidden sm:flex-nowrap sm:overflow-x-auto sm:[scrollbar-width:none] sm:[&::-webkit-scrollbar]:hidden"
+          className="flex flex-wrap gap-2 pb-1 print:hidden"
         >
-          <FilterChip active={filter === "all"} onClick={() => setFilter("all")} label="All" n={qs.length} />
+          <FilterChip active={filter === "all"} onClick={() => selectFilter("all")} label="All" n={qs.length} />
           {chips.map((k) => (
             <FilterChip
               key={k}
               active={filter === k}
-              onClick={() => setFilter(filter === k ? "all" : k)}
+              onClick={() => selectFilter(filter === k ? "all" : k)}
               label={chipLabel(k)}
               n={count(k)}
               swatch={<Swatch kind={k === "zero" ? "wrong" : k} />}
@@ -239,27 +302,39 @@ export function QuestionGrid({ result }: { result: Result }) {
           {hard.length && teacher ? (
             <FilterChip
               active={filter === "unclear"}
-              onClick={() => setFilter(filter === "unclear" ? "all" : "unclear")}
+              onClick={() => selectFilter(filter === "unclear" ? "all" : "unclear")}
               label={FILTER_LABEL.unclear}
               n={hard.length}
-              title="For faculty: answers read below the confidence line"
-              swatch={<span aria-hidden className="h-2.5 w-2.5 rounded-[2px] border-[1.5px] border-dashed border-[#B45309]" />}
-              suffix={<Lock className="h-3 w-3 text-slate-500" aria-label="for faculty" />}
+              title="Answers read below the confidence line (teacher view only)"
+              swatch={<span aria-hidden className="size-2.5 rounded-[2px] border-[1.5px] border-dashed border-warn-700" />}
             />
           ) : null}
         </div>
         <div ref={wrap} className="relative space-y-2.5">
-          {groups.map((g) => (
-            <div key={g.subject || "all"} className="space-y-1">
-              {g.subject ? (
-                <p className="text-xs text-slate-600">
-                  <span className="font-semibold text-slate-800">{g.subject}</span>{" "}
-                  <span className={numeric}>
+          {groups.map((g, i) => (
+            <SubjectQuestions
+              key={`${g.subject || "all"}-${filter}`}
+              phone={phone}
+              initiallyOpen={i === 0 || g.items.some((q) => q.result_kind === "wrong" || q.result_kind === "zero") || (filter !== "all" && g.items.some(matches))}
+              onCollapse={() => setPop(null)}
+              heading={g.subject || phone ? (
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fg-muted">
+                  <span aria-hidden className="size-2 shrink-0 rounded-full [print-color-adjust:exact]" style={{ background: subjectColor(g.subject) }} />
+                  <span className="max-w-[24ch] text-balance font-bold text-heading">{g.subject || "Questions"}</span>{" "}
+                  <span className={cn(numeric, "whitespace-nowrap")}>
                     Q{g.items[0].question}–Q{g.items[g.items.length - 1].question}
                   </span>
-                </p>
+                  {phone ? (
+                    <span className="contents">
+                      <span className="whitespace-nowrap tabular-nums">· {g.items.filter((q) => q.result_kind === "right").length} {mcqPaper ? "right" : "full"}</span>
+                      <span className="whitespace-nowrap tabular-nums">· {g.items.filter((q) => q.result_kind === "wrong" || q.result_kind === "zero").length} {mcqPaper ? "wrong" : "zero"}</span>
+                      <span className="whitespace-nowrap tabular-nums">· {g.items.filter((q) => q.result_kind === "blank").length} blank</span>
+                    </span>
+                  ) : null}
+                </span>
               ) : null}
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(2.375rem,1fr))] gap-1 sm:grid-cols-[repeat(auto-fill,minmax(2.125rem,1fr))]">
+            >
+              <ul className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1 min-[701px]:grid-cols-[repeat(auto-fill,minmax(2.125rem,1fr))]">
                 {g.items.map((q) => {
                   const dim = !matches(q);
                   const low = unclear(q);
@@ -272,7 +347,7 @@ export function QuestionGrid({ result }: { result: Result }) {
                           if (el) cells.current.set(q.question, el);
                           else cells.current.delete(q.question);
                         }}
-                        tabIndex={q.question === active ? 0 : -1}
+                        tabIndex={q.question === active || (q === g.items[0] && !g.items.some((item) => item.question === active)) ? 0 : -1}
                         aria-label={cellLabel(q, g.subject, low)}
                         aria-haspopup="dialog"
                         aria-expanded={pop?.n === q.question}
@@ -280,30 +355,32 @@ export function QuestionGrid({ result }: { result: Result }) {
                         onKeyDown={(e) => onCellKey(e, q.question)}
                         onFocus={() => setActive(q.question)}
                         className={cn(
-                          "relative grid h-10 w-full cursor-pointer place-items-center rounded-[3px] text-[11px] font-semibold transition-opacity duration-150 sm:h-8 [print-color-adjust:exact]",
+                          "relative grid h-11 w-full cursor-pointer place-items-center rounded-tag text-xs font-bold transition-opacity duration-150 ease-out min-[701px]:h-8 [print-color-adjust:exact]",
                           numeric,
                           focusRing,
-                          low && "outline-2 outline-offset-1 outline-dashed outline-[#B45309]",
+                          low && "outline-2 outline-offset-1 outline-dashed outline-warn-700",
                           dim && "opacity-25",
                         )}
                         style={CELL_STYLE[q.result_kind ?? "partial"]}
                       >
                         {q.question}
                         {q.result_kind === "bonus" ? (
-                          <Star className="absolute right-0.5 top-0.5 h-2 w-2 fill-[#1E40AF] text-[#1E40AF]" aria-hidden />
+                          <Star className="absolute top-0.5 right-0.5 size-2 fill-heading text-heading" aria-hidden strokeWidth={1.75} />
                         ) : null}
                       </button>
                     </li>
                   );
                 })}
               </ul>
-            </div>
+            </SubjectQuestions>
           ))}
           {pop && selected ? (
             <QuestionPopover
               ref={popRef}
               q={selected}
               subject={subjectOf.get(selected.question) ?? ""}
+              chapter={chapterOf.get(selected.question) ?? selected.topic}
+              prompt={prompts[selected.question]}
               pop={pop}
               unclear={unclear(selected)}
               isDemo={isDemo}
@@ -318,12 +395,12 @@ export function QuestionGrid({ result }: { result: Result }) {
         </div>
       </ChartFrame>
       {hard.length ? (
-        <p className="mt-3 text-[13px] text-slate-700">
+        <p className="mt-3 text-dense text-fg">
           {hard.length} {hard.length === 1 ? "answer was" : "answers were"} hard to read and may change after teacher review (
           {hard.map((q, i) => (
             <span key={q.question}>
               {i ? ", " : ""}
-              <button type="button" onClick={() => focusQuestion(q.question)} className={cn(linkButton, numeric, "text-[13px]")}>
+              <button type="button" onClick={() => focusQuestion(q.question)} className={cn(linkInline, numeric)}>
                 Q{q.question}
               </button>
             </span>
@@ -359,12 +436,14 @@ function FilterChip({
       onClick={onClick}
       title={title}
       className={cn(
-        "inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors duration-150",
+        "inline-flex h-11 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control border px-2.5 text-dense font-semibold transition-colors duration-150 ease-out min-[701px]:h-8",
         focusRing,
-        active ? "border-[#1E40AF] bg-[#1E40AF] text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+        active
+          ? "border-transparent bg-tab-active text-white shadow-[inset_0_-3px_0_var(--color-tab-underline)]"
+          : "border-tab-border bg-tab text-heading hover:border-kpi-icon/50",
       )}
     >
-      {swatch ? <span className={cn("inline-flex", active && "rounded-[3px] bg-white p-px")}>{swatch}</span> : null}
+      {swatch ? <span className="inline-flex">{swatch}</span> : null}
       {label}
       <span className={numeric}>{n}</span>
       {suffix}
@@ -376,6 +455,8 @@ function QuestionPopover({
   ref,
   q,
   subject,
+  chapter,
+  prompt,
   pop,
   unclear,
   isDemo,
@@ -386,6 +467,8 @@ function QuestionPopover({
   ref: Ref<HTMLDivElement>;
   q: QuestionEvaluation;
   subject: string;
+  chapter: string;
+  prompt?: string;
   pop: Popover;
   unclear: boolean;
   isDemo: boolean;
@@ -402,33 +485,35 @@ function QuestionPopover({
       role="dialog"
       aria-label={`Question ${q.question} details`}
       className={cn(
-        "z-40 border border-slate-200 bg-white text-[13px] text-slate-800 shadow-lg",
+        "z-40 border border-panel-border bg-surface text-dense text-fg",
         pop.sheet
-          ? "fixed inset-x-0 bottom-0 rounded-t-lg p-4 pb-6"
-          : "absolute w-72 -translate-x-1/2 rounded-md p-3",
+          ? "fixed inset-x-0 bottom-0 rounded-t-panel p-4 pb-6 shadow-dialog"
+          : "absolute w-72 -translate-x-1/2 rounded-control p-3 shadow-overlay",
       )}
       style={pop.sheet ? undefined : { top: pop.top, left: pop.left }}
     >
       <div className="flex items-start justify-between gap-2">
-        <p className="font-semibold text-[#1E3A8A]">
+        <p className="text-sm font-semibold text-heading">
           <span className={numeric}>Q{q.question}</span>
-          {subject ? ` · ${subject}` : ""}
+          {subject ? <span className="font-normal text-fg-muted"> {subject}</span> : null}
         </p>
         <button
           type="button"
           data-autofocus
           onClick={onClose}
           aria-label="Close"
-          className={cn("-m-1 grid h-8 w-8 cursor-pointer place-items-center rounded-md text-slate-500 hover:bg-slate-100", focusRing)}
+          className={cn("-m-1 grid size-9 cursor-pointer place-items-center rounded-control text-fg-muted hover:bg-sunken hover:text-heading", focusRing)}
         >
-          <X className="h-4 w-4" aria-hidden />
+          <X className="size-4" strokeWidth={1.75} aria-hidden />
         </button>
       </div>
+      {chapter ? <p className="mt-1 text-xs text-fg-muted">Chapter: <MathText text={chapter} /></p> : null}
+      {prompt ? <p className="mt-2 text-sm text-fg"><MathText text={prompt} /></p> : null}
       <p className="mt-1">
         {mcq ? (
           <>
-            {cap(marked(q))} · {cap(accepted(q))} ·{" "}
-            <span className={cn(numeric, "font-semibold", q.estimated_marks < 0 && "text-red-700")}>{signed(q.estimated_marks)}</span>
+            {cap(marked(q))}, {accepted(q)}:{" "}
+            <span className={cn(numeric, "font-semibold", q.estimated_marks < 0 && "text-bad-600")}>{signed(q.estimated_marks)}</span>
           </>
         ) : (
           <>
@@ -449,9 +534,8 @@ function QuestionPopover({
           </button>
         </p>
       ) : null}
-      {unclear ? <p className="mt-1 text-slate-600">Hard to read: may change after teacher review.</p> : null}
-      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-slate-100 pt-2 text-xs text-slate-600">
-        {teacher ? <FacultyBadge /> : null}
+      {unclear ? <p className="mt-1 text-fg-muted">Hard to read: may change after teacher review.</p> : null}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line-soft pt-2 text-xs text-fg-muted">
         {teacher && !isDemo && answered(q) ? (
           <span>
             Reading confidence <span className={numeric}>{formatConfidence(q.confidence)}</span> (review line{" "}

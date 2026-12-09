@@ -1,4 +1,5 @@
 import type { Delivery, Result } from "@/lib/types";
+import { Notice } from "@/components/ui";
 import { AuditTrailCard } from "../audit-trail";
 import { DeliveriesCard, DocumentCustodyCard, InvocationsCard, ScoringControlsNote } from "../controls";
 import { RunMetadataTable } from "../run-metadata";
@@ -17,10 +18,10 @@ export function ProcessingAudit({ result, deliveries }: { result: Result; delive
       <InvocationsCard result={result} />
       <AuditTrailCard log={result.processing_log} seconds={result.latency?.seconds ?? null} />
       {deliveries.length ? <DeliveriesCard deliveries={deliveries} /> : null}
-      <p className="text-xs leading-relaxed text-slate-500">
+      <Notice tone="info">
         AI-assisted evaluation. Marks are validated against rubric bounds and totals; mastery, urgency and the study-plan
         figures are computed deterministically by the 3iLens insights engine. Nothing here is official NEET scoring.
-      </p>
+      </Notice>
     </div>
   );
 }

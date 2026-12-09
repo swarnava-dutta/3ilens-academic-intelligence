@@ -1,77 +1,121 @@
+"use client";
+
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { FileSearch, FileX, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { btnPrimary as primaryBtn, btnSecondary as secondaryBtn } from "./dialog";
+import { Breadcrumbs, PageHeader } from "@/components/ui";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { btn, panel } from "@/components/ui/styles";
+import { routes } from "@/lib/routes";
+import { cn } from "@/lib/utils";
+import type { ReportArea } from "./report-view-mode";
 
-function StateCard({
-  title,
-  children,
-  actions,
-}: {
-  title: string;
-  children: ReactNode;
-  actions: ReactNode;
-}) {
+/** The list each area's reports live in, as the rail names it. */
+const LIST_LABEL: Record<ReportArea, string> = { student: "My Results", institute: "Review & release" };
+
+export function ReportBreadcrumbs({ area = "institute", title = "Report" }: { area?: ReportArea; title?: string }) {
+  const staff = useStaffRoutes();
   return (
-    <section
-      aria-labelledby="report-state-title"
-      className="mt-6 max-w-xl rounded-md border border-slate-200 bg-white px-6 py-8 sm:mt-10"
-    >
-      <h1 id="report-state-title" className="text-xl font-semibold text-brand-navy">
-        {title}
-      </h1>
-      <div className="mt-2 text-sm leading-relaxed text-slate-600">{children}</div>
-      <div className="mt-6 flex flex-wrap items-center gap-2">{actions}</div>
-    </section>
+    <div className="min-w-0 print:hidden">
+      <Breadcrumbs items={[{ label: LIST_LABEL[area], href: area === "student" ? routes.student.reports : staff.reports }, { label: title?.trim() || "Report" }]} />
+    </div>
   );
 }
 
-export function ReportNotFound({ id }: { id?: string }) {
+/** A state box (EmptyState, ErrorState) drawn flat inside the state panel. */
+const flat = "border-0 bg-transparent bg-none p-0 shadow-none sm:p-0";
+
+/**
+ * The report's not-found and load-error states: the page header, then one calm centred panel with an
+ * icon and the next step.
+ */
+function StatePage({ title, area, icon: Icon, children }: { title: string; area?: ReportArea; icon: LucideIcon; children: ReactNode }) {
   return (
-    <StateCard
-      title="Report not found"
-      actions={
-        <Link href="/" className={primaryBtn}>
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-          Back to workspace
-        </Link>
-      }
-    >
-      {id ? (
-        <p>
-          There is no submission with ID <span className="font-mono font-semibold text-slate-800">{id}</span>. It may
-          have been removed, or the link may be incorrect.
-        </p>
-      ) : (
-        <p>This report link is not valid.</p>
-      )}
-      <p className="mt-2">Pick a student from the processing queue in the Faculty Workspace to open their report.</p>
-    </StateCard>
+    <div>
+      <PageHeader breadcrumbs={<ReportBreadcrumbs area={area} />} title={title} />
+      <section aria-label={title} className={cn(panel, "mx-auto flex max-w-2xl items-start gap-3 p-4 sm:p-5")}>
+        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-accent-50 text-kpi-icon">
+          <Icon className="size-6" strokeWidth={1.75} />
+        </span>
+        <div className="min-w-0 flex-1">{children}</div>
+      </section>
+    </div>
   );
 }
 
-export function ReportLoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
+/**
+ * Not found. In the student area this also covers another student's report, so it never says
+ * whether the id exists.
+ */
+export function ReportNotFound({ id, area = "institute" }: { id?: string; area?: "student" | "institute" }) {
+  const staff = useStaffRoutes();
+  if (area === "student") {
+    return (
+      <StatePage title="Report not found" area={area} icon={FileSearch}>
+        <EmptyState
+          className={flat}
+          title="There is no report of yours at this link."
+          body="Your reports are listed on My Results, newest first."
+          action={
+            <>
+              <Link href={routes.student.reports} className={btn.primary}>
+                Open My Results
+              </Link>
+              <Link href={routes.student.home} className={btn.secondary}>
+                Go to the dashboard
+              </Link>
+            </>
+          }
+        />
+      </StatePage>
+    );
+  }
   return (
-    <StateCard
-      title="Couldn’t load this report"
-      actions={
-        <>
-          {onRetry ? (
-            <button type="button" onClick={onRetry} className={primaryBtn}>
-              <RefreshCw className="h-4 w-4" aria-hidden />
-              Try again
-            </button>
-          ) : null}
-          <Link href="/" className={secondaryBtn}>
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-            Back to workspace
-          </Link>
-        </>
-      }
-    >
-      <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-rose-800">
-        {message}
-      </p>
-    </StateCard>
+    <StatePage title="Report not found" area={area} icon={FileSearch}>
+      <EmptyState
+        className={flat}
+        title={
+          id ? (
+            <>
+              There is no submission with ID <span className="font-mono">{id}</span>.
+            </>
+          ) : (
+            "This report link is not valid."
+          )
+        }
+        body="It may have been removed, or the link may be wrong. Find it in Review & release or Students, or upload the sheet on Intake & review."
+        action={
+          <>
+            <Link href={staff.reports} className={btn.primary}>
+              Go to Review &amp; release
+            </Link>
+            <Link href={staff.students()} className={btn.secondary}>
+              Go to Students
+            </Link>
+            <Link href={staff.intake()} className={btn.secondary}>
+              Go to Intake
+            </Link>
+          </>
+        }
+      />
+    </StatePage>
+  );
+}
+
+export function ReportLoadError({ message, onRetry, area }: { message: string; onRetry?: () => void; area?: ReportArea }) {
+  const pathname = usePathname();
+  const reportArea = area ?? (pathname.startsWith("/student/") ? "student" : "institute");
+  return (
+    <StatePage title="Report" area={reportArea} icon={FileX}>
+      <ErrorState
+        className={flat}
+        what="Could not load this report."
+        hint="Check your connection, then try again."
+        onRetry={onRetry}
+        detail={message}
+      />
+    </StatePage>
   );
 }

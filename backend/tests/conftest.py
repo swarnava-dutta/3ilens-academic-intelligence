@@ -9,6 +9,7 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
+from unittest.mock import patch
 
 import pytest
 
@@ -16,9 +17,9 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-# config.py loads the project .env (override=True) once, at first import. Import it now, before
-# any fixture runs, so the per-test env overrides below always win over real keys in .env.
-import config  # noqa: E402,F401
+# Tests use explicit settings and never read the project's credential file.
+with patch("dotenv.dotenv_values", return_value={}), patch("dotenv.load_dotenv", return_value=False):
+    import config  # noqa: E402,F401
 
 
 @pytest.fixture(autouse=True)

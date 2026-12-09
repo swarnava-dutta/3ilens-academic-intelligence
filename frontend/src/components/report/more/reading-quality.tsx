@@ -1,6 +1,9 @@
 "use client";
 
-import { ChartFrame, HeatStrip } from "@/components/charts";
+import { ScanText } from "lucide-react";
+import { DetailDisclosure, DetailPanel } from "../analytics/shared";
+import { DetailChart as ChartFrame } from "../analytics/shared";
+import { HeatStrip } from "@/components/charts";
 import { formatConfidence } from "@/lib/format";
 import type { QuestionEvaluation, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -16,13 +19,13 @@ function readAnswers(result: Result): QuestionEvaluation[] {
     .filter((q) => q.outcome !== "BLANK" && (Boolean(q.selected_option) || q.student_answer.trim() !== ""));
 }
 
-/** "133 answers read · 4 below the 70% confidence line" for the fold teaser. */
+/** "133 answers read, 4 below the 70% confidence line" for the fold teaser. */
 export function readingTeaser(result: Result): string {
   if (result.submission.is_demo) return "Sample record: nothing was scanned";
   const read = readAnswers(result);
   const threshold = result.extraction.threshold;
   const low = read.filter((q) => q.confidence > 0 && q.confidence < threshold).length;
-  return `${read.length} answers read · ${low} below the ${formatConfidence(threshold)} confidence line`;
+  return `${read.length} answers read, ${low} below the ${formatConfidence(threshold)} confidence line`;
 }
 
 /**
@@ -36,32 +39,31 @@ export function ReadingQuality({ result }: { result: Result }) {
   const low = read.filter((q) => q.confidence > 0 && q.confidence < ex.threshold);
   const least = read.length ? read.reduce((w, q) => (q.confidence < w.confidence ? q : w)) : null;
   return (
-    <div className="space-y-4">
+    <DetailPanel title="Reading Quality" icon={ScanText} description="Coverage and confidence from the recorded reading" bodyClassName="space-y-3">
       {isDemo ? (
-        <p className="text-[13px] text-slate-600">Sample record: the answers were generated, so nothing was scanned or read.</p>
+        <p className="text-dense text-fg-muted">Sample record: the answers were generated, so nothing was scanned or read.</p>
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
             {[
               ["Answers read", `${read.length}`, `of ${ex.total_questions} questions`],
               ["Mean confidence", fmtFraction1(ex.mean_confidence), "over answers read"],
               ["Below the line", `${low.length}`, `under ${formatConfidence(ex.threshold)}`],
               ["Lowest", least ? formatConfidence(least.confidence) : "—", least ? `Q${least.question}` : ""],
             ].map(([k, v, sub]) => (
-              <div key={k} className="rounded-md border border-slate-200 px-3 py-2">
-                <dt className="text-xs text-slate-500">{k}</dt>
-                <dd className={cn("text-lg font-semibold text-[#1E3A8A]", numeric)}>{v}</dd>
-                <dd className="text-[11px] text-slate-500">{sub}</dd>
+              <div key={k} className="min-w-0 rounded-control border border-border-soft bg-kpi p-3">
+                <dt className="text-xs text-fg-muted">{k}</dt>
+                <dd className={cn("text-figure font-bold text-heading", numeric)}>{v}</dd>
+                <dd className="text-xs text-fg-muted">{sub}</dd>
               </div>
             ))}
           </dl>
           {low.length ? (
-            <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-700">
-              Check these answers on the sheet:
+            <DetailDisclosure summary={`${low.length} Answers to Check`}><div className="flex flex-wrap items-center gap-1.5">
               {low.map((q) => (
                 <QRefChip key={q.question} q={q.question} />
               ))}
-            </p>
+            </div></DetailDisclosure>
           ) : null}
           {read.length ? (
             <ChartFrame
@@ -83,14 +85,14 @@ export function ReadingQuality({ result }: { result: Result }) {
               />
             </ChartFrame>
           ) : null}
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-fg-muted">
             Reading engine: {ex.ocr_adapter}
-            {ex.ocr_cache_hit ? " · reused an earlier reading of the same file" : ""}
-            {ex.flagged_pages.length ? ` · flagged pages ${ex.flagged_pages.join(", ")}` : ""}.
+            {ex.ocr_cache_hit ? ", reused an earlier reading of the same file" : ""}
+            {ex.flagged_pages.length ? `, flagged pages ${ex.flagged_pages.join(", ")}` : ""}.
           </p>
         </>
       )}
       <ProvenanceGatesCard result={result} />
-    </div>
+    </DetailPanel>
   );
 }

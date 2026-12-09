@@ -1,7 +1,7 @@
 """Analytics endpoints (see routers/__init__.py and API_CONTRACT.md).
 
 - GET   /api/results/{id}/plan              what-if study plan (ROI engine v2, illustrative)
-- GET   /api/weightage?exam=NEET            the illustrative chapter-weightage matrix
+- GET   /api/weightage?exam=NEET            the measured chapter-weightage matrix
 - GET   /api/exams                          target exams (only NEET has a matrix in this PoC)
 - PATCH /api/batches/{id}                   exam / exam date (null = the assumed NEET_EXAM_DATE)
 - POST  /api/results/{id}/consistency-check FR-3.5 re-grade (one live Claude call), tolerance +/-2
@@ -39,6 +39,7 @@ import result_view
 import results_store
 import rubric_store
 import uploads
+import visibility
 from ai_schemas import ModelUsage, OcrAnswer
 from config import get_settings
 from database import (
@@ -148,6 +149,8 @@ def get_study_plan(
     """What-if study plan: days_to_exam / study_hours override the batch exam date and
     STUDY_HOURS_PER_WEEK. Deterministic and illustrative (no AI call)."""
     sub = result_view.get_submission(db, submission_id)
+    if not visibility.is_staff_visible(sub):
+        raise ApiError(404, f"Submission {submission_id} not found.", "not_found")
     _require_completed(sub)
     plan = analytics.build_study_plan(
         result=sub.result, rubric=sub.rubric, batch=sub.batch, days_to_exam=days_to_exam, study_hours=study_hours
@@ -273,6 +276,8 @@ def consistency_check(submission_id: int, db: DbSession) -> ConsistencyCheck:
     """Re-grade the stored transcript once (purpose 'consistency') and compare per-question marks
     with the stored result; within tolerance when the totals differ by at most 2 marks."""
     sub = result_view.get_submission(db, submission_id)
+    if not visibility.is_staff_visible(sub):
+        raise ApiError(404, f"Submission {submission_id} not found.", "not_found")
     _require_completed(sub)
     if not get_settings().anthropic_api_key:
         raise _ai_not_configured("The consistency re-grade")
@@ -571,7 +576,7 @@ def _key_only_source(data: bytes, text: str | None) -> str | None:
     joined = "\n".join(texts)
     # ponytail: a scanned key (no text layer) still goes to the AI drafter; read it here too if that is common.
     # ponytail: key-only by density, not by question stems ("Que. 1 2 3 ..." rows on one line read as stems).
-    found = len(answer_keys.parse_text(joined)[0])
+    found = len(answer_keys._parse(joined).known())
     return source if KEY_ONLY_MIN_ENTRIES <= found and len(joined) <= KEY_ONLY_MAX_CHARS_PER_ENTRY * found else None
 
 
@@ -601,11 +606,13 @@ def _key_only_draft(
         raise _ai_not_configured("Reading an answer key from an image") from exc
     finally:
         _record_usages(db, usages, None)
-    if len(extraction.entries) < KEY_ONLY_MIN_ENTRIES:
+    accepted, bonus, _warnings = answer_keys.special_entries(extraction)
+    numbers = {entry.question for entry in extraction.entries} | set(accepted) | set(bonus)
+    if len(numbers) < KEY_ONLY_MIN_ENTRIES:
         if image:
             raise ApiError(422, answer_keys.NO_ANSWER_KEY, "no_answer_key")
         return None
-    total = max(entry.question for entry in extraction.entries)
+    total = max(numbers)
     sections = _NEET_SECTIONS.get(total) or (((subject or "").strip() or "General", total),)
     placeholders = [ai.UNTRANSCRIBED_OPTION.format(letter=letter) for letter in "ABCD"]
     questions, number = [], 1

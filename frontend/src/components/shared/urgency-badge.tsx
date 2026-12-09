@@ -1,3 +1,4 @@
+import { tag, type Tone } from "@/components/ui/styles";
 import type { Urgency } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -25,14 +26,15 @@ export const URGENCY_LABELS: Record<Urgency, string> = {
   at_risk: "At risk",
 };
 
-const STYLES: Record<Urgency, string> = {
-  on_track: "bg-brand-lime-50 text-lime-800",
-  needs_attention: "bg-amber-50 text-amber-800",
-  at_risk: "bg-red-50 text-red-700",
+/** Status pill tone of each urgency (the shared Tag colours). */
+const TONES: Record<Urgency, Tone> = {
+  on_track: "ok",
+  needs_attention: "warn",
+  at_risk: "bad",
 };
 
 /**
- * Urgency badge (On track / Needs attention / At risk). The native tooltip lists the
+ * Urgency pill (On track / Needs attention / At risk), colour-coded like every status pill. The native tooltip lists the
  * reasons and the rule; screen readers get the same text. Renders nothing without urgency.
  */
 export function UrgencyBadge({
@@ -46,20 +48,14 @@ export function UrgencyBadge({
   size?: "sm" | "md";
   className?: string;
 }) {
-  if (!urgency || !(urgency in STYLES)) return null;
-  const tone = STYLES[urgency];
+  if (!urgency || !(urgency in TONES)) return null;
   const label = URGENCY_LABELS[urgency];
   const details = [...(reasons ?? []).filter(Boolean), `Rule: ${URGENCY_RULE}.`];
   const tooltip = `${label}\n${details.join("\n")}`;
   return (
     <span
       title={tooltip}
-      className={cn(
-        "inline-flex items-center whitespace-nowrap rounded-sm font-medium",
-        size === "sm" ? "gap-1 px-1 text-[11px]" : "gap-1 px-1.5 py-0.5 text-xs",
-        tone,
-        className,
-      )}
+      className={cn(tag(TONES[urgency]), size === "sm" && "px-1.5 py-0", className)}
     >
       {label}
       <span className="sr-only">. {details.join(" ")}</span>

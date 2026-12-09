@@ -1,13 +1,7 @@
-import type { Metadata } from "next";
-import { Fira_Code, Fira_Sans } from "next/font/google";
-import { AppShell } from "@/components/app-shell";
+import type { Metadata, Viewport } from "next";
+import { Fira_Code } from "next/font/google";
+import { themeColor } from "@/theme";
 import "./globals.css";
-
-const firaSans = Fira_Sans({
-  variable: "--font-fira-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-});
 
 const firaCode = Fira_Code({
   variable: "--font-fira-code",
@@ -16,13 +10,24 @@ const firaCode = Fira_Code({
 
 export const metadata: Metadata = {
   title: {
-    default: "3iLens Academic Intelligence",
-    template: "%s · 3iLens Academic Intelligence",
+    default: "3iLens",
+    template: "%s | 3iLens",
   },
   description:
-    "Printed and typed answer sheet OCR, rubric grading, student reports and cohort analytics for NEET coaching institutes.",
+    "NEET answer sheets graded against a key drafted from the paper, mock tests from past papers, and each student's report and study plan.",
 };
 
+/** Phone browsers tint their toolbar to match the navy top bar (secondary); light only in this phase. */
+export const viewport: Viewport = {
+  themeColor,
+  colorScheme: "light",
+};
+
+/**
+ * The one root layout: <html>, <body> and the fonts. Each area brings its own frame (AuthShell for
+ * sign-in and sign-up, AppShell for /student and /institute), so moving between them never reloads
+ * the page.
+ */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // suppressHydrationWarning: browser extensions (password managers, Grammarly, Edge's built-in
@@ -30,11 +35,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     // own attributes are exempt; mismatches anywhere below are still reported.
     <html
       lang="en"
-      className={`${firaSans.variable} ${firaCode.variable} h-full antialiased`}
+      className={`${firaCode.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="flex min-h-full flex-col font-sans" suppressHydrationWarning>
-        <AppShell>{children}</AppShell>
+      <body className="flex min-h-full flex-col bg-app font-sans text-fg" suppressHydrationWarning>
+        {children}
       </body>
     </html>
   );

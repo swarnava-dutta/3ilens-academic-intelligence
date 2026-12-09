@@ -12,7 +12,7 @@ export function QRefChip({ q, className }: { q: number; className?: string }) {
       type="button"
       onClick={() => focusQuestion(q)}
       className={cn(
-        "inline-flex cursor-pointer items-center rounded-sm border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-brand-cyan-600 transition-colors duration-150 hover:border-brand-cyan hover:bg-brand-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
+        "inline-flex cursor-pointer items-center rounded-tag border border-line-strong bg-surface px-1.5 py-0.5 text-xs font-medium tabular-nums text-accent-700 transition-colors duration-150 hover:border-accent-600 hover:bg-accent-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         className,
       )}
       title={`Go to question ${q}`}

@@ -50,6 +50,7 @@ DEFAULT_OCR_CONFIDENCE_THRESHOLD = 0.70
 # Assumed NEET date (the client has not confirmed one) - always labelled "assumed" in the UI.
 DEFAULT_EXAM = "NEET"
 DEFAULT_EXAM_DATE = "2027-05-02"
+POC_INTERNAL_API_TOKEN_DEFAULT = "3ilens-poc-internal-api-token-change-before-deployment"
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 ALLOWED_MIME_TYPES: tuple[str, ...] = ("application/pdf", "image/jpeg", "image/png", "image/webp", DOCX_MIME)
@@ -156,6 +157,7 @@ class Settings:
     database_url: str
     upload_dir: Path
     artifact_dir: Path
+    internal_api_token: str = field(default=POC_INTERNAL_API_TOKEN_DEFAULT, repr=False)
     anthropic_base_url: str = DEFAULT_ANTHROPIC_BASE_URL   # pass explicitly to anthropic.Anthropic(base_url=...)
     openai_base_url: str = DEFAULT_OPENAI_BASE_URL         # pass explicitly to openai.OpenAI(base_url=...)
     max_upload_bytes: int = 20 * 1024 * 1024
@@ -236,6 +238,7 @@ def get_settings() -> Settings:
         database_url=env("DATABASE_URL") or f"sqlite:///{(BACKEND_DIR / '3ilens.db').as_posix()}",
         upload_dir=Path(env("UPLOAD_DIR") or REPO_ROOT / "uploads"),
         artifact_dir=Path(env("ARTIFACT_DIR") or REPO_ROOT / "artifacts"),
+        internal_api_token=(env("INTERNAL_API_TOKEN") or "").strip() or POC_INTERNAL_API_TOKEN_DEFAULT,
         anthropic_base_url=(env("ANTHROPIC_BASE_URL") or DEFAULT_ANTHROPIC_BASE_URL).strip(),
         openai_base_url=(env("OPENAI_BASE_URL") or DEFAULT_OPENAI_BASE_URL).strip(),
         max_pdf_pages=max(1, min(100, _int("MAX_PDF_PAGES", 40))),

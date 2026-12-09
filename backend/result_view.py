@@ -15,9 +15,11 @@ from typing import Any, get_args
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.engine.result import IteratorResult, SimpleResultMetaData
 from sqlalchemy.orm import Session, selectinload
 
 import analytics
+import attempt_scope
 import hashing
 import llm_route
 import outcomes
@@ -31,6 +33,8 @@ from database import (
     EvaluationResult,
     EvaluationVersion,
     Institution,
+    ModelInvocation,
+    OcrReview,
     Rubric,
     StudentSubmission,
     SubmissionStatus,
@@ -40,6 +44,7 @@ from schemas import (
     LANGUAGE_HINTS,
     BatchOut,
     CohortPatterns,
+    HistoryEntry,
     InstitutionOut,
     InterventionRecordOut,
     LlmRoute,
@@ -57,6 +62,14 @@ from schemas import (
 from sittings import is_completed
 
 logger = logging.getLogger("3ilens.result_view")
+
+
+def student_result(out: ResultOut) -> ResultOut:
+    """Keep marks and chosen answers while removing worked marking details."""
+    return out.model_copy(update={"question_evaluations": [
+        q.model_copy(update={"marking_breakdown": [], "marking_note": None, "evidence": ""})
+        for q in out.question_evaluations
+    ]})
 
 REVIEW_REASONS: tuple[str, ...] = get_args(ReviewReasonLit)
 
@@ -110,6 +123,7 @@ def rubric_ref(rubric: Rubric) -> RubricRef:
         total_marks=rubric.total_marks,
         status=_rubric_status(rubric),
         rubric_hash=_rubric_hash(rubric),
+        source="saved_test" if getattr(rubric, "source", None) == "saved_test" else "drafted",
     )
 
 
@@ -186,6 +200,15 @@ def submission_out(sub: StudentSubmission) -> SubmissionOut:
         voice_question=sub.voice_question,
         detected_languages=[str(code) for code in (sub.detected_languages or [])],
         review_reason=_review_reason(sub),
+        origin=sub.origin or "staff",
+        shared_with_institute=bool(sub.shared_with_institute),
+        test_id=sub.test_id,
+        assignment_id=sub.assignment_id,
+        self_reported_started_at=sub.self_reported_started_at,
+        self_reported_finished_at=sub.self_reported_finished_at,
+        test_conditions=sub.test_conditions,
+        low_confidence_answers=int(sub.low_confidence_answers or 0),
+        partial_attempt=bool(completed and attempt_scope.is_partial_result(result)),
     )
 
 
@@ -250,20 +273,98 @@ def get_submission(db: Session, submission_id: int) -> StudentSubmission:
     return sub
 
 
-def build_result(db: Session, sub: StudentSubmission) -> ResultOut:
+def build_result(db: Session, sub: StudentSubmission, *, history: list[HistoryEntry] | None = None) -> ResultOut:
     """The full Result for a COMPLETED submission (caller checks status and sub.result)."""
     result = sub.result
     assert result is not None, "build_result needs a completed submission"
-    return build_result_for(db, sub, result)
+    return build_result_for(db, sub, result, history=history)
+
+
+class _ReportReads:
+    """Reuse invocation inputs within one report without changing the extension hooks.
+
+    Only the exact all-run, latest-run and voice-mapping invocation queries are served from
+    loaded rows. Every other operation goes to the original session. No data survives the build.
+    """
+
+    def __init__(self, db: Session, sub: StudentSubmission):
+        self.db = db
+        self.sub = sub
+        self.start = provenance.run_start(sub)
+        self.all_query = select(ModelInvocation).where(ModelInvocation.submission_id == sub.id)
+        self.latest_query = self.all_query.where(ModelInvocation.created_at >= self.start) if self.start else self.all_query
+        self.mapping_query = select(ModelInvocation.id).where(
+            ModelInvocation.submission_id == sub.id, ModelInvocation.purpose == "voice_mapping"
+        ).limit(1)
+        self.all_key = self._key(self.all_query.order_by(ModelInvocation.id))
+        self.latest_key = self._key(self.latest_query.order_by(ModelInvocation.id))
+        self.mapping_key = self._key(self.mapping_query)
+        self.rows: list[ModelInvocation] | None = None
+
+    @staticmethod
+    def _key(statement):
+        columns = getattr(statement, "column_descriptions", ())
+        if not columns or not all(column.get("entity") is ModelInvocation for column in columns):
+            return None
+        compiled = statement.compile()
+        return str(compiled), compiled.params
+
+    def _rows(self) -> list[ModelInvocation]:
+        if self.rows is None:
+            self.rows = provenance.invocations_for(self.db, self.sub.id)
+        return self.rows
+
+    def scalars(self, statement, *args, **kwargs):
+        if not args and not kwargs:
+            key = self._key(statement)
+            all_runs = key == self.all_key
+            if all_runs or key == self.latest_key:
+                rows = self._rows()
+                if not all_runs and self.start is not None:
+                    rows = [row for row in rows if row.created_at >= self.start]
+                return IteratorResult(SimpleResultMetaData(["ModelInvocation"]), iter((row,) for row in rows)).scalars()
+        return self.db.scalars(statement, *args, **kwargs)
+
+    def scalar(self, statement, *args, **kwargs):
+        if not args and not kwargs and self._key(statement) == self.mapping_key:
+            return next((row.id for row in self._rows() if row.purpose == "voice_mapping"), None)
+        return self.db.scalar(statement, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self.db, name)
+
+
+def _report_meta_extras(db: Session, *, sub: StudentSubmission, result: EvaluationResult, rubric: Rubric,
+                        batch: Batch, institution: Institution, history: list[HistoryEntry] | None) -> dict[str, Any]:
+    if history is None:
+        return report_meta.result_extras(db, sub=sub, result=result, rubric=rubric, batch=batch, institution=institution)
+    return {
+        "report_meta": {
+            "run_id": report_meta.run_id_for(sub, result),
+            "institution": {"id": institution.id, "name": institution.name},
+            "batch": batch_out(batch).model_dump(),
+            "executed_at": result.created_at or report_meta.utcnow(),
+            "timezone": report_meta.REPORT_TIMEZONE,
+            "student_ref": hashing.student_key(sub),
+            "is_demo": bool(sub.is_demo),
+        },
+        "release": report_meta.release_info(result),
+        "history": history,
+        "deliveries": report_meta.deliveries_for(db, sub.id),
+    }
 
 
 def build_result_for(
-    db: Session, sub: StudentSubmission, result: EvaluationResult, *, rubric: Rubric | None = None
+    db: Session, sub: StudentSubmission, result: EvaluationResult, *, rubric: Rubric | None = None,
+    history: list[HistoryEntry] | None = None,
 ) -> ResultOut:
     """Assemble a Result for `result`: either sub.result or a transient (never saved) row rebuilt
     from an archived evaluation version (archived_result). Merge order: base fields, provenance,
     report_meta, then analytics LAST (its topic_mastery / roi_recommendations /
     question_evaluations replace the stored lists)."""
+    breakdown = result.cost_breakdown if isinstance(result.cost_breakdown, dict) else {}
+    if not sub.is_demo and (voice.is_voice(sub) or result.llm_cost_inr is None or not isinstance(breakdown.get("calls"), int)):
+        db = _ReportReads(db, sub)
     rubric = rubric or sub.rubric
     batch = sub.batch
     institution = batch.institution
@@ -282,12 +383,18 @@ def build_result_for(
     }
     payload.update(provenance.result_extras(db, sub=sub, result=result, rubric=rubric))
     payload.update(
-        report_meta.result_extras(db, sub=sub, result=result, rubric=rubric, batch=batch, institution=institution)
+        _report_meta_extras(db, sub=sub, result=result, rubric=rubric, batch=batch, institution=institution, history=history)
     )
     payload.update(
-        analytics.result_extras(db, sub=sub, result=result, rubric=rubric, batch=batch, institution=institution)
+        analytics.result_extras(db, sub=sub, result=result, rubric=rubric, batch=batch, institution=institution,
+                                median_memo={})
     )
     payload.update(extension_result_extras(db, sub=sub, result=result, rubric=rubric))
+    reviews = db.scalars(select(OcrReview).where(OcrReview.submission_id == sub.id,
+                                               OcrReview.created_at >= result.created_at))
+    confirmed = {n for review in reviews for n in (review.after or {}).get("confirmed_questions", [])}
+    payload["question_evaluations"] = [dict(q, review_confirmed=q["question"] in confirmed)
+                                       for q in payload["question_evaluations"]]
     return ResultOut.model_validate(payload)
 
 

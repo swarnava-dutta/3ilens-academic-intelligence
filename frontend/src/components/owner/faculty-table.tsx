@@ -1,65 +1,77 @@
+"use client";
+
+import { useState } from "react";
+import { CircleCheck, Clock3, TriangleAlert } from "lucide-react";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { Notice } from "@/components/ui/notice";
+import { Tag } from "@/components/ui/tag";
 import type { FacultySummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { fmt } from "./format";
-import { ageText, ChangeText } from "./owner-ui";
-import { EmptyNote, theadCls, thCls } from "./states";
+import { fmt, signed } from "./format";
+import { ageText, Disclosure } from "./owner-ui";
+import { EmptyNote } from "./states";
 
 function hours(f: FacultySummary): string {
   const v = f.median_release_hours ?? f.avg_release_hours;
   return v === null || v === undefined ? "—" : `${fmt(v)} h`;
 }
 
-/** "6 released · 19.5 h" (reports this person released, median hours from grading to release). */
+/** "6 released, 19.5 h" (reports this person released, median hours from grading to release). */
 function Releases({ f }: { f: FacultySummary }) {
   const n = f.reports_released ?? 0;
-  if (n === 0) return <span className="text-slate-500">none released</span>;
+  if (n === 0) return <span className="whitespace-nowrap text-fg-muted">None released</span>;
   return (
-    <span className="whitespace-nowrap tabular-nums" title={`${n} report${n === 1 ? "" : "s"} released by this person · median hours from grading to release`}>
-      {n} released · {hours(f)}
-    </span>
-  );
-}
-
-function Change({ f }: { f: FacultySummary }) {
-  if (!f.progress_students) return <span className="text-slate-500">—</span>;
-  return (
-    <span title="Same students, previous vs latest whole-class test (different papers, indicative)">
-      <ChangeText value={f.progress_change} suffix="" /> <span className="text-xs text-slate-500">({f.progress_students})</span>
+    <span
+      className="whitespace-nowrap tabular-nums"
+      title={`${n} report${n === 1 ? "" : "s"} released by this person; median hours from grading to release`}
+    >
+      {n} released, {hours(f)}
     </span>
   );
 }
 
 function Awaiting({ f }: { f: FacultySummary }) {
   const n = f.awaiting_release ?? 0;
-  if (!f.batches.length) return <span className="text-slate-500">—</span>;
+  if (!f.batches.length) return <span className="text-fg-muted">—</span>;
   return (
-    <span className="whitespace-nowrap tabular-nums">
+    <Tag
+      tone={n > 0 ? "warn" : "ok"}
+      icon={n > 0 ? Clock3 : CircleCheck}
+      className="whitespace-nowrap tabular-nums"
+      title={`${n} awaiting release${n > 0 && f.oldest_awaiting_days !== null && f.oldest_awaiting_days !== undefined ? `; oldest ${ageText(f.oldest_awaiting_days, true)}` : ""}`}
+    >
       {n}
       {n > 0 && f.oldest_awaiting_days !== null && f.oldest_awaiting_days !== undefined ? (
-        <span className={cn("ml-1 text-xs", f.oldest_awaiting_days >= 2 ? "text-amber-800" : "text-slate-500")}>
-          ({ageText(f.oldest_awaiting_days, true)})
-        </span>
+        <>
+          <span aria-hidden className="mx-1">·</span>
+          <span className={cn("text-xs", f.oldest_awaiting_days >= 2 ? "text-warning" : "text-fg-muted")}>
+            oldest {ageText(f.oldest_awaiting_days, true)}
+          </span>
+        </>
       ) : null}
-    </span>
+    </Tag>
   );
 }
 
 function RiskOpen({ f }: { f: FacultySummary }) {
-  if (!f.batches.length) return <span className="text-slate-500">—</span>;
+  if (!f.batches.length) return <span className="text-fg-muted">—</span>;
+  if ((f.at_risk ?? 0) === 0) return <span className="text-fg-muted">None at risk</span>;
   const open = f.at_risk_unactioned ?? 0;
   return (
     <span className="tabular-nums" title={`${f.at_risk ?? 0} at risk, ${open} with no action since their latest test`}>
-      <span className="whitespace-nowrap">{f.at_risk ?? 0} at risk</span> ·{" "}
-      <span className={cn("whitespace-nowrap", open > 0 ? "font-medium text-rose-700" : "text-slate-700")}>{open} no action</span>
+      <span className="whitespace-nowrap">{f.at_risk ?? 0} at risk</span>,{" "}
+      <Tag tone={open > 0 ? "bad" : "ok"} icon={open > 0 ? TriangleAlert : CircleCheck}>{open} no action</Tag>
     </span>
   );
 }
 
 function Actions({ f }: { f: FacultySummary }) {
-  if (!f.interventions_logged) return <span className="text-slate-500">none logged</span>;
+  if (!f.interventions_logged) return <span className="whitespace-nowrap text-fg-muted">None logged</span>;
   return (
-    <span className="tabular-nums" title="Actions logged · measured at a later test · improved 5+ mastery points">
-      {f.interventions_logged} logged · {f.actions_measured ?? 0} measured · {f.actions_improved ?? 0} improved
+    <span className="inline-flex flex-wrap gap-x-1 tabular-nums" title="Actions logged, measured at a later test, improved 5+ mastery points">
+      <span className="whitespace-nowrap">{f.interventions_logged} logged,</span>
+      <span className="whitespace-nowrap">{f.actions_measured ?? 0} measured,</span>
+      <span className="whitespace-nowrap">{f.actions_improved ?? 0} improved</span>
     </span>
   );
 }
@@ -69,7 +81,8 @@ function Actions({ f }: { f: FacultySummary }) {
  * reports waiting) and what they have done (actions, releases). Names are free text (no accounts).
  */
 export function FacultyTable({ faculty }: { faculty: FacultySummary[] }) {
-  const rows = faculty
+  const [all, setAll] = useState(false);
+  const ordered = faculty
     .slice()
     .sort(
       (a, b) =>
@@ -77,92 +90,53 @@ export function FacultyTable({ faculty }: { faculty: FacultySummary[] }) {
         (b.awaiting_release ?? 0) - (a.awaiting_release ?? 0) ||
         a.name.localeCompare(b.name),
     );
-  const showChecked = rows.some((f) => f.ocr_reviews > 0);
-  const td = "px-3 py-2 align-top text-sm text-slate-700";
+  const rows = all ? ordered : ordered.slice(0, 5);
+  const showChecked = ordered.some((f) => f.ocr_reviews > 0);
+  const columns: DataTableColumn<FacultySummary>[] = [
+    { key: "name", header: "Faculty", cell: (f) => <span className="whitespace-nowrap" title={f.progress_students ? `Same students, previous against latest whole-class test: ${signed(f.progress_change)} points (${f.progress_students} students; different papers, indicative)` : undefined}>{f.name}</span>, sortValue: (f) => f.name },
+    { key: "batches", header: "Batches", cell: (f) => f.batches.length ? f.batches.join(", ") : <Tag tone="neutral">Reviewer only</Tag> },
+    { key: "graded", header: "Students graded", align: "right", cell: (f) => f.batches.length ? (f.students_graded ?? f.students) : "—", sortValue: (f) => f.batches.length ? (f.students_graded ?? f.students) : null },
+    { key: "risk", header: "At-risk students", cell: (f) => <RiskOpen f={f} />, sortValue: (f) => f.at_risk_unactioned ?? 0 },
+    { key: "awaiting", header: "Awaiting release", cell: (f) => <Awaiting f={f} />, sortValue: (f) => f.awaiting_release ?? 0 },
+    {
+      key: "follow-through", header: "Follow-through", sortValue: (f) => f.reports_released ?? 0,
+      cell: (f) => (
+        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+          <Actions f={f} /><span aria-hidden className="text-fg-muted">·</span><Releases f={f} />
+          {showChecked ? <><span aria-hidden className="text-fg-muted">·</span><span className="whitespace-nowrap tabular-nums">{`${f.ocr_reviews} sheet${f.ocr_reviews === 1 ? "" : "s"} checked`}</span></> : null}
+        </div>
+      ),
+    },
+  ];
 
   if (rows.length === 0) {
-    return <EmptyNote>No faculty recorded yet. Set a faculty lead on a batch above.</EmptyNote>;
+    return <EmptyNote>No faculty recorded yet. Set a faculty lead on the institute dashboard.</EmptyNote>;
   }
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-slate-600">
-        Batches sit different papers, so compare progress and follow-through, not raw averages. Names are free text (no
-        accounts in this PoC).
-      </p>
-      <div className="hidden overflow-x-auto rounded-md border border-slate-200 md:block">
-        <table className="w-full border-collapse">
-          <caption className="sr-only">Faculty follow-through</caption>
-          <thead className={theadCls}>
-            <tr>
-              <th scope="col" className={thCls}>Name</th>
-              <th scope="col" className={thCls}>Batches</th>
-              <th scope="col" className={cn(thCls, "text-right")}>Students graded</th>
-              <th scope="col" className={thCls} title="Same students, previous vs latest whole-class test (n)">Change (n)</th>
-              <th scope="col" className={thCls}>At-risk students</th>
-              <th scope="col" className={thCls}>Awaiting release (oldest)</th>
-              <th scope="col" className={thCls}>Actions</th>
-              <th scope="col" className={cn(thCls, "text-right")} title="Reports this person released · median hours from grading to release">
-                Releases (median time)
-              </th>
-              {showChecked ? (
-                <th scope="col" className={cn(thCls, "text-right")} title="Held sheets this person checked">
-                  Sheets checked
-                </th>
-              ) : null}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((f) => (
-              <tr key={f.name}>
-                <th scope="row" className={cn(td, "text-left font-medium text-slate-900")}>{f.name}</th>
-                <td className={td}>{f.batches.length ? f.batches.join(", ") : <span className="text-slate-500">reviewer only</span>}</td>
-                <td className={cn(td, "text-right tabular-nums")}>{f.batches.length ? (f.students_graded ?? f.students) : "—"}</td>
-                <td className={td}><Change f={f} /></td>
-                <td className={td}><RiskOpen f={f} /></td>
-                <td className={td}><Awaiting f={f} /></td>
-                <td className={td}><Actions f={f} /></td>
-                <td className={cn(td, "text-right")}><Releases f={f} /></td>
-                {showChecked ? <td className={cn(td, "text-right tabular-nums")}>{f.ocr_reviews}</td> : null}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="min-w-0 space-y-3">
+      <Notice>
+        Batches sit different papers. Review comparable progress and follow-through; these figures do not rank teachers
+        or establish causal attribution. Names are free text until staff accounts exist.
+      </Notice>
+      <dl className="grid grid-cols-2 gap-3 rounded-control border border-border bg-kpi p-3">
+        <div className="min-w-0">
+          <dt className="text-xs text-fg-muted">Faculty in scope</dt>
+          <dd className="text-figure font-extrabold text-heading">{ordered.length}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-fg-muted">With an action backlog</dt>
+          <dd className="text-figure font-extrabold text-heading">{ordered.filter((f) => (f.at_risk_unactioned ?? 0) > 0).length}</dd>
+        </div>
+      </dl>
+      <div id="owner-faculty-rows" className="min-w-0">
+        <DataTable columns={columns} rows={rows} rowKey={(f) => f.name} caption="Faculty follow-through, ordered by action and release backlog" />
       </div>
-      <ul className="space-y-2 md:hidden">
-        {rows.map((f) => (
-          <li key={f.name} className="rounded-md border border-slate-200 px-3 py-2 text-sm">
-            <p className="font-medium text-slate-900">{f.name}</p>
-            <p className="text-xs text-slate-500">{f.batches.length ? f.batches.join(", ") : "reviewer only"}</p>
-            <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-              <div>
-                <dt className="text-slate-500">Students graded</dt>
-                <dd className="tabular-nums text-slate-900">{f.batches.length ? (f.students_graded ?? f.students) : "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Change (n)</dt>
-                <dd><Change f={f} /></dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">At-risk students</dt>
-                <dd><RiskOpen f={f} /></dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Awaiting release</dt>
-                <dd><Awaiting f={f} /></dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Actions</dt>
-                <dd><Actions f={f} /></dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Releases (median time)</dt>
-                <dd className="text-slate-900"><Releases f={f} /></dd>
-              </div>
-            </dl>
-          </li>
-        ))}
-      </ul>
+      {ordered.length > 5 ? (
+        <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls="owner-faculty-rows">
+          {all ? "Show fewer" : "View all " + ordered.length + " faculty"}
+        </Disclosure>
+      ) : null}
     </div>
   );
 }

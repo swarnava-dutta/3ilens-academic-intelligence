@@ -3,11 +3,12 @@
 import { useId } from "react";
 import { useHealth } from "@/components/app-shell";
 import type { Batch, LanguageHint } from "@/lib/types";
+import { helper, label as labelCls, Select } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { batchLabel } from "../format";
 
 const LANGUAGES: { code: LanguageHint; label: string; native: string }[] = [
-  { code: "en", label: "English", native: "EN" },
+  { code: "en", label: "English", native: "English" },
   { code: "hi", label: "Hindi", native: "हिन्दी" },
   { code: "ta", label: "Tamil", native: "தமிழ்" },
   { code: "kn", label: "Kannada", native: "ಕನ್ನಡ" },
@@ -36,11 +37,11 @@ export function LanguageChips({
   }
 
   return (
-    <div className="space-y-1.5">
-      <span id={`${ids}-label`} className="block text-sm font-medium text-slate-700">
+    <div className="min-w-0 space-y-1.5">
+      <span id={`${ids}-label`} className={cn(labelCls, "block")}>
         {voice ? "Languages spoken" : "Answer language"}
       </span>
-      <div role="group" aria-labelledby={`${ids}-label`} className="flex flex-wrap gap-1.5">
+      <div role="group" aria-labelledby={`${ids}-label`} className="flex flex-wrap gap-2">
         {LANGUAGES.map(({ code, label, native }) => {
           const on = value.includes(code);
           return (
@@ -52,26 +53,24 @@ export function LanguageChips({
               onClick={() => toggle(code)}
               title={label}
               className={cn(
-                "inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors duration-150",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-60",
+                "inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-control border px-2.5 text-sm transition-colors duration-150 ease-out min-[701px]:h-8",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60",
                 on
-                  ? "border-brand-navy bg-brand-navy text-white"
-                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+                  ? "border-primary bg-primary-soft font-medium text-primary-soft-foreground"
+                  : "border-border-strong bg-surface text-fg-muted hover:bg-canvas",
               )}
             >
-              <span>{native}</span>
-              <span className={cn("font-mono text-[11px]", on ? "text-white/80" : "text-slate-500")}>{code}</span>
+              <span lang={code}>{native}</span>
+              {code !== "en" ? <span className="sr-only"> ({label})</span> : null}
             </button>
           );
         })}
       </div>
-      {voice ? (
-        <p className="text-xs text-slate-600">
-          Pick every language spoken - passed to transcription as a hint (code-mixed Hindi/English is common).
-        </p>
-      ) : (
-        <p className="text-xs text-slate-500">Passed to OCR as a hint. Indian-script accuracy not benchmarked.</p>
-      )}
+      <p className={helper}>
+        {voice
+          ? "Pick every language spoken; mixed Hindi and English is common."
+          : "Pick every script the answers are written in."}
+      </p>
     </div>
   );
 }
@@ -95,23 +94,24 @@ export function BatchSelect({
   if (!batches || batches.length < 2) {
     const label = batchLabel(batches?.[0] ?? fallback);
     return label ? (
-      <p className="text-xs text-slate-500">
-        Batch: <span className="font-medium text-slate-700">{label}</span>
-      </p>
+      <div className="space-y-1.5">
+        <span className={cn(labelCls, "block")}>Batch</span>
+        <p className="flex h-8 items-center text-sm font-medium text-heading">{label}</p>
+      </div>
     ) : null;
   }
 
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={`${ids}-batch`} className="text-sm font-medium text-slate-700">
-        Batch <span className="font-normal text-slate-400">(optional)</span>
+    <div className="min-w-0 space-y-1.5 sm:min-w-48">
+      <label htmlFor={`${ids}-batch`} className={cn(labelCls, "block")}>
+        Batch (optional)
       </label>
-      <select
+      <Select
         id={`${ids}-batch`}
         value={value ?? ""}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}
-        className="block w-full appearance-auto rounded-md border border-slate-300 bg-white h-9 px-3 pr-8 text-sm text-slate-800 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50"
+        className="max-[700px]:[&_select]:h-11 min-[701px]:[&_select]:h-8"
       >
         <option value="">Default ({batchLabel(fallback ?? batches[0]) ?? "first batch"})</option>
         {batches.map((b) => (
@@ -119,7 +119,7 @@ export function BatchSelect({
             {batchLabel(b)}
           </option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

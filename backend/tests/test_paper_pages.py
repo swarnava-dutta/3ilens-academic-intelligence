@@ -259,7 +259,7 @@ def test_a_full_180_question_paper_validates_with_a_short_warning_list(monkeypat
     assert warnings[0] == "Read 18 pages in 9 AI calls; 180 questions; answer key found for 180 of 180 MCQs."
     assert not any(w.startswith("Fix before saving") for w in warnings)
     assert len(warnings) <= 8, warnings
-    assert warnings[-1] == "Total: 180 question(s), 720 marks."
+    assert not any(w.startswith("Total:") for w in warnings)  # the count is not a warning
 
 
 def test_aggregation_keeps_single_warnings_as_written():

@@ -10,6 +10,7 @@ from datetime import datetime
 import pytest
 
 import sittings
+from attempt_scope import is_partial_counts
 from tests.test_contract import check, check_interface
 
 URGENCIES = ("on_track", "needs_attention", "at_risk")
@@ -53,19 +54,19 @@ def test_one_row_per_student_and_a_consistent_summary(seeded):
     assert summary["students"] == len(rows) == 31 and summary["sheets"] == len(cards) == 52
 
     graded = [r for r in rows if r["latest"]]
-    assert summary["graded"] == len(graded) == 30 and summary["ungraded"] == 1
+    assert summary["graded"] == len(graded) == 29 and summary["ungraded"] == 2
     counts = Counter(r["latest"]["urgency"] for r in graded)
     assert summary["urgency_counts"] == {u: counts[u] for u in URGENCIES}
     assert sum(summary["urgency_counts"].values()) == summary["graded"]
-    assert summary["urgency_counts"] == {"on_track": 10, "needs_attention": 10, "at_risk": 10}
+    assert summary["urgency_counts"] == {"on_track": 10, "needs_attention": 10, "at_risk": 9}
     owner = client.get("/api/owner/dashboard").json()
     assert owner["totals"]["students"] == summary["students"]
     assert owner["urgency_counts"] == summary["urgency_counts"]
 
     # The held sheet's student is listed once, without a graded paper, after every graded row.
-    held = next(r for r in rows if r["latest"] is None)
+    held = next(r for r in rows if r["latest"] is None and r["pending"] is not None)
     assert held["student_name"] == "Aditya Kulkarni" and held["pending"]["status"] == "HUMAN_REVIEW_REQUIRED"
-    assert rows[-1] is held and summary["held"] == 1
+    assert held in rows[-2:] and summary["held"] == 1
     assert summary["demo_students"] == 31 and summary["real_students"] == 0
     released = sum(1 for r in graded if r["latest"]["release_status"] == "RELEASED")
     assert summary["released_latest"] == released and summary["provisional_latest"] == len(graded) - released
@@ -79,18 +80,24 @@ def test_latest_previous_delta_and_spark_follow_history(seeded):
             continue
         history = client.get(f"/api/students/{row['student_ref']}/history", params={"demo": row["is_demo"]}).json()
         check(history, "HistoryEntry[]", "history")
-        papers = [h for h in history if h["input_kind"] != "voice"]
+        papers = [h for h in history if h["input_kind"] != "voice" and not is_partial_counts(h["outcome_counts"])]
         assert papers[-1]["submission_id"] == row["latest"]["submission_id"]
         assert papers[-1]["pct"] == row["latest"]["pct"] == row["spark"][-1]["pct"]
-        assert [p["submission_id"] for p in row["spark"]] == [h["submission_id"] for h in papers[-6:]]
+        anchor = papers[-1]
+        comparable_papers = [h for h in papers if h["rubric_id"] == anchor["rubric_id"] or (
+            min(h["outcome_counts"]["total_questions"], anchor["outcome_counts"]["total_questions"]) >= 45
+            and h["total_marks"] == anchor["total_marks"] and set(h["subjects"]) == set(anchor["subjects"])
+        )]
+        assert [p["submission_id"] for p in row["spark"]] == [h["submission_id"] for h in comparable_papers[-6:]]
         assert row["papers_count"] == len(papers)
         if len(papers) >= 2:
             assert row["previous"]["submission_id"] == papers[-2]["submission_id"]
             assert row["delta_pct"] == round(papers[-1]["pct"] - papers[-2]["pct"], 1)
             # Only a comparable pair (same test, or two full papers over the same subjects) is a trend.
             same_test = papers[-1]["rubric_id"] == papers[-2]["rubric_id"]
-            full = min(papers[-1]["outcome_counts"]["total_questions"], papers[-2]["outcome_counts"]["total_questions"]) >= 10
-            expected_comparable = same_test or (full and set(papers[-1]["subjects"]) == set(papers[-2]["subjects"]))
+            full = min(papers[-1]["outcome_counts"]["total_questions"], papers[-2]["outcome_counts"]["total_questions"]) >= 45
+            expected_comparable = same_test or (full and papers[-1]["total_marks"] == papers[-2]["total_marks"]
+                                                and set(papers[-1]["subjects"]) == set(papers[-2]["subjects"]))
             assert row["previous"]["comparable"] is expected_comparable
             assert row["previous"]["questions"] == papers[-2]["outcome_counts"]["total_questions"]
             if expected_comparable:
@@ -113,9 +120,9 @@ def test_latest_previous_delta_and_spark_follow_history(seeded):
     assert (summary["improving"], summary["slipping"], summary["steady"]) == (
         trends["improving"], trends["slipping"], trends["steady"],
     )
-    assert summary["with_trend"] == sum(trends.values()) == 12 and summary["improving"] == 6
+    assert summary["with_trend"] == sum(trends.values()) == 0 and summary["improving"] == 0
     different = [r for r in body["rows"] if r["previous"] and not r["previous"]["comparable"]]
-    assert summary["different_test"] == len(different) == 4
+    assert summary["different_test"] == len(different) == 15
     # A 5-question chapter test against a 12-question mixed mock is context, never "up 8.3".
     riya = _row(body, "riya-das")
     assert riya["previous"]["short_name"] == "Mock 08" and riya["delta_pct"] == 8.3 and riya["trend"] is None
@@ -136,7 +143,7 @@ def test_an_oral_check_is_graded_but_never_previous(seeded):
     tanvi = _row(_roster(client), "tanvi-shah")
     assert tanvi["latest"]["test_name"] == "NEET MCQ Practice - Mock 10 (sample)"
     assert tanvi["previous"]["test_name"] == "NEET MCQ Practice - Mock 09 (sample)"
-    assert tanvi["delta_pct"] == 4.8 and tanvi["trend"] == "steady"
+    assert tanvi["delta_pct"] == 4.8 and tanvi["trend"] is None
     assert all("Oral" not in p["test_name"] for p in tanvi["spark"])
     history = client.get("/api/students/tanvi-shah/history", params={"demo": True}).json()
     voice = [h for h in history if h["input_kind"] == "voice"]
@@ -203,7 +210,7 @@ def test_negative_marking_brief_matches_the_report(seeded):
     client = seeded
     body = _roster(client)
     profiled = [r for r in body["rows"] if r["latest"] and r["negative_marking"]]
-    assert len(profiled) == body["summary"]["negative_marking"]["profiled"] == 12
+    assert len(profiled) == body["summary"]["negative_marking"]["profiled"] == 11
     for row in profiled:
         brief = row["negative_marking"]
         report = client.get(f"/api/results/{row['latest']['submission_id']}").json()["patterns"]["negative_marking"]
@@ -279,18 +286,18 @@ def test_actions_since_latest_and_priority_tiers(seeded):
     at_risk = [r for r in body["rows"] if r["latest"] and r["latest"]["urgency"] == "at_risk"]
     assert summary["at_risk_without_action"] == sum(1 for r in at_risk if r["actions"]["since_latest"] == 0) == 9
     vikram = _row(body, "vikram-chauhan")
-    assert vikram["actions"]["since_latest"] >= 1 and vikram["priority"]["tier"] == 4
+    assert vikram["latest"] is None and vikram["actions"]["since_latest"] == 0
     assert _row(body, "aarav-sharma")["actions"] == {"count": 0, "since_latest": 0, "last": None}
 
     tiers = [r["priority"]["tier"] for r in body["rows"] if r["priority"]["tier"] is not None]
-    assert tiers == sorted(tiers) and summary["flagged"] == len(tiers) == 10
+    assert tiers == sorted(tiers) and summary["flagged"] == len(tiers) == 9
     flagged = [r for r in body["rows"] if r["priority"]["tier"] == 1]
     assert [r["latest"]["pct"] for r in flagged] == sorted(r["latest"]["pct"] for r in flagged)
     assert [r["student_name"] for r in body["rows"][:3]] == ["Priya Banerjee", "Rohan Joshi", "Student B02"]
     assert body["rows"][0]["priority"]["reason"].startswith("Biology - Genetics · ")
     assert body["rows"][0]["priority"]["reason"].endswith(" · 5-Q test · no action yet")
     pooja = _row(body, "pooja-venkat")
-    assert pooja["priority"]["reason"].startswith("Mock 10 · ") and pooja["priority"]["reason"].endswith("up 10.0 pts")
+    assert pooja["priority"]["reason"].startswith("Mock 10 · ") and "up " not in pooja["priority"]["reason"]
 
     # Logging an action moves the student from tier 1 to tier 4 and updates the summary.
     priya = body["rows"][0]
@@ -328,8 +335,9 @@ def test_scope_by_batch_test_and_demo(seeded):
     # With a test as the scope, latest is that test's sheet and previous may be another test.
     mock09 = next(t for t in client.get("/api/filters").json()["tests"] if t["name"].startswith("NEET MCQ Practice - Mock 09"))
     scoped = _roster(client, rubric_id=mock09["rubric_id"])
-    assert scoped["rows"] and all(r["latest"]["test_id"] == mock09["rubric_id"] for r in scoped["rows"])
-    assert all(r["spark"][-1]["submission_id"] == r["latest"]["submission_id"] for r in scoped["rows"])
+    assert scoped["rows"] and all(r["latest"]["test_id"] == mock09["rubric_id"] for r in scoped["rows"] if r["latest"])
+    assert all(r["spark"][-1]["submission_id"] == r["latest"]["submission_id"] for r in scoped["rows"] if r["latest"])
+    assert any(r["latest"] is None for r in scoped["rows"])
 
 
 def test_empty_database_returns_zeros(client):

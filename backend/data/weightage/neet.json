@@ -1,23 +1,78 @@
 {
   "exam": "NEET",
-  "version": "neet-matrix-illustrative-2026.11",
-  "source": "Illustrative - derived from the V5 spec sample topics; not from licensed past papers",
-  "confidence": 0.3,
-  "illustrative": true,
+  "version": "neet-pyq-2022-2026-5p",
+  "source": "Measured from NEET 2022-2026 main papers (5 papers) in the 3iLens question bank; chapter tags assigned by Claude and audited",
+  "confidence": 0.84,
+  "illustrative": false,
   "total_marks": 720.0,
-  "note": "Sample data for the PoC. Rows with a 'parent' are Genetics sub-chapters that split the 24 Genetics marks so the seeded Genetics rubric topics carry different weights; the bottom-third cut-off for over-investing flags uses the top-level chapters only. effort_hours = study hours to reach about 85% from mastery 0-40 (from_low), 40-70 (from_mid), 70-90 (from_high).",
+  "note": "Chapter frequency is the mean across the five main NEET papers from 2022 through 2026, including zero appearances. For each paper and subject, the chapter count is divided by the canonical in-syllabus question count and multiplied by 45 for Physics and Chemistry or 90 for Biology, on a 180-question basis. Average marks equal four times the average questions per paper. Duplicate and out-of-syllabus questions are excluded; questions with solution notes or review flags remain. Chapters outside the syllabus stay in the denominator but are unassigned, so chapter marks sum to about 718 of 720. Re-exams and secondary sittings are excluded. Biology includes Botany and Zoology. The top-level confidence describes frequency stability only; five papers give a typical standard error of about 0.3 questions per chapter and chapter tags carry audit and boundary uncertainty. Only measured_fields are measured chapter coefficients. Effort bands, historic error rates and chapter confidence retain their previous values where a chapter mapped to an old row. Other chapters have zero effort bands to select the existing rubric effort fallback (1 hour when absent), no historic error rate (the existing 0.5 fallback when no assessed marks exist), and the existing 0.3 confidence default; these are not measured effort estimates. Rows marked rollup retain legacy unit and seeded Genetics topic mappings with recomputed frequencies; Genetics topic slices use approximate keyword splits. Canonical syllabus rows take precedence and alone set the bottom-third cutoff and maximum chapter marks. Effort-response projections remain uncalibrated.",
   "chapters": [
     {
       "subject": "Biology",
-      "chapter": "Genetics",
+      "chapter": "Molecular Basis of Inheritance",
       "aliases": [
-        "Genetics and Evolution",
-        "Principles of Inheritance and Variation",
-        "Inheritance",
-        "Heredity"
+        "Molecular Basis",
+        "Molecular Genetics",
+        "DNA Replication",
+        "DNA Structure and Replication"
       ],
-      "avg_questions_per_paper": 6.0,
-      "avg_marks": 24.0,
+      "avg_questions_per_paper": 5.44,
+      "avg_marks": 21.76,
+      "weightage_rank": 1,
+      "effort_hours": {
+        "from_low": 6.0,
+        "from_mid": 4.0,
+        "from_high": 2.0
+      },
+      "historic_error_rate": 0.9,
+      "confidence": 0.3,
+      "parent": "Genetics"
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Biotechnology: Principles and Processes",
+      "aliases": [],
+      "avg_questions_per_paper": 5.28,
+      "avg_marks": 21.12,
+      "weightage_rank": 2,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Principles of Inheritance and Variation",
+      "aliases": [
+        "Inheritance",
+        "Heredity",
+        "Mendelian Inheritance",
+        "Mendelian Genetics",
+        "Principles of Inheritance",
+        "Monohybrid Cross",
+        "Dihybrid Cross",
+        "Test Cross",
+        "Incomplete Dominance & Codominance",
+        "Incomplete Dominance",
+        "Codominance",
+        "Incomplete Dominance and Codominance",
+        "Multiple Alleles",
+        "Sex-linked Inheritance",
+        "Sex Linked Inheritance",
+        "X-linked Inheritance",
+        "Sex-linked Disorders",
+        "Sex Determination",
+        "Chromosomal Disorders",
+        "Chromosomal Abnormalities",
+        "Aneuploidy",
+        "Down's Syndrome",
+        "Genetic Disorders"
+      ],
+      "avg_questions_per_paper": 5.25,
+      "avg_marks": 21.0,
       "weightage_rank": 3,
       "effort_hours": {
         "from_low": 9.0,
@@ -29,55 +84,26 @@
     },
     {
       "subject": "Biology",
-      "chapter": "Human Physiology",
-      "aliases": [
-        "Physiology",
-        "Animal Physiology",
-        "Human Physiology and Health"
-      ],
-      "avg_questions_per_paper": 6.5,
-      "avg_marks": 26.0,
-      "weightage_rank": 1,
+      "chapter": "Biomolecules",
+      "aliases": [],
+      "avg_questions_per_paper": 4.39,
+      "avg_marks": 17.56,
+      "weightage_rank": 4,
       "effort_hours": {
-        "from_low": 10.5,
-        "from_mid": 7.0,
-        "from_high": 3.5
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
       },
-      "historic_error_rate": 0.65,
-      "confidence": 0.3
-    },
-    {
-      "subject": "Biology",
-      "chapter": "Cell Biology",
-      "aliases": [
-        "Cell: The Unit of Life",
-        "Cell Cycle and Cell Division",
-        "Cell Structure and Function",
-        "Cell Biology and Genetics"
-      ],
-      "avg_questions_per_paper": 4.5,
-      "avg_marks": 18.0,
-      "weightage_rank": 6,
-      "effort_hours": {
-        "from_low": 7.5,
-        "from_mid": 5.0,
-        "from_high": 2.5
-      },
-      "historic_error_rate": 0.75,
+      "historic_error_rate": null,
       "confidence": 0.3
     },
     {
       "subject": "Chemistry",
-      "chapter": "Organic Chemistry",
-      "aliases": [
-        "Organic",
-        "Hydrocarbons",
-        "Organic Chemistry - Some Basic Principles and Techniques",
-        "Organic Reactions"
-      ],
-      "avg_questions_per_paper": 5.75,
-      "avg_marks": 23.0,
-      "weightage_rank": 4,
+      "chapter": "Organic Chemistry - Some Basic Principles and Techniques",
+      "aliases": [],
+      "avg_questions_per_paper": 4.27,
+      "avg_marks": 17.08,
+      "weightage_rank": 5,
       "effort_hours": {
         "from_low": 10.5,
         "from_mid": 7.0,
@@ -88,36 +114,58 @@
     },
     {
       "subject": "Biology",
-      "chapter": "Ecology",
-      "aliases": [
-        "Ecology and Environment",
-        "Environment",
-        "Ecosystem",
-        "Organisms and Populations"
-      ],
-      "avg_questions_per_paper": 3.25,
-      "avg_marks": 13.0,
-      "weightage_rank": 9,
+      "chapter": "Animal Kingdom",
+      "aliases": [],
+      "avg_questions_per_paper": 4.03,
+      "avg_marks": 16.12,
+      "weightage_rank": 6,
       "effort_hours": {
-        "from_low": 4.5,
-        "from_mid": 3.0,
-        "from_high": 1.5
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
       },
-      "historic_error_rate": 0.35,
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Morphology of Flowering Plants",
+      "aliases": [],
+      "avg_questions_per_paper": 4.01,
+      "avg_marks": 16.04,
+      "weightage_rank": 7,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Human Health and Disease",
+      "aliases": [],
+      "avg_questions_per_paper": 3.8,
+      "avg_marks": 15.2,
+      "weightage_rank": 8,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
       "confidence": 0.3
     },
     {
       "subject": "Physics",
-      "chapter": "Electrostatics",
+      "chapter": "Current Electricity",
       "aliases": [
-        "Electric Charges and Fields",
-        "Electrostatic Potential and Capacitance",
-        "Electricity",
-        "Current Electricity"
+        "Electricity"
       ],
-      "avg_questions_per_paper": 5.25,
-      "avg_marks": 21.0,
-      "weightage_rank": 5,
+      "avg_questions_per_paper": 3.65,
+      "avg_marks": 14.6,
+      "weightage_rank": 9,
       "effort_hours": {
         "from_low": 10.5,
         "from_mid": 7.0,
@@ -128,16 +176,101 @@
     },
     {
       "subject": "Biology",
-      "chapter": "Plant Physiology",
-      "aliases": [
-        "Photosynthesis",
-        "Photosynthesis in Higher Plants",
-        "Respiration in Plants",
-        "Plant Growth and Development"
-      ],
-      "avg_questions_per_paper": 4.25,
-      "avg_marks": 17.0,
-      "weightage_rank": 8,
+      "chapter": "Cell: The Unit of Life",
+      "aliases": [],
+      "avg_questions_per_paper": 3.62,
+      "avg_marks": 14.48,
+      "weightage_rank": 10,
+      "effort_hours": {
+        "from_low": 7.5,
+        "from_mid": 5.0,
+        "from_high": 2.5
+      },
+      "historic_error_rate": 0.75,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Human Reproduction",
+      "aliases": [],
+      "avg_questions_per_paper": 3.61,
+      "avg_marks": 14.44,
+      "weightage_rank": 11,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Cell Cycle and Cell Division",
+      "aliases": [],
+      "avg_questions_per_paper": 3.49,
+      "avg_marks": 13.96,
+      "weightage_rank": 12,
+      "effort_hours": {
+        "from_low": 7.5,
+        "from_mid": 5.0,
+        "from_high": 2.5
+      },
+      "historic_error_rate": 0.75,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Biodiversity and Conservation",
+      "aliases": [],
+      "avg_questions_per_paper": 3.38,
+      "avg_marks": 13.52,
+      "weightage_rank": 13,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Organisms and Populations",
+      "aliases": [],
+      "avg_questions_per_paper": 3.27,
+      "avg_marks": 13.08,
+      "weightage_rank": 14,
+      "effort_hours": {
+        "from_low": 4.5,
+        "from_mid": 3.0,
+        "from_high": 1.5
+      },
+      "historic_error_rate": 0.35,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Structural Organisation in Animals",
+      "aliases": [],
+      "avg_questions_per_paper": 3.23,
+      "avg_marks": 12.92,
+      "weightage_rank": 15,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Plant Growth and Development",
+      "aliases": [],
+      "avg_questions_per_paper": 3.19,
+      "avg_marks": 12.76,
+      "weightage_rank": 16,
       "effort_hours": {
         "from_low": 7.5,
         "from_mid": 5.0,
@@ -145,6 +278,1124 @@
       },
       "historic_error_rate": 0.5,
       "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Chemical Bonding and Molecular Structure",
+      "aliases": [
+        "Chemical Bonding",
+        "Bonding",
+        "Molecular Structure"
+      ],
+      "avg_questions_per_paper": 3.16,
+      "avg_marks": 12.64,
+      "weightage_rank": 17,
+      "effort_hours": {
+        "from_low": 7.5,
+        "from_mid": 5.0,
+        "from_high": 2.5
+      },
+      "historic_error_rate": 0.5,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Coordination Compounds",
+      "aliases": [],
+      "avg_questions_per_paper": 2.93,
+      "avg_marks": 11.72,
+      "weightage_rank": 18,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Units and Measurement",
+      "aliases": [],
+      "avg_questions_per_paper": 2.89,
+      "avg_marks": 11.56,
+      "weightage_rank": 19,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Photosynthesis in Higher Plants",
+      "aliases": [
+        "Photosynthesis"
+      ],
+      "avg_questions_per_paper": 2.83,
+      "avg_marks": 11.32,
+      "weightage_rank": 20,
+      "effort_hours": {
+        "from_low": 7.5,
+        "from_mid": 5.0,
+        "from_high": 2.5
+      },
+      "historic_error_rate": 0.5,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Aldehydes, Ketones and Carboxylic Acids",
+      "aliases": [],
+      "avg_questions_per_paper": 2.7,
+      "avg_marks": 10.8,
+      "weightage_rank": 21,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Semiconductor Electronics: Materials, Devices and Simple Circuits",
+      "aliases": [],
+      "avg_questions_per_paper": 2.69,
+      "avg_marks": 10.76,
+      "weightage_rank": 22,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Plant Kingdom",
+      "aliases": [],
+      "avg_questions_per_paper": 2.67,
+      "avg_marks": 10.68,
+      "weightage_rank": 23,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "The d- and f-Block Elements",
+      "aliases": [],
+      "avg_questions_per_paper": 2.64,
+      "avg_marks": 10.56,
+      "weightage_rank": 24,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Sexual Reproduction in Flowering Plants",
+      "aliases": [],
+      "avg_questions_per_paper": 2.62,
+      "avg_marks": 10.48,
+      "weightage_rank": 25,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Biotechnology and its Applications",
+      "aliases": [],
+      "avg_questions_per_paper": 2.6,
+      "avg_marks": 10.4,
+      "weightage_rank": 26,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Evolution",
+      "aliases": [],
+      "avg_questions_per_paper": 2.58,
+      "avg_marks": 10.32,
+      "weightage_rank": 27,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Amines",
+      "aliases": [],
+      "avg_questions_per_paper": 2.55,
+      "avg_marks": 10.2,
+      "weightage_rank": 28,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Chemical Kinetics",
+      "aliases": [],
+      "avg_questions_per_paper": 2.53,
+      "avg_marks": 10.12,
+      "weightage_rank": 29,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "System of Particles and Rotational Motion",
+      "aliases": [
+        "Rotational Motion"
+      ],
+      "avg_questions_per_paper": 2.51,
+      "avg_marks": 10.04,
+      "weightage_rank": 30,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Electrostatic Potential and Capacitance",
+      "aliases": [],
+      "avg_questions_per_paper": 2.48,
+      "avg_marks": 9.92,
+      "weightage_rank": 31,
+      "effort_hours": {
+        "from_low": 10.5,
+        "from_mid": 7.0,
+        "from_high": 3.5
+      },
+      "historic_error_rate": 0.95,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "The p-Block Elements",
+      "aliases": [],
+      "avg_questions_per_paper": 2.44,
+      "avg_marks": 9.76,
+      "weightage_rank": 32,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Equilibrium",
+      "aliases": [],
+      "avg_questions_per_paper": 2.43,
+      "avg_marks": 9.72,
+      "weightage_rank": 33,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Alcohols, Phenols and Ethers",
+      "aliases": [],
+      "avg_questions_per_paper": 2.36,
+      "avg_marks": 9.44,
+      "weightage_rank": 34,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Moving Charges and Magnetism",
+      "aliases": [],
+      "avg_questions_per_paper": 2.34,
+      "avg_marks": 9.36,
+      "weightage_rank": 35,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Ray Optics and Optical Instruments",
+      "aliases": [],
+      "avg_questions_per_paper": 2.31,
+      "avg_marks": 9.24,
+      "weightage_rank": 36,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Ecosystem",
+      "aliases": [],
+      "avg_questions_per_paper": 2.24,
+      "avg_marks": 8.96,
+      "weightage_rank": 37,
+      "effort_hours": {
+        "from_low": 4.5,
+        "from_mid": 3.0,
+        "from_high": 1.5
+      },
+      "historic_error_rate": 0.35,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Reproductive Health",
+      "aliases": [],
+      "avg_questions_per_paper": 2.22,
+      "avg_marks": 8.88,
+      "weightage_rank": 38,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Electrochemistry",
+      "aliases": [],
+      "avg_questions_per_paper": 2.19,
+      "avg_marks": 8.76,
+      "weightage_rank": 39,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Alternating Current",
+      "aliases": [],
+      "avg_questions_per_paper": 2.11,
+      "avg_marks": 8.44,
+      "weightage_rank": 40,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Chemical Thermodynamics",
+      "aliases": [],
+      "avg_questions_per_paper": 2.08,
+      "avg_marks": 8.32,
+      "weightage_rank": 41,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Motion in a Straight Line",
+      "aliases": [],
+      "avg_questions_per_paper": 1.94,
+      "avg_marks": 7.76,
+      "weightage_rank": 42,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Structure of Atom",
+      "aliases": [],
+      "avg_questions_per_paper": 1.9,
+      "avg_marks": 7.6,
+      "weightage_rank": 43,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Solutions",
+      "aliases": [],
+      "avg_questions_per_paper": 1.85,
+      "avg_marks": 7.4,
+      "weightage_rank": 44,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Some Basic Concepts of Chemistry",
+      "aliases": [],
+      "avg_questions_per_paper": 1.83,
+      "avg_marks": 7.32,
+      "weightage_rank": 45,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Body Fluids and Circulation",
+      "aliases": [],
+      "avg_questions_per_paper": 1.82,
+      "avg_marks": 7.28,
+      "weightage_rank": 46,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Respiration in Plants",
+      "aliases": [],
+      "avg_questions_per_paper": 1.82,
+      "avg_marks": 7.28,
+      "weightage_rank": 47,
+      "effort_hours": {
+        "from_low": 7.5,
+        "from_mid": 5.0,
+        "from_high": 2.5
+      },
+      "historic_error_rate": 0.5,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Chemical Coordination and Integration",
+      "aliases": [],
+      "avg_questions_per_paper": 1.79,
+      "avg_marks": 7.16,
+      "weightage_rank": 48,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Dual Nature of Radiation and Matter",
+      "aliases": [],
+      "avg_questions_per_paper": 1.73,
+      "avg_marks": 6.92,
+      "weightage_rank": 49,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Electromagnetic Waves",
+      "aliases": [],
+      "avg_questions_per_paper": 1.73,
+      "avg_marks": 6.92,
+      "weightage_rank": 50,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Classification of Elements and Periodicity in Properties",
+      "aliases": [],
+      "avg_questions_per_paper": 1.65,
+      "avg_marks": 6.6,
+      "weightage_rank": 51,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Locomotion and Movement",
+      "aliases": [],
+      "avg_questions_per_paper": 1.64,
+      "avg_marks": 6.56,
+      "weightage_rank": 52,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Excretory Products and their Elimination",
+      "aliases": [],
+      "avg_questions_per_paper": 1.61,
+      "avg_marks": 6.44,
+      "weightage_rank": 53,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Breathing and Exchange of Gases",
+      "aliases": [],
+      "avg_questions_per_paper": 1.61,
+      "avg_marks": 6.44,
+      "weightage_rank": 54,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Hydrocarbons",
+      "aliases": [],
+      "avg_questions_per_paper": 1.58,
+      "avg_marks": 6.32,
+      "weightage_rank": 55,
+      "effort_hours": {
+        "from_low": 10.5,
+        "from_mid": 7.0,
+        "from_high": 3.5
+      },
+      "historic_error_rate": 0.9,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Anatomy of Flowering Plants",
+      "aliases": [],
+      "avg_questions_per_paper": 1.57,
+      "avg_marks": 6.28,
+      "weightage_rank": 56,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Haloalkanes and Haloarenes",
+      "aliases": [],
+      "avg_questions_per_paper": 1.57,
+      "avg_marks": 6.28,
+      "weightage_rank": 57,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Laws of Motion",
+      "aliases": [],
+      "avg_questions_per_paper": 1.54,
+      "avg_marks": 6.16,
+      "weightage_rank": 58,
+      "effort_hours": {
+        "from_low": 12.0,
+        "from_mid": 8.0,
+        "from_high": 4.0
+      },
+      "historic_error_rate": 0.65,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Oscillations",
+      "aliases": [],
+      "avg_questions_per_paper": 1.54,
+      "avg_marks": 6.16,
+      "weightage_rank": 59,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Work, Energy and Power",
+      "aliases": [],
+      "avg_questions_per_paper": 1.54,
+      "avg_marks": 6.16,
+      "weightage_rank": 60,
+      "effort_hours": {
+        "from_low": 12.0,
+        "from_mid": 8.0,
+        "from_high": 4.0
+      },
+      "historic_error_rate": 0.65,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Wave Optics",
+      "aliases": [],
+      "avg_questions_per_paper": 1.54,
+      "avg_marks": 6.16,
+      "weightage_rank": 61,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Gravitation",
+      "aliases": [],
+      "avg_questions_per_paper": 1.53,
+      "avg_marks": 6.12,
+      "weightage_rank": 62,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Atoms",
+      "aliases": [],
+      "avg_questions_per_paper": 1.53,
+      "avg_marks": 6.12,
+      "weightage_rank": 63,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Microbes in Human Welfare",
+      "aliases": [],
+      "avg_questions_per_paper": 1.39,
+      "avg_marks": 5.56,
+      "weightage_rank": 64,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Biological Classification",
+      "aliases": [],
+      "avg_questions_per_paper": 1.39,
+      "avg_marks": 5.56,
+      "weightage_rank": 65,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Mechanical Properties of Fluids",
+      "aliases": [],
+      "avg_questions_per_paper": 1.35,
+      "avg_marks": 5.4,
+      "weightage_rank": 66,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Biomolecules (Chemistry)",
+      "aliases": [],
+      "avg_questions_per_paper": 1.27,
+      "avg_marks": 5.08,
+      "weightage_rank": 67,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Kinetic Theory",
+      "aliases": [],
+      "avg_questions_per_paper": 1.16,
+      "avg_marks": 4.64,
+      "weightage_rank": 68,
+      "effort_hours": {
+        "from_low": 9.0,
+        "from_mid": 6.0,
+        "from_high": 3.0
+      },
+      "historic_error_rate": 0.85,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Electromagnetic Induction",
+      "aliases": [],
+      "avg_questions_per_paper": 1.14,
+      "avg_marks": 4.56,
+      "weightage_rank": 69,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Neural Control and Coordination",
+      "aliases": [],
+      "avg_questions_per_paper": 0.99,
+      "avg_marks": 3.96,
+      "weightage_rank": 70,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Electric Charges and Fields",
+      "aliases": [],
+      "avg_questions_per_paper": 0.97,
+      "avg_marks": 3.88,
+      "weightage_rank": 71,
+      "effort_hours": {
+        "from_low": 10.5,
+        "from_mid": 7.0,
+        "from_high": 3.5
+      },
+      "historic_error_rate": 0.95,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Mechanical Properties of Solids",
+      "aliases": [],
+      "avg_questions_per_paper": 0.94,
+      "avg_marks": 3.76,
+      "weightage_rank": 72,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Waves",
+      "aliases": [],
+      "avg_questions_per_paper": 0.78,
+      "avg_marks": 3.12,
+      "weightage_rank": 73,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Thermodynamics",
+      "aliases": [
+        "Thermal Physics",
+        "Heat and Thermodynamics",
+        "Kinetic Theory"
+      ],
+      "avg_questions_per_paper": 0.77,
+      "avg_marks": 3.08,
+      "weightage_rank": 74,
+      "effort_hours": {
+        "from_low": 9.0,
+        "from_mid": 6.0,
+        "from_high": 3.0
+      },
+      "historic_error_rate": 0.85,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Nuclei",
+      "aliases": [],
+      "avg_questions_per_paper": 0.77,
+      "avg_marks": 3.08,
+      "weightage_rank": 75,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Magnetism and Matter",
+      "aliases": [],
+      "avg_questions_per_paper": 0.73,
+      "avg_marks": 2.92,
+      "weightage_rank": 76,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Redox Reactions",
+      "aliases": [],
+      "avg_questions_per_paper": 0.63,
+      "avg_marks": 2.52,
+      "weightage_rank": 77,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "The Living World",
+      "aliases": [],
+      "avg_questions_per_paper": 0.61,
+      "avg_marks": 2.44,
+      "weightage_rank": 78,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Motion in a Plane",
+      "aliases": [],
+      "avg_questions_per_paper": 0.56,
+      "avg_marks": 2.24,
+      "weightage_rank": 79,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Thermal Properties of Matter",
+      "aliases": [],
+      "avg_questions_per_paper": 0.2,
+      "avg_marks": 0.8,
+      "weightage_rank": 80,
+      "effort_hours": {
+        "from_low": 0.0,
+        "from_mid": 0.0,
+        "from_high": 0.0
+      },
+      "historic_error_rate": null,
+      "confidence": 0.3
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Genetics",
+      "aliases": [
+        "Genetics and Evolution",
+        "Principles of Inheritance and Variation",
+        "Inheritance",
+        "Heredity"
+      ],
+      "avg_questions_per_paper": 10.69,
+      "avg_marks": 42.76,
+      "weightage_rank": 1,
+      "effort_hours": {
+        "from_low": 9.0,
+        "from_mid": 6.0,
+        "from_high": 3.0
+      },
+      "historic_error_rate": 0.9,
+      "confidence": 0.3,
+      "rollup": true
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Human Physiology",
+      "aliases": [
+        "Physiology",
+        "Animal Physiology",
+        "Human Physiology and Health"
+      ],
+      "avg_questions_per_paper": 9.46,
+      "avg_marks": 37.84,
+      "weightage_rank": 2,
+      "effort_hours": {
+        "from_low": 10.5,
+        "from_mid": 7.0,
+        "from_high": 3.5
+      },
+      "historic_error_rate": 0.65,
+      "confidence": 0.3,
+      "rollup": true
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Cell Biology",
+      "aliases": [
+        "Cell: The Unit of Life",
+        "Cell Cycle and Cell Division",
+        "Cell Structure and Function",
+        "Cell Biology and Genetics"
+      ],
+      "avg_questions_per_paper": 7.11,
+      "avg_marks": 28.44,
+      "weightage_rank": 5,
+      "effort_hours": {
+        "from_low": 7.5,
+        "from_mid": 5.0,
+        "from_high": 2.5
+      },
+      "historic_error_rate": 0.75,
+      "confidence": 0.3,
+      "rollup": true
+    },
+    {
+      "subject": "Chemistry",
+      "chapter": "Organic Chemistry",
+      "aliases": [
+        "Organic",
+        "Hydrocarbons",
+        "Organic Chemistry - Some Basic Principles and Techniques",
+        "Organic Reactions"
+      ],
+      "avg_questions_per_paper": 5.85,
+      "avg_marks": 23.4,
+      "weightage_rank": 7,
+      "effort_hours": {
+        "from_low": 10.5,
+        "from_mid": 7.0,
+        "from_high": 3.5
+      },
+      "historic_error_rate": 0.9,
+      "confidence": 0.3,
+      "rollup": true
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Ecology",
+      "aliases": [
+        "Ecology and Environment",
+        "Environment",
+        "Ecosystem",
+        "Organisms and Populations"
+      ],
+      "avg_questions_per_paper": 5.51,
+      "avg_marks": 22.04,
+      "weightage_rank": 8,
+      "effort_hours": {
+        "from_low": 4.5,
+        "from_mid": 3.0,
+        "from_high": 1.5
+      },
+      "historic_error_rate": 0.35,
+      "confidence": 0.3,
+      "rollup": true
+    },
+    {
+      "subject": "Physics",
+      "chapter": "Electrostatics",
+      "aliases": [
+        "Electric Charges and Fields",
+        "Electrostatic Potential and Capacitance",
+        "Electricity",
+        "Current Electricity"
+      ],
+      "avg_questions_per_paper": 7.1,
+      "avg_marks": 28.4,
+      "weightage_rank": 6,
+      "effort_hours": {
+        "from_low": 10.5,
+        "from_mid": 7.0,
+        "from_high": 3.5
+      },
+      "historic_error_rate": 0.95,
+      "confidence": 0.3,
+      "rollup": true
+    },
+    {
+      "subject": "Biology",
+      "chapter": "Plant Physiology",
+      "aliases": [
+        "Photosynthesis",
+        "Photosynthesis in Higher Plants",
+        "Respiration in Plants",
+        "Plant Growth and Development"
+      ],
+      "avg_questions_per_paper": 7.85,
+      "avg_marks": 31.4,
+      "weightage_rank": 4,
+      "effort_hours": {
+        "from_low": 7.5,
+        "from_mid": 5.0,
+        "from_high": 2.5
+      },
+      "historic_error_rate": 0.5,
+      "confidence": 0.3,
+      "rollup": true
     },
     {
       "subject": "Physics",
@@ -156,35 +1407,17 @@
         "Rotational Motion",
         "Newtonian Mechanics"
       ],
-      "avg_questions_per_paper": 6.25,
-      "avg_marks": 25.0,
-      "weightage_rank": 2,
+      "avg_questions_per_paper": 8.1,
+      "avg_marks": 32.4,
+      "weightage_rank": 3,
       "effort_hours": {
         "from_low": 12.0,
         "from_mid": 8.0,
         "from_high": 4.0
       },
       "historic_error_rate": 0.65,
-      "confidence": 0.3
-    },
-    {
-      "subject": "Physics",
-      "chapter": "Thermodynamics",
-      "aliases": [
-        "Thermal Physics",
-        "Heat and Thermodynamics",
-        "Kinetic Theory"
-      ],
-      "avg_questions_per_paper": 3.0,
-      "avg_marks": 12.0,
-      "weightage_rank": 10,
-      "effort_hours": {
-        "from_low": 9.0,
-        "from_mid": 6.0,
-        "from_high": 3.0
-      },
-      "historic_error_rate": 0.85,
-      "confidence": 0.3
+      "confidence": 0.3,
+      "rollup": true
     },
     {
       "subject": "Chemistry",
@@ -194,16 +1427,17 @@
         "Bonding",
         "Molecular Structure"
       ],
-      "avg_questions_per_paper": 4.25,
-      "avg_marks": 17.0,
-      "weightage_rank": 7,
+      "avg_questions_per_paper": 3.16,
+      "avg_marks": 12.64,
+      "weightage_rank": 9,
       "effort_hours": {
         "from_low": 7.5,
         "from_mid": 5.0,
         "from_high": 2.5
       },
       "historic_error_rate": 0.5,
-      "confidence": 0.3
+      "confidence": 0.3,
+      "rollup": true
     },
     {
       "subject": "Biology",
@@ -216,16 +1450,17 @@
         "Dihybrid Cross",
         "Test Cross"
       ],
-      "avg_questions_per_paper": 1.5,
-      "avg_marks": 6.0,
-      "weightage_rank": 12,
+      "avg_questions_per_paper": 0.77,
+      "avg_marks": 3.08,
+      "weightage_rank": 13,
       "effort_hours": {
         "from_low": 3.0,
         "from_mid": 2.0,
         "from_high": 1.0
       },
       "historic_error_rate": 0.6,
-      "confidence": 0.3
+      "confidence": 0.3,
+      "rollup": true
     },
     {
       "subject": "Biology",
@@ -237,37 +1472,17 @@
         "Incomplete Dominance and Codominance",
         "Multiple Alleles"
       ],
-      "avg_questions_per_paper": 0.75,
-      "avg_marks": 3.0,
-      "weightage_rank": 15,
+      "avg_questions_per_paper": 0.56,
+      "avg_marks": 2.24,
+      "weightage_rank": 14,
       "effort_hours": {
         "from_low": 4.5,
         "from_mid": 3.0,
         "from_high": 1.5
       },
       "historic_error_rate": 0.8,
-      "confidence": 0.3
-    },
-    {
-      "subject": "Biology",
-      "chapter": "Molecular Basis of Inheritance",
-      "parent": "Genetics",
-      "aliases": [
-        "Molecular Basis",
-        "Molecular Genetics",
-        "DNA Replication",
-        "DNA Structure and Replication"
-      ],
-      "avg_questions_per_paper": 2.0,
-      "avg_marks": 8.0,
-      "weightage_rank": 11,
-      "effort_hours": {
-        "from_low": 6.0,
-        "from_mid": 4.0,
-        "from_high": 2.0
-      },
-      "historic_error_rate": 0.9,
-      "confidence": 0.3
+      "confidence": 0.3,
+      "rollup": true
     },
     {
       "subject": "Biology",
@@ -279,16 +1494,17 @@
         "Sex-linked Disorders",
         "Sex Determination"
       ],
-      "avg_questions_per_paper": 1.0,
-      "avg_marks": 4.0,
-      "weightage_rank": 13,
+      "avg_questions_per_paper": 1.03,
+      "avg_marks": 4.12,
+      "weightage_rank": 12,
       "effort_hours": {
         "from_low": 4.5,
         "from_mid": 3.0,
         "from_high": 1.5
       },
       "historic_error_rate": 0.75,
-      "confidence": 0.3
+      "confidence": 0.3,
+      "rollup": true
     },
     {
       "subject": "Biology",
@@ -300,19 +1516,20 @@
         "Down's Syndrome",
         "Genetic Disorders"
       ],
-      "avg_questions_per_paper": 0.75,
-      "avg_marks": 3.0,
-      "weightage_rank": 14,
+      "avg_questions_per_paper": 0.43,
+      "avg_marks": 1.72,
+      "weightage_rank": 15,
       "effort_hours": {
         "from_low": 3.0,
         "from_mid": 2.0,
         "from_high": 1.0
       },
       "historic_error_rate": 0.5,
-      "confidence": 0.3
+      "confidence": 0.3,
+      "rollup": true
     }
   ],
-  "syllabus_note": "NEET-UG syllabus (NMC, 2024 onwards) as NCERT Class 11-12 chapter names: the rationalised editions plus The p-Block Elements, which NEET still examines; Biology holds the Botany and Zoology chapters. Names only, no weightage (no reliable per-chapter figure). The printed-MCQ reader picks each question's chapter from this list; a name that is a 'chapters' row or one of its aliases takes that row's weightage, any other falls back to the subject share. Topics are keyed by name, so Chemistry's thermodynamics and biomolecules chapters are named 'Chemical Thermodynamics' and 'Biomolecules (Chemistry)'.",
+  "syllabus_note": "NEET-UG syllabus (NMC, 2024 onwards) as NCERT Class 11-12 chapter names: the rationalised editions plus The p-Block Elements, which NEET still examines; Biology includes Botany and Zoology. Each of the 80 syllabus names has its own measured weightage row. Chemistry's thermodynamics and biomolecules chapters are named 'Chemical Thermodynamics' and 'Biomolecules (Chemistry)' to distinguish subjects.",
   "syllabus": {
     "Physics": [
       "Units and Measurement",
@@ -400,5 +1617,24 @@
       "Ecosystem",
       "Biodiversity and Conservation"
     ]
+  },
+  "measured_fields": [
+    "avg_questions_per_paper",
+    "avg_marks",
+    "weightage_rank"
+  ],
+  "window": {
+    "label": "NEET 2022-2026 main papers (5)",
+    "start_year": 2022,
+    "end_year": 2026,
+    "paper_count": 5,
+    "papers": [
+      "neet-2022-phase-1",
+      "neet-2023",
+      "neet-2024",
+      "neet-2025",
+      "neet-2026"
+    ],
+    "normalised_questions_per_paper": 180
   }
 }

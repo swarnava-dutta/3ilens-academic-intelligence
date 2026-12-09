@@ -1,6 +1,32 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 import type { Submission } from "./types";
+
+/**
+ * tailwind-merge told about the theme in globals.css, so `text-dense` is merged as a font size (not
+ * dropped as a text colour next to `text-fg-muted`), `rounded-panel` / `shadow-overlay` replace other
+ * radii and shadows, and `px-gutter` / `max-w-app` replace other paddings and widths. Colours need no
+ * entry: any other `text-*`, `bg-*` or `border-*` name is read as a colour. Add new size, radius,
+ * shadow, spacing or container tokens here too.
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      text: ["hero", "figure", "title", "dense"],
+      radius: ["tag", "control", "panel", "band"],
+      shadow: ["panel", "overlay", "dialog"],
+      spacing: ["gutter"],
+      container: ["app", "reading"],
+    },
+    // The surface gradients in globals.css (`bg-rail`, `bg-panel` ...) are background images, so they
+    // sit beside a `bg-<colour>` instead of replacing it.
+    classGroups: {
+      "bg-image": [
+        { bg: ["app", "rail", "nav-active", "summary", "kpi", "tab-active", "panel", "panel-plan", "primary-gradient", "track", "track-lime", "avatar"] },
+      ],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

@@ -16,7 +16,7 @@ export class ReportErrorBoundary extends Component<{ children: ReactNode }, { er
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Student Intelligence Report failed to render", error, info.componentStack);
+    console.error("Student report failed to render", error, info.componentStack);
   }
 
   render() {

@@ -2,8 +2,9 @@
 
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { Modal, btnPrimary, btnSecondary, inputClass } from "@/components/report/dialog";
+import { Modal } from "@/components/report/dialog";
 import { Popover } from "@/components/shared/popover";
+import { btn, field, focusRing, label as labelClass } from "@/components/ui/styles";
 import type { RosterSummary, RosterTopic, Urgency } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { WEAK_MASTERY } from "./format";
@@ -11,8 +12,7 @@ import { SORT_LABELS, type ReleaseFilter, type RosterParams, type RosterSort, ty
 
 export type ParamUpdate = Record<string, string | null>;
 
-const selectClass =
-  "h-10 min-w-0 rounded-md border border-slate-300 bg-white px-2 text-sm text-slate-800 focus-visible:border-brand-cyan sm:h-9";
+const selectClass = cn(field, "w-auto px-2");
 
 type Segment = { key: string; label: string; count: number; checked: boolean; apply: ParamUpdate };
 type SegmentCounts = ReturnType<typeof segmentCounts>;
@@ -66,16 +66,16 @@ function FilterFields({
   return (
     <div className="space-y-3">
       <div className="space-y-1">
-        <label htmlFor={`${idPrefix}-topic`} className="text-sm font-medium text-slate-700">
-          Weak topic <span className="font-normal text-slate-500">(latest paper below {WEAK_MASTERY}%)</span>
+        <label htmlFor={`${idPrefix}-topic`} className={labelClass}>
+          Weak chapter (latest paper below {WEAK_MASTERY}%)
         </label>
         <select
           id={`${idPrefix}-topic`}
-          className={cn(inputClass, "h-10")}
+          className={field}
           value={params.topic ?? ""}
           onChange={(e) => onChange({ topic: e.target.value || null })}
         >
-          <option value="">Any topic</option>
+          <option value="">Any chapter</option>
           {names.map((t) => (
             <option key={t} value={t}>
               {t}
@@ -84,12 +84,12 @@ function FilterFields({
         </select>
       </div>
       <div className="space-y-1">
-        <label htmlFor={`${idPrefix}-release`} className="text-sm font-medium text-slate-700">
+        <label htmlFor={`${idPrefix}-release`} className={labelClass}>
           Release
         </label>
         <select
           id={`${idPrefix}-release`}
-          className={cn(inputClass, "h-10")}
+          className={field}
           value={params.release ?? ""}
           onChange={(e) => onChange({ release: (e.target.value as ReleaseFilter) || null })}
         >
@@ -161,64 +161,72 @@ export function RosterToolbar({
   const mobileExtra = extra + (params.sort !== "priority" ? 1 : 0);
 
   return (
-    <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between print:hidden">
-      <div>
-        <div
-          role="group"
-          aria-label="Students by status"
-          className="inline-flex flex-wrap gap-0.5 rounded-md border border-slate-200 bg-white p-0.5"
-        >
-          {segments(summary, counts, params).map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              aria-pressed={s.checked}
-              onClick={() => onChange(s.apply)}
-              className={cn(
-                "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-2.5 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-cyan",
-                s.checked ? "bg-brand-navy text-white" : "text-slate-600 hover:bg-slate-50 hover:text-brand-navy",
-              )}
-            >
-              {s.label}
-              <span className={cn("tabular-nums", s.checked ? "text-white/80" : "text-slate-500")}>{s.count}</span>
-            </button>
-          ))}
-        </div>
+    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between print:hidden">
+      <div
+        role="group"
+        aria-label="Students by status"
+        className="grid max-w-full grid-cols-2 gap-1 self-stretch rounded-control border border-tab-border bg-tab p-0.5 sm:flex sm:flex-wrap sm:self-start"
+      >
+        {segments(summary, counts, params).map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            aria-pressed={s.checked}
+            onClick={() => onChange(s.apply)}
+            className={cn(
+              "inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border px-2.5 text-sm font-semibold transition-colors duration-150 ease-out sm:h-8 sm:justify-start",
+              "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus",
+              s.checked
+                ? "border-transparent bg-tab-active text-white shadow-[inset_0_-3px_0_var(--color-tab-underline)]"
+                : "border-transparent text-heading hover:border-tab-border hover:bg-accent-50",
+            )}
+          >
+            {s.label}
+            <span className={cn("tabular-nums font-normal", s.checked ? "text-on-ink-muted" : "text-fg-muted")}>{s.count}</span>
+          </button>
+        ))}
       </div>
 
       <div className="flex min-w-0 items-center gap-2">
-        <label className="relative min-w-0 flex-1 lg:w-56 lg:flex-none">
+        <label className="relative min-w-0 flex-1 xl:w-56 xl:flex-none">
           <span className="sr-only">Search by name or roll number</span>
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-fg-muted"
+            strokeWidth={1.75}
+            aria-hidden
+          />
           <input
             type="search"
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="Name or roll no."
-            className="h-10 w-full rounded-md border border-slate-300 bg-white pr-8 pl-8 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-cyan focus:ring-2 focus:ring-brand-cyan/30 focus:outline-none sm:h-9"
+            className={cn(field, "pr-9 pl-8 [&::-webkit-search-cancel-button]:hidden")}
           />
           {text ? (
             <button
               type="button"
               onClick={() => setText("")}
               aria-label="Clear search"
-              className="absolute top-1/2 right-1 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-md text-slate-400 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-brand-cyan"
+              className={cn(
+                "absolute top-1/2 right-0.5 grid size-9 -translate-y-1/2 place-items-center rounded-control text-fg-muted hover:text-heading sm:size-8",
+                focusRing,
+              )}
             >
-              <X className="h-4 w-4" aria-hidden />
+              <X className="size-4" strokeWidth={1.75} aria-hidden />
             </button>
           ) : null}
         </label>
 
-        <label className="hidden items-center gap-1.5 sm:flex">
-          <span className="text-[13px] text-slate-500">Sort</span>
+        <label className="hidden items-center gap-2 sm:flex">
+          <span className="text-xs font-bold text-heading">Sort</span>
           <SortSelect params={params} onChange={onChange} id={`${ids}-sort`} />
         </label>
 
         <div className="hidden sm:block">
           <Popover
             label={<span>More filters{extra ? ` (${extra})` : ""}</span>}
-            icon={<SlidersHorizontal className="h-4 w-4" aria-hidden />}
-            buttonClassName={cn(btnSecondary, "px-3", extra > 0 && "border-brand-cyan text-brand-navy")}
+            icon={<SlidersHorizontal className="size-4" strokeWidth={1.75} aria-hidden />}
+            buttonClassName={cn(btn.secondary, extra > 0 && "border-primary bg-primary-soft text-primary-soft-foreground")}
             panelClassName="w-72 p-3"
           >
             <FilterFields params={params} topics={topics} onChange={onChange} idPrefix={`${ids}-pop`} />
@@ -228,24 +236,24 @@ export function RosterToolbar({
         <button
           type="button"
           onClick={() => setSheet(true)}
-          className={cn(btnSecondary, "h-10 shrink-0 px-3 sm:hidden", mobileExtra > 0 && "border-brand-cyan text-brand-navy")}
+          className={cn(btn.secondary, "shrink-0 sm:hidden", mobileExtra > 0 && "border-primary bg-primary-soft text-primary-soft-foreground")}
         >
-          <SlidersHorizontal className="h-4 w-4" aria-hidden />
+          <SlidersHorizontal className="size-4" strokeWidth={1.75} aria-hidden />
           Filters{mobileExtra ? ` (${mobileExtra})` : ""}
         </button>
       </div>
 
-      <Modal open={sheet} onClose={() => setSheet(false)} title="Sort and filter" eyebrow="Students">
+      <Modal open={sheet} onClose={() => setSheet(false)} title="Sort and filter students">
         <div className="space-y-3">
           <div className="space-y-1">
-            <label htmlFor={`${ids}-msort`} className="text-sm font-medium text-slate-700">
+            <label htmlFor={`${ids}-msort`} className={labelClass}>
               Sort
             </label>
             <SortSelect params={params} onChange={onChange} id={`${ids}-msort`} className="w-full" />
           </div>
           <FilterFields params={params} topics={topics} onChange={onChange} idPrefix={`${ids}-sheet`} />
           <div className="flex justify-end pt-1">
-            <button type="button" className={btnPrimary} onClick={() => setSheet(false)}>
+            <button type="button" className={btn.primary} onClick={() => setSheet(false)}>
               Show students
             </button>
           </div>

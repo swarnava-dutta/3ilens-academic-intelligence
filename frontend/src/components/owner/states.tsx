@@ -1,43 +1,42 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { IllustrativePill } from "@/components/shared/illustrative-pill";
+import { PageHeader as UiPageHeader } from "@/components/ui/page-header";
+import { Panel as UiPanel } from "@/components/ui/panel";
+import type { IconProp } from "@/components/ui/icon";
+import { Tag } from "@/components/ui/tag";
+import { ErrorState, PanelSkeleton } from "@/components/ui/states";
+import { btn, focusRing as uiFocusRing, th } from "@/components/ui/styles";
 import { errorCode, errorMessage, errorStatus } from "@/lib/api";
-import { cn } from "@/lib/utils";
 
-/** Focus ring shared by every control on the owner / integrations / journey pages (cyan-600: 3.8:1 on white). */
-export const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan-600";
+/** Focus ring shared by every control on the owner / integrations / journey pages (accent-600, 6.1:1 on white). */
+export const focusRing = uiFocusRing;
 
-/** Secondary button (white, slate border). */
-export const btnQuiet = `inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 ${focusRing}`;
+/** Secondary button (white, line-strong border). */
+export const btnQuiet = btn.secondary;
 
 /** Table header cell and thead row. */
-export const thCls = "whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-slate-500";
-export const theadCls = "border-b border-slate-200 bg-slate-50";
+export const thCls = th;
+export const theadCls = "border-b border-border bg-table-head text-table-head-foreground";
 
-/** Small rectangular status tag; pair with a tone such as "bg-amber-50 text-amber-800". */
-export const tagCls = "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-medium";
+/** Small rectangular status tag; pair with a tone such as "bg-warn-50 text-warning" (or use tag(tone)). */
+export const tagCls = "inline-flex items-center gap-1 whitespace-nowrap rounded-tag px-2 py-0.5 text-xs font-medium";
 
-/** Page header: title, one-line description, actions on the right. */
+/** Page header: title, one-line description, actions on the right (the `PageHeader` in components/ui). */
 export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
-  return (
-    <header className="flex flex-col gap-3 border-b border-slate-200 pb-4 lg:flex-row lg:items-end lg:justify-between">
-      <div className="min-w-0">
-        <h1 className="text-[22px] font-semibold leading-tight text-brand-navy sm:text-2xl">{title}</h1>
-        {description ? <div className="mt-1 text-sm text-slate-600">{description}</div> : null}
-      </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-    </header>
-  );
+  return <UiPageHeader title={title} description={description} controls={actions} />;
 }
 
-/** White panel with a header row and a hairline divider. */
+/** White panel with a header row (`Panel` in components/ui); `id` is the heading id. */
 export function Panel({
   id,
   title,
   subtitle,
   action,
+  icon = Building2,
+  tone,
   className,
   children,
 }: {
@@ -45,28 +44,21 @@ export function Panel({
   title: ReactNode;
   subtitle?: ReactNode;
   action?: ReactNode;
+  icon?: IconProp;
+  tone?: "default" | "plan" | "warn" | "info";
   className?: string;
   children?: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className={cn("min-w-0 rounded-md border border-slate-200 bg-white", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-slate-200 px-4 py-3 sm:px-5">
-        <div className="min-w-0">
-          <h2 id={id} className="text-[15px] font-semibold text-brand-navy">
-            {title}
-          </h2>
-          {subtitle ? <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p> : null}
-        </div>
-        {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
-      </div>
-      <div className="space-y-4 px-4 py-4 sm:px-5">{children}</div>
-    </section>
+    <UiPanel titleId={id} title={title} description={subtitle} action={action} icon={icon} tone={tone} className={className}>
+      <div className="min-w-0 space-y-3">{children}</div>
+    </UiPanel>
   );
 }
 
-/** Empty-state line inside a panel. */
+/** Empty-state line inside a panel (left-aligned). */
 export function EmptyNote({ children }: { children: ReactNode }) {
-  return <p className="py-4 text-center text-sm text-slate-500">{children}</p>;
+  return <p className="py-2 text-sm text-fg-muted">{children}</p>;
 }
 
 /** Plain-language next step for the coded API errors. */
@@ -79,7 +71,7 @@ const CODE_HINTS: Record<string, string> = {
   invalid_api_key: "The key is wrong or has been revoked (HTTP 403).",
   invalid_since: "Use an ISO date such as 2026-11-01.",
   unknown_topic: "That topic has no results in this batch. Pick another topic.",
-  no_results: "No completed results in this batch yet - grade sheets on the Intake page or pick another batch.",
+  no_results: "No graded sheets in this batch yet. Grade sheets on the Intake page or pick another batch.",
   unknown_batch: "That batch no longer exists. Reload the page.",
   unknown_institution: "That institution no longer exists. Reload the page.",
   unknown_key: "That key no longer exists. Reload the list.",
@@ -90,15 +82,15 @@ function describeError(err: unknown): { message: string; hint: string | null; co
   const code = errorCode(err);
   if (code === null && errorStatus(err) === 404) {
     return {
-      message: "This panel's API route is not available on the running backend yet (HTTP 404).",
-      hint: "The backend part may still be landing; it hot-reloads, so Retry in a moment.",
-      code: null,
+      message: "Could not load this section: the server does not offer it yet.",
+      hint: "Try again in a moment.",
+      code: "not_offered",
     };
   }
   return { message: errorMessage(err), hint: code ? (CODE_HINTS[code] ?? null) : null, code };
 }
 
-/** Inline error with an optional Retry button (role=alert). */
+/** Inline error: what failed, the next step and a "Try again" button (`ErrorState` in components/ui). */
 export function ErrorNote({
   error,
   onRetry,
@@ -112,63 +104,28 @@ export function ErrorNote({
   className?: string;
   prefix?: string;
 }) {
-  const { message, hint } = describeError(error);
+  const { message, hint, code } = describeError(error);
+  // A coded API error reads as plain words, so it leads. A network failure or a server error does
+  // not: the headline says what failed and the raw text goes under "Details".
+  const plain = code !== null;
+  const what = plain
+    ? `${prefix ? `${prefix}: ` : ""}${message}`
+    : `${prefix ?? "Could not load this section"}. The server did not answer.`;
   return (
-    <div
-      role="alert"
-      className={cn(
-        "flex flex-wrap items-start gap-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900",
-        className,
-      )}
-    >
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-700" aria-hidden />
-      <div className="min-w-0 flex-1">
-        <p className="font-medium break-words">
-          {prefix ? `${prefix}: ` : ""}
-          {message}
-        </p>
-        {hint ? <p className="mt-0.5 text-rose-800">{hint}</p> : null}
-      </div>
-      {onRetry ? (
-        <button
-          type="button"
-          onClick={onRetry}
-          disabled={retrying}
-          className={btnQuiet}
-        >
-          {retrying ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
-          Retry
-        </button>
-      ) : null}
-    </div>
+    <ErrorState
+      what={what}
+      hint={hint ?? (plain ? null : "Check that the server is running, then try again.")}
+      detail={plain ? undefined : message}
+      onRetry={onRetry}
+      retrying={retrying}
+      className={className}
+    />
   );
 }
 
-function Bone({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-sm bg-slate-100 motion-reduce:animate-none", className)} />;
-}
-
-/** Card-shaped loading placeholder. */
+/** Card-shaped loading placeholder (static blocks, no pulse). */
 export function CardSkeleton({ rows = 4, className, label }: { rows?: number; className?: string; label: string }) {
-  return (
-    <div
-      aria-busy="true"
-      className={cn("rounded-md border border-slate-200 bg-white p-4 sm:p-5", className)}
-    >
-      <span role="status" className="sr-only">
-        {label}
-      </span>
-      <div aria-hidden>
-        <Bone className="h-4 w-48" />
-        <Bone className="mt-2 h-3 w-72 max-w-full" />
-        <div className="mt-4 space-y-2">
-          {Array.from({ length: rows }, (_, i) => (
-            <Bone key={i} className="h-7 w-full" />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  return <PanelSkeleton rows={rows} label={label} className={className} />;
 }
 
 /** "Sample data" pill for is_demo rows (IllustrativePill with the sample label). */
@@ -185,8 +142,8 @@ export function SamplePill({ className, title }: { className?: string; title?: s
 /** Quiet "sample" tag for a single sample row in a table. */
 export function DemoTag() {
   return (
-    <span title="Sample batch (is_demo) - synthetic records" className={cn(tagCls, "bg-slate-100 text-slate-600")}>
-      sample
-    </span>
+    <Tag title="Sample batch (is_demo) - synthetic records" tone="neutral">
+      Sample
+    </Tag>
   );
 }

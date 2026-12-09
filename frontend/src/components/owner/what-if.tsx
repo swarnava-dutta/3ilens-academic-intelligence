@@ -1,10 +1,13 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
-import { btnPrimary, btnSecondary, fieldClass } from "@/components/cohort/dialog";
+import { FlaskConical, LoaderCircle, Plus, Timer, Trash2 } from "lucide-react";
 import { IllustrativePill } from "@/components/shared/illustrative-pill";
+import { DataTable } from "@/components/ui/data-table";
+import { Notice } from "@/components/ui/notice";
+import { btn, field as fieldClass, iconBtn, nameLink } from "@/components/ui/styles";
 import { getWhatIfOptions, runWhatIf } from "@/lib/api";
 import type {
   InterventionSummary,
@@ -16,8 +19,8 @@ import type {
 import { useAsync } from "@/lib/use-async";
 import { cn } from "@/lib/utils";
 import { fmt, pct, signed } from "./format";
-import { Disclosure, linkCls } from "./owner-ui";
-import { EmptyNote, ErrorNote, focusRing, Panel, SamplePill, theadCls, thCls } from "./states";
+import { Disclosure } from "./owner-ui";
+import { EmptyNote, ErrorNote, focusRing, Panel, SamplePill } from "./states";
 
 const MAX_SCENARIOS = 5;
 const DEFAULT_HOURS = 5;
@@ -41,7 +44,7 @@ function suggestedHours(t: WhatIfTopicOption): number {
 }
 
 function topicLabel(t: WhatIfTopicOption): string {
-  return `${t.topic} - mean mastery ${pct(t.mean_mastery)} · ${t.students} student${t.students === 1 ? "" : "s"}`;
+  return `${t.topic}, mean mastery ${pct(t.mean_mastery)}, ${t.students} student${t.students === 1 ? "" : "s"}`;
 }
 
 /** NEET marks per student on the 0-720 exam scale: expected value with the low-high range. */
@@ -55,13 +58,13 @@ function ImpactTile({ impact, title, who }: { impact: WhatIfImpact; title: strin
   const pos = (v: number) => ((v - axisMin) / (axisMax - axisMin)) * 100;
   return (
     <div className="min-w-0">
-      <p className="text-xs text-slate-500">{title}</p>
-      <p className="mt-0.5 text-xl font-semibold tabular-nums text-brand-navy">
+      <p className="text-xs text-fg-muted">{title}</p>
+      <p className="mt-1 text-figure font-extrabold tabular-nums text-heading">
         {signed(impact.exam_marks_avg)}{" "}
-        <span className="text-sm font-normal text-slate-600">NEET marks {who}</span>
+        <span className="text-sm font-normal text-fg-muted">NEET marks {who}</span>
       </p>
-      <p className="text-xs tabular-nums text-slate-600">
-        Range {signed(impact.exam_marks_low)} to {signed(impact.exam_marks_high)} of {scaleMax} marks ·{" "}
+      <p className="text-xs tabular-nums text-fg-muted">
+        Range {signed(impact.exam_marks_low)} to {signed(impact.exam_marks_high)} of {scaleMax} marks,{" "}
         {signed(impact.test_pct_points_avg)} test % points
       </p>
       <div
@@ -69,21 +72,21 @@ function ImpactTile({ impact, title, who }: { impact: WhatIfImpact; title: strin
         role="img"
         aria-label={`Expected ${fmt(impact.exam_marks_avg)} marks, range ${fmt(impact.exam_marks_low)} to ${fmt(impact.exam_marks_high)}`}
       >
-        <div className="relative h-2 bg-slate-100">
+        <div className="relative h-2.5 rounded-tag bg-border-soft">
           <span
-            className="absolute inset-y-0 bg-slate-300"
+            className="absolute inset-y-0 rounded-tag bg-seq-2"
             style={{
               left: `${pos(impact.exam_marks_low)}%`,
               width: `${Math.max(1, pos(impact.exam_marks_high) - pos(impact.exam_marks_low))}%`,
             }}
           />
           <span
-            className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-brand-navy"
+            className="absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-secondary"
             style={{ left: `${pos(impact.exam_marks_avg)}%` }}
             title="Expected"
           />
         </div>
-        <div className="mt-1 flex justify-between text-xs tabular-nums text-slate-500">
+        <div className="mt-1 flex justify-between text-xs tabular-nums text-fg-muted">
           <span>{fmt(axisMin, 0)}</span>
           <span>axis zoomed to {axisMax} of {scaleMax} marks</span>
           <span>{fmt(axisMax, 0)}</span>
@@ -94,15 +97,17 @@ function ImpactTile({ impact, title, who }: { impact: WhatIfImpact; title: strin
 }
 
 function ScenarioResult({ s, considered, index }: { s: WhatIfScenarioResult; considered: number; index: number }) {
+  const staff = useStaffRoutes();
   const [open, setOpen] = useState(false);
   const rows = s.students ?? [];
   const id = `whatif-students-${index}`;
   return (
-    <section className="border-t border-slate-200 pt-4" aria-label={`Scenario: ${s.topic}`}>
-      <h3 className="text-sm font-semibold text-brand-navy">
+    <Panel id={`whatif-scenario-${index}`} title="Topic Projection" icon={Timer} action={<IllustrativePill />} subtitle={
+      <>
         +{fmt(s.extra_hours)} h on {s.topic}
-        {s.subject ? <span className="ml-1 font-normal text-slate-500">({s.subject})</span> : null}
-      </h3>
+        {s.subject ? <span className="ml-1 font-normal text-fg-muted">({s.subject})</span> : null}
+      </>
+    }>
       <div className="mt-3 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ImpactTile
           impact={s.impact}
@@ -110,82 +115,63 @@ function ScenarioResult({ s, considered, index }: { s: WhatIfScenarioResult; con
           who={`per student who sat the topic (${s.students_assessed} of ${considered})`}
         />
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-          <div className="border-b border-slate-200 pb-2">
-            <dt className="text-xs text-slate-500">Mastery (mean)</dt>
-            <dd className="font-medium tabular-nums text-slate-900">
-              {pct(s.mean_mastery_before)} &rarr; {pct(s.mean_mastery_after)}
+          <div className="border-b border-border-soft pb-2">
+            <dt className="text-xs text-fg-muted">Mastery (mean)</dt>
+            <dd className="font-medium tabular-nums text-heading">
+              {pct(s.mean_mastery_before)} to {pct(s.mean_mastery_after)}
             </dd>
           </div>
-          <div className="border-b border-slate-200 pb-2">
+          <div className="border-b border-border-soft pb-2">
             {typeof s.students_at_target_after === "number" ? (
               <>
-                <dt className="text-xs text-slate-500">At the 85% target</dt>
+                <dt className="text-xs text-fg-muted">At the 85% target</dt>
                 <dd
-                  className="font-medium tabular-nums text-slate-900"
+                  className="font-medium tabular-nums text-heading"
                   title={`${s.students_at_target} already at 85% mastery; ${s.students_at_target_after} after +${fmt(s.extra_hours)} h`}
                 >
-                  {s.students_at_target} &rarr; {s.students_at_target_after}
-                  <span className="font-normal text-slate-600"> of {s.students_assessed} students</span>
+                  {s.students_at_target} to {s.students_at_target_after}
+                  <span className="font-normal text-fg-muted"> of {s.students_assessed} students</span>
                 </dd>
               </>
             ) : (
               <>
-                <dt className="text-xs text-slate-500">Already at the 85% target</dt>
-                <dd className="font-medium tabular-nums text-slate-900">
+                <dt className="text-xs text-fg-muted">Already at the 85% target</dt>
+                <dd className="font-medium tabular-nums text-heading">
                   {s.students_at_target} of {s.students_assessed} students
                 </dd>
               </>
             )}
           </div>
-          <div className="border-b border-slate-200 pb-2">
-            <dt className="text-xs text-slate-500">Test % points</dt>
-            <dd className="font-medium tabular-nums text-slate-900">{signed(s.impact.test_pct_points_avg)} pts</dd>
+          <div className="border-b border-border-soft pb-2">
+            <dt className="text-xs text-fg-muted">Test % points</dt>
+            <dd className="font-medium tabular-nums text-heading">{signed(s.impact.test_pct_points_avg)} pts</dd>
           </div>
-          <div className="border-b border-slate-200 pb-2">
-            <dt className="text-xs text-slate-500">Hours to target (median)</dt>
-            <dd className="font-medium tabular-nums text-slate-900">
+          <div className="border-b border-border-soft pb-2">
+            <dt className="text-xs text-fg-muted">Hours to target (median)</dt>
+            <dd className="font-medium tabular-nums text-heading">
               {s.hours_to_target === null ? "—" : `${fmt(s.hours_to_target)} h`}
             </dd>
           </div>
         </dl>
       </div>
       {rows.length ? (
-        <div className="mt-2">
-          <Disclosure open={open} onToggle={() => setOpen((v) => !v)} controls={id}>
-            {open ? "Hide students" : `Show students (${rows.length})`}
-          </Disclosure>
-          <div id={id} hidden={!open} className="relative mt-2 max-h-80 overflow-auto rounded-md border border-slate-200">
-            {open ? (
-              <table className="w-full border-collapse text-sm">
-                <caption className="sr-only">Students by projected gain for {s.topic}</caption>
-                <thead className={cn(theadCls, "sticky top-0")}>
-                  <tr>
-                    <th scope="col" className={thCls}>Student</th>
-                    <th scope="col" className={cn(thCls, "text-right")}>Mastery</th>
-                    <th scope="col" className={cn(thCls, "text-right")}>NEET marks</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {rows.map((st) => (
-                    <tr key={st.submission_id}>
-                      <td className="px-3 py-1.5">
-                        <Link href={`/report/${st.submission_id}`} className={linkCls}>
-                          {st.student_name}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-1.5 text-right tabular-nums text-slate-700">
-                        {pct(st.mastery_before)} &rarr; {pct(st.mastery_after)}
-                      </td>
-                      <td className="px-3 py-1.5 text-right tabular-nums text-slate-900">{signed(st.exam_marks_gain)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : null}
+        <div className="mt-3 min-w-0 space-y-2">
+          <h4 className="text-sm font-bold text-heading">Student projections</h4>
+          <div id={id} className="min-w-0">
+            <DataTable
+              columns={[
+                { key: "student", header: "Student", cell: (st) => <Link href={staff.report(st.submission_id)} className={cn(nameLink, "inline-flex min-h-11 items-center sm:min-h-0")}>{st.student_name}</Link> },
+                { key: "mastery", header: "Mastery", cell: (st) => pct(st.mastery_before) + " to " + pct(st.mastery_after) },
+                { key: "marks", header: "NEET marks", align: "right", cell: (st) => signed(st.exam_marks_gain), sortValue: (st) => st.exam_marks_gain },
+              ]}
+              rows={open ? rows : rows.slice(0, 5)} rowKey={(st) => st.submission_id}
+              caption={"Students by illustrative projected gain for " + s.topic}
+            />
           </div>
+          {rows.length > 5 ? <Disclosure open={open} onToggle={() => setOpen((v) => !v)} controls={id}>{open ? "Show fewer students" : "View all " + rows.length + " students"}</Disclosure> : null}
         </div>
       ) : null}
-    </section>
+    </Panel>
   );
 }
 
@@ -194,17 +180,17 @@ function Results({ result }: { result: WhatIfResult }) {
   const n = result.students_considered;
   const single = result.scenarios.length === 1;
   return (
-    <div className="space-y-4 border-t border-slate-200 pt-4" aria-live="polite">
-      <div className="flex flex-wrap items-center gap-2">
-        <IllustrativePill label={result.label || "Illustrative - not a calibrated forecast"} className="max-w-full whitespace-normal" />
+    <div className="space-y-4 border-t border-border-soft pt-4" aria-live="polite">
+      <Notice tone="warn">
+        <span className="min-w-0">{result.label || "A projection from the effort-response model, not a calibrated forecast."}</span>
         {result.is_demo ? <SamplePill /> : null}
-      </div>
+      </Notice>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {single ? (
           <div className="min-w-0">
-            <p className="text-xs text-slate-500">Scope</p>
-            <p className="mt-0.5 text-sm text-slate-800">
-              {result.batch_name ?? "All batches"} · {n} student{n === 1 ? "" : "s"}, each on their latest test ·{" "}
+            <p className="text-xs text-fg-muted">Scope</p>
+            <p className="mt-1 text-sm text-fg">
+              {result.batch_name ?? "All batches"}, {n} student{n === 1 ? "" : "s"}, each on their latest test,{" "}
               {result.calibrated ? `scaled ×${fmt(result.calibration_factor, 2)}` : "no calibration applied"}
             </p>
           </div>
@@ -216,12 +202,12 @@ function Results({ result }: { result: WhatIfResult }) {
           />
         )}
         <div>
-          <p className="text-xs text-slate-500">Projected average</p>
-          <p className="mt-0.5 text-xl font-semibold tabular-nums text-brand-navy">
-            {pct(result.baseline_avg_pct, 1)} &rarr; {pct(result.projected_avg_pct, 1)}
-            <span className="ml-1 text-sm font-normal text-slate-600">across all {n}</span>
+          <p className="text-xs text-fg-muted">Projected average</p>
+          <p className="mt-1 text-figure tabular-nums text-heading">
+            {pct(result.baseline_avg_pct, 1)} to {pct(result.projected_avg_pct, 1)}
+            <span className="ml-1 text-sm font-normal text-fg-muted">across all {n}</span>
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-fg-muted">
             % of max marks on each student&apos;s latest test; students who did not sit a topic gain nothing from it
           </p>
         </div>
@@ -230,11 +216,11 @@ function Results({ result }: { result: WhatIfResult }) {
         <ScenarioResult key={`${s.topic}-${i}`} s={s} considered={n} index={i} />
       ))}
       {result.assumptions?.length ? (
-        <div className="border-t border-slate-200 pt-3">
+        <div className="border-t border-border-soft pt-3">
           <Disclosure open={assumptionsOpen} onToggle={() => setAssumptionsOpen((v) => !v)} controls="whatif-assumptions">
             {assumptionsOpen ? "Hide assumptions" : `Assumptions (${result.assumptions.length})`}
           </Disclosure>
-          <ul id="whatif-assumptions" hidden={!assumptionsOpen} className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-slate-600">
+          <ul id="whatif-assumptions" hidden={!assumptionsOpen} className="mt-1.5 list-disc space-y-1 pl-5 text-xs text-fg-muted">
             {result.assumptions.map((a, i) => (
               <li key={i}>{a}</li>
             ))}
@@ -333,14 +319,15 @@ export function WhatIfSimulator({
       ? "needs at least 5 measured actions with a prediction"
       : `×${fmt(factor, 2)}${
           calN !== null && calibration ? ` from ${calN} of ${calibration.measured} measured actions that had a prediction` : ""
-        }${calibration?.is_demo ? " · sample data" : ""}`;
+        }${calibration?.is_demo ? ", sample data" : ""}`;
 
   return (
     <Panel
       id="whatif-title"
-      title="What-if simulator"
-      subtitle="Extra study hours on a topic, projected as NEET marks. An effort-response model, not a forecast."
+      title="What-if Study Plan"
+      icon={FlaskConical}
       action={<IllustrativePill />}
+      subtitle="Projects extra hours on a topic as NEET marks with an effort-response model. It is a projection, not a forecast."
       className={className}
     >
       {base.error && !base.data ? (
@@ -348,7 +335,7 @@ export function WhatIfSimulator({
       ) : null}
 
       <label className="block min-w-0 text-sm">
-        <span className="mb-1 block text-xs font-medium text-slate-600">Batch</span>
+        <span className="mb-1 block text-xs font-medium text-fg-muted">Batch</span>
         <select
           className={cn(fieldClass, "w-64 max-w-full")}
           value={batchId ?? ""}
@@ -366,8 +353,8 @@ export function WhatIfSimulator({
 
       {chips.length ? (
         <div>
-          <p className="text-xs font-medium text-slate-600">Try a weak topic (3+ students)</p>
-          <ul className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <p className="text-xs font-medium text-fg-muted">Try a weak topic (3+ students)</p>
+          <ul className="mt-2 grid grid-cols-1 gap-2.5 min-[701px]:grid-cols-3">
             {chips.map((t) => (
               <li key={t.topic}>
                 <button
@@ -375,16 +362,15 @@ export function WhatIfSimulator({
                   onClick={() => applyChip(t)}
                   disabled={running}
                   className={cn(
-                    "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-[13px] text-slate-800 hover:bg-slate-50 disabled:opacity-60 sm:inline-flex sm:min-h-8 sm:w-auto sm:items-center sm:py-0",
+                    "grid min-h-11 h-full w-full content-start gap-1.5 rounded-panel border border-border bg-surface p-[13px] text-left text-dense text-fg transition-colors duration-150 ease-out hover:border-primary hover:bg-canvas disabled:cursor-not-allowed disabled:bg-border-soft",
                     focusRing,
                   )}
                 >
-                  <span className="block sm:inline">
-                    <span className="whitespace-nowrap font-medium text-brand-navy">+{fmt(suggestedHours(t))} h</span> {t.topic}
+                  <span className="block font-bold">
+                    <span className="whitespace-nowrap font-medium text-heading">+{fmt(suggestedHours(t))} h</span> {t.topic}
                   </span>
-                  <span className="block text-xs tabular-nums text-slate-500 sm:ml-1.5 sm:inline">
-                    <span className="hidden sm:inline">· </span>
-                    {t.students} students · {pct(t.mean_mastery)}
+                  <span className="block text-xs tabular-nums text-fg-muted">
+                    {t.students} students · {pct(t.mean_mastery)} mastery
                   </span>
                 </button>
               </li>
@@ -402,14 +388,14 @@ export function WhatIfSimulator({
         />
       ) : null}
       {topicsState.data && allTopics.length === 0 ? (
-        <EmptyNote>No graded sheets in this batch yet - grade sheets on the Intake page or pick another batch.</EmptyNote>
+        <EmptyNote>No graded sheets in this batch yet. Record sheets in Intake & review or pick another batch.</EmptyNote>
       ) : null}
 
-      <ol className="divide-y divide-slate-200 border-y border-slate-200">
+      <ol className="divide-y divide-line-soft border-y border-border-soft">
         {rows.map((r, i) => (
           <li key={r.id} className="grid grid-cols-1 gap-3 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)_auto] md:items-end">
             <label className="block min-w-0 text-sm">
-              <span className="mb-1 block text-xs font-medium text-slate-600">Topic {i + 1}</span>
+              <span className="mb-1 block text-xs font-medium text-fg-muted">Topic {i + 1}</span>
               <select
                 className={fieldClass}
                 value={r.topic}
@@ -432,7 +418,7 @@ export function WhatIfSimulator({
               </select>
             </label>
             <div className="min-w-0">
-              <span className="mb-1 block text-xs font-medium text-slate-600" id={`hours-label-${r.id}`}>
+              <span className="mb-1 block text-xs font-medium text-fg-muted" id={`hours-label-${r.id}`}>
                 Extra hours (0.5-20 on the slider, up to 40 typed)
               </span>
               <div className="flex items-center gap-2">
@@ -444,7 +430,7 @@ export function WhatIfSimulator({
                   value={Math.min(20, r.hours)}
                   onChange={(e) => update(r.id, { hours: Number(e.target.value) })}
                   aria-labelledby={`hours-label-${r.id}`}
-                  className="min-w-0 flex-1 accent-brand-cyan"
+                  className={cn("min-h-11 min-w-0 flex-1 accent-primary", focusRing)}
                 />
                 <label className="sr-only" htmlFor={`hours-${r.id}`}>
                   Extra hours for topic {i + 1}
@@ -463,17 +449,14 @@ export function WhatIfSimulator({
                   onBlur={() => update(r.id, { hours: clampHours(r.hours) })}
                   className={cn(fieldClass, "w-20 tabular-nums")}
                 />
-                <span className="text-xs text-slate-500">h</span>
+                <span className="text-xs text-fg-muted">h</span>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setRows((prev) => prev.filter((x) => x.id !== r.id))}
               disabled={rows.length === 1}
-              className={cn(
-                "inline-flex h-10 items-center justify-center gap-1 rounded-md px-2 text-xs text-slate-500 hover:bg-slate-100 hover:text-rose-700 disabled:opacity-40",
-                focusRing,
-              )}
+              className={cn(iconBtn, "w-auto gap-1 px-2 text-xs not-disabled:hover:text-danger")}
               aria-label={`Remove topic ${i + 1}`}
             >
               <Trash2 className="h-4 w-4" aria-hidden />
@@ -486,7 +469,7 @@ export function WhatIfSimulator({
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <button
           type="button"
-          className={btnSecondary}
+          className={btn.secondary}
           onClick={() => setRows((prev) => [...prev, { id: nextId.current++, topic: "", hours: DEFAULT_HOURS }])}
           disabled={rows.length >= MAX_SCENARIOS}
         >
@@ -494,21 +477,21 @@ export function WhatIfSimulator({
           Add topic ({rows.length}/{MAX_SCENARIOS})
         </button>
         {rare.length ? (
-          <label className="inline-flex min-h-10 items-center gap-2 text-sm text-slate-700">
+          <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
             <input
               type="checkbox"
               checked={includeSmall}
               onChange={(e) => setIncludeSmall(e.target.checked)}
-              className="h-4 w-4 accent-brand-cyan"
+              className="size-4 accent-accent-600"
             />
             Include topics seen by fewer than 3 students ({rare.length})
           </label>
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-border-soft pt-3">
         <label
-          className={cn("flex min-h-10 min-w-0 items-start gap-2 py-2 text-sm sm:items-center sm:py-0", factor === null ? "text-slate-500" : "text-slate-800")}
+          className={cn("flex min-h-11 min-w-0 items-start gap-2 py-2 text-sm sm:items-center sm:py-0", factor === null ? "text-fg-muted" : "text-fg")}
           title="Scale the effort-response model by the ratio of measured to predicted mastery gains from logged interventions. Observational; not a validated forecast."
         >
           <input
@@ -516,15 +499,15 @@ export function WhatIfSimulator({
             checked={useCalibration && factor !== null}
             disabled={factor === null}
             onChange={(e) => setUseCalibration(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-brand-cyan sm:mt-0"
+            className="mt-0.5 size-4 shrink-0 accent-accent-600 sm:mt-0"
           />
           <span className="min-w-0">
             Use calibration from intervention outcomes{" "}
-            <span className="block text-xs tabular-nums text-slate-500 sm:inline">({calibrationText})</span>
+            <span className="block text-xs tabular-nums text-fg-muted sm:inline">({calibrationText})</span>
           </span>
         </label>
-        <button type="button" className={cn(btnPrimary, "ml-auto")} onClick={() => void run()} disabled={!ready || running}>
-          {running ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+        <button type="button" className={cn(btn.primary, "ml-auto")} onClick={() => void run()} disabled={!ready || running}>
+          {running ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
           {running ? "Running…" : "Run simulation"}
         </button>
       </div>

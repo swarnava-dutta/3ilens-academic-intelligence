@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { CircleX, LoaderCircle } from "lucide-react";
+import { label as labelCls } from "@/components/ui";
 import { createIntervention, errorMessage } from "@/lib/api";
 import { plural } from "@/lib/format";
 import type { CohortChapter } from "@/lib/types";
@@ -98,7 +99,7 @@ function LogForm({
             disabled={saving || !pending.length || !action.trim() || !taughtBy.trim()}
             className={btnPrimary}
           >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+            {saving ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.75} aria-hidden /> : null}
             {failures.length && done.size ? "Retry the rest" : `Log for ${plural(pending.length, "student")}`}
           </button>
         </div>
@@ -113,7 +114,7 @@ function LogForm({
         }}
       >
         <div className="space-y-1.5">
-          <label htmlFor={`${formId}-action`} className="block text-[13px] font-medium text-slate-700">
+          <label htmlFor={`${formId}-action`} className={`${labelCls} block`}>
             What you will do
           </label>
           <textarea
@@ -126,13 +127,13 @@ function LogForm({
           />
         </div>
         <fieldset>
-          <legend className="text-[13px] font-medium text-slate-700">
+          <legend className={labelCls}>
             Students ({checked.size} of {chapter.below_60_students.length} selected)
           </legend>
-          <ul className="mt-1.5 max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200">
+          <ul className="mt-1.5 max-h-56 divide-y divide-line-soft overflow-y-auto rounded-control border border-line">
             {chapter.below_60_students.map((s) => (
               <li key={s.submission_id}>
-                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-slate-50">
+                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-canvas">
                   <input
                     type="checkbox"
                     checked={checked.has(s.submission_id)}
@@ -145,10 +146,10 @@ function LogForm({
                         return next;
                       })
                     }
-                    className="h-4 w-4 accent-brand-navy"
+                    className="size-4 accent-accent-600"
                   />
-                  <span className="min-w-0 flex-1 truncate text-slate-800">{s.student_name}</span>
-                  <span className="text-xs tabular-nums text-slate-500">
+                  <span className="min-w-0 flex-1 truncate text-heading">{s.student_name}</span>
+                  <span className="text-xs tabular-nums text-fg-muted">
                     {done.has(s.submission_id) ? "logged" : formatPct(s.mastery)}
                   </span>
                 </label>
@@ -158,7 +159,7 @@ function LogForm({
         </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <label htmlFor={`${formId}-by`} className="block text-[13px] font-medium text-slate-700">
+            <label htmlFor={`${formId}-by`} className={`${labelCls} block`}>
               Taught by
             </label>
             <input
@@ -171,7 +172,7 @@ function LogForm({
             />
           </div>
           <div className="space-y-1.5">
-            <label htmlFor={`${formId}-date`} className="block text-[13px] font-medium text-slate-700">
+            <label htmlFor={`${formId}-date`} className={`${labelCls} block`}>
               Date
             </label>
             <input
@@ -185,7 +186,9 @@ function LogForm({
           </div>
         </div>
         {failures.length ? (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">
+          <div role="alert" className="flex items-start gap-2 text-heading">
+            <CircleX className="mt-0.5 size-4 shrink-0 text-bad-600" strokeWidth={1.75} aria-hidden />
+            <div>
             <p className="font-medium">
               {done.size ? `Logged for ${plural(done.size, "student")}; ` : ""}
               {plural(failures.length, "student")} could not be logged:
@@ -197,6 +200,7 @@ function LogForm({
                 </li>
               ))}
             </ul>
+            </div>
           </div>
         ) : null}
       </form>

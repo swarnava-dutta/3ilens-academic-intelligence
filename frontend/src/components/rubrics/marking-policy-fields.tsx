@@ -1,12 +1,14 @@
 "use client";
 
 import { useId, useState } from "react";
+import { Scale } from "lucide-react";
+import { field, label, Panel } from "@/components/ui";
 import type { MarkingPolicy, PartialCreditMode } from "@/lib/types";
 import { MARK_STEPS } from "./rubric-utils";
 
-const fieldClass =
-  "block w-full min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
-const labelClass = "mb-1 block text-xs font-medium text-slate-500";
+/** The shared field and label (components/ui): 44 px with 16 px text on phones. */
+const fieldClass = field;
+const labelClass = `${label} mb-1 block`;
 
 export const PARTIAL_CREDIT_LABELS: Record<PartialCreditMode, string> = {
   steps: "Steps (round to the mark step)",
@@ -36,7 +38,7 @@ function detect(policy: MarkingPolicy | undefined): Preset {
   return "custom";
 }
 
-/** One-line summary, e.g. "steps of 0.5 · -1 per wrong MCQ". */
+/** One-line summary, e.g. "steps of 0.5, -1 per wrong MCQ". */
 function policySummary(policy: MarkingPolicy | undefined): string {
   if (!policy) return "Default rule: 0.5-mark steps, no negative marking";
   const mode =
@@ -46,7 +48,7 @@ function policySummary(policy: MarkingPolicy | undefined): string {
         ? "proportional partial credit"
         : "all-or-nothing";
   const neg = policy.negative_marks > 0 ? `−${policy.negative_marks} per wrong MCQ` : "no negative marking";
-  return `${policy.scheme_name ? `${policy.scheme_name}: ` : ""}${mode} · ${neg}`;
+  return `${policy.scheme_name ? `${policy.scheme_name}: ` : ""}${mode}, ${neg}`;
 }
 
 /**
@@ -75,9 +77,10 @@ export function MarkingPolicyFields({
   }
 
   return (
-    <fieldset className="rounded-md border border-slate-200 bg-slate-50 p-3" disabled={disabled}>
-      <legend className="px-1 text-sm font-semibold text-brand-navy">Marking policy</legend>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] sm:items-end">
+    <Panel title="Marking Policy" icon={Scale}>
+    <fieldset className="min-w-0" disabled={disabled}>
+      <legend className="sr-only">Marking policy</legend>
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] sm:items-end">
         <div>
           <label htmlFor={`${ids}-preset`} className={labelClass}>
             Preset
@@ -88,14 +91,14 @@ export function MarkingPolicyFields({
             value={preset}
             onChange={(e) => choose(e.target.value as Preset)}
           >
-            <option value="none">None (0.5-mark steps, no negative marking)</option>
+            <option value="none">Default (no negative marks)</option>
             <option value="neet">{PRESETS.neet.label}</option>
             <option value="board">{PRESETS.board.label}</option>
             <option value="whole">{PRESETS.whole.label}</option>
             <option value="custom">Custom</option>
           </select>
         </div>
-        <p className="text-xs text-slate-600">{policySummary(value)}</p>
+        <p className="text-xs text-fg-muted">{policySummary(value)}</p>
       </div>
 
       {preset === "custom" ? (
@@ -165,5 +168,6 @@ export function MarkingPolicyFields({
         </div>
       ) : null}
     </fieldset>
+    </Panel>
   );
 }

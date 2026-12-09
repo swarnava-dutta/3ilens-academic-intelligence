@@ -70,11 +70,27 @@ def add_sheet(db, *, batch_name: str, student: str, pct: float, rubric_name: str
 # --------------------------------------------------------------------------- #
 # Contract and totals
 # --------------------------------------------------------------------------- #
+def test_batch_summary_identifies_mixed_latest_papers(client, seeded, db_session):
+    from database import Batch
+
+    db_session.add(Batch(name="Mixed scope", institution_id=1, exam_type="Mock"))
+    db_session.commit()
+    add_sheet(db_session, batch_name="Mixed scope", student="First student", pct=80)
+    add_sheet(db_session, batch_name="Mixed scope", student="Second student", pct=80)
+    before = client.get(URL).json()
+    assert not batch_named(before, "Mixed scope")["mixed_tests"]
+    add_sheet(db_session, batch_name="Mixed scope", student="Different paper student", pct=80,
+              rubric_name="Different paper")
+    after = client.get(URL).json()
+    assert batch_named(after, "Mixed scope")["mixed_tests"]
+
+
 def test_dashboard_contract_and_totals(client, seeded):
     response = client.get(URL)
     assert response.status_code == 200, response.text
     body = response.json()
     check_interface(body, "OwnerDashboard")
+    assert all(isinstance(batch["mixed_tests"], bool) for batch in body["batches"])
     assert body["institution"]["name"] == "Instit-42" and [i["name"] for i in body["institutions"]] == ["Instit-42"]
     totals = body["totals"]
     assert (totals["submissions"], totals["completed"], totals["human_review"], totals["failed"]) == (27, 26, 1, 0)
@@ -241,9 +257,9 @@ def test_owner_cohort_and_students_pages_count_progress_alike(client, insights):
     owner = client.get(URL).json()["progress"]
     roster = client.get("/api/students/roster").json()["summary"]
     cohort = client.get("/api/cohort", params={"per_student": "true"}).json()["paired_change"]
-    assert (owner["improved"], owner["steady"], owner["declined"], owner["not_comparable"]) == (6, 6, 0, 4)
-    assert (roster["improving"], roster["steady"], roster["slipping"], roster["different_test"]) == (6, 6, 0, 4)
-    assert (cohort["improved"], cohort["steady"], cohort["declined"], cohort["not_comparable"]) == (6, 6, 0, 4)
+    assert (owner["improved"], owner["steady"], owner["declined"], owner["not_comparable"]) == (0, 0, 0, 15)
+    assert (roster["improving"], roster["steady"], roster["slipping"], roster["different_test"]) == (0, 0, 0, 15)
+    assert (cohort["improved"], cohort["steady"], cohort["declined"], cohort["not_comparable"]) == (0, 0, 0, 15)
     assert cohort["mean_change"] == owner["mean_change"]
 
 
@@ -278,7 +294,7 @@ def test_progress_change_is_after_minus_before_exactly(client, insights):
             assert row["mean_change"] == r1(row["mean_after"] - row["mean_before"])
     assert body["progress"]["students"] == sum(b["progress"]["students"] for b in body["batches"])
     neet_c = batch_named(body, "NEET-C (sample)")
-    assert neet_c["progress"]["students"] == 12  # Mock 09 -> Mock 10; the 1-student oral sitting is skipped
+    assert neet_c["progress"]["students"] == 0 and neet_c["progress"]["not_comparable"] == 11
     assert neet_c["latest_test"]["name"] == "NEET MCQ Practice - Mock 10 (sample)"
     assert neet_c["previous_test"]["test_name"] == "NEET MCQ Practice - Mock 09 (sample)"
     for student in body["progress_students"]:
@@ -290,17 +306,13 @@ def test_progress_names_the_sittings_its_pairs_come_from(client, insights):
     body = client.get(URL).json()
     neet_c = batch_named(body, "NEET-C (sample)")
     progress = neet_c["progress"]
-    [before] = progress["before_sittings"]
-    [after] = progress["after_sittings"]
-    assert before["test_name"] == "NEET MCQ Practice - Mock 09 (sample)" and before["students"] == 12
-    assert after["test_name"] == "NEET MCQ Practice - Mock 10 (sample)" and after["students"] == 12
-    # One source sitting each side: its mean is the progress mean itself.
-    assert before["average_pct"] == progress["mean_before"] and after["average_pct"] == progress["mean_after"]
+    assert progress["before_sittings"] == progress["after_sittings"] == []
+    assert progress["mean_before"] is progress["mean_after"] is None
     for row in [body["progress"]] + [b["progress"] for b in body["batches"]]:
         assert sum(s["students"] for s in row["before_sittings"]) == row["students"]
         assert sum(s["students"] for s in row["after_sittings"]) == row["students"]
     # The previous whole-class sitting says how many of its students also sat the main test.
-    assert neet_c["previous_test"]["shared_students"] == 12
+    assert neet_c["previous_test"]["shared_students"] == 11
 
 
 def test_previous_sitting_of_other_students_shares_nobody(client, seeded, db_session):
@@ -329,9 +341,9 @@ def test_previous_average_matches_the_same_students_mock09(demo_data, client, in
     mock09 = [r for r in client.get("/api/submissions").json()
               if r["batch_id"] == neet_c["batch"]["id"] and r["total_marks"] == 104]
     assert len(mock09) == 12
-    expected = sum(r["percentage"] for r in mock09) / len(mock09)
-    assert neet_c["previous_average_pct"] == pytest.approx(expected, abs=0.06)
-    assert neet_c["trend_delta_pct"] > 0
+    assert neet_c["previous_average_pct"] is None
+    assert neet_c["trend_delta_pct"] is None
+    assert neet_c["previous_test"]["average_pct"] is not None
 
 
 def test_at_risk_actioned_honours_submission_and_applied_at(client, seeded, db_session):
@@ -371,7 +383,7 @@ def test_release_counts_per_student_and_per_sheet(client, seeded):
     assert release["oldest_days"] is not None and release["oldest_test"]
     target = next(s for s in body["at_risk_students"])
     assert client.post(f"/api/results/{target['submission_id']}/release",
-                       json={"reviewer_name": "Dr. A. Rao"}).status_code == 200
+                       json={"reviewer_name": "Dr. A. Rao", "confirmations": ["key_checked", "hard_to_read_checked", "incomplete_attempt_ok"]}).status_code == 200
     after = client.get(URL).json()["release"]
     assert after["students_awaiting"] == release["students_awaiting"] - 1
     assert after["sheets_released"] == release["sheets_released"] + 1
@@ -395,25 +407,26 @@ def test_topic_gaps_skip_small_and_subject_only_topics(client, seeded, db_sessio
         assert gap["below_40"] <= gap["students"] and len(gap["batches"]) == len(gap["batch_ids"])
 
 
-def test_exam_behaviour_matches_the_report_profiles(client, insights):
+def test_exam_behaviour_matches_the_report_profiles(client, insights, db_session):
+    import sittings
+    from database import StudentSubmission
     body = client.get(URL).json()
     behaviour = body["exam_behaviour"]
     neet_c = batch_named(body, "NEET-C (sample)")
     row = next(r for r in behaviour["by_batch"] if r["batch_id"] == neet_c["batch"]["id"])
     latest_ids = {
-        r["id"] for r in client.get("/api/submissions").json()
-        if r["batch_id"] == neet_c["batch"]["id"] and r["total_marks"] == 96
+        r.id for r in db_session.query(StudentSubmission).all()
+        if r.batch_id == neet_c["batch"]["id"] and sittings.is_institute_complete(r) and r.result.total_marks == 96
     }
     wrong = lost = blank = 0
     for sid in latest_ids:
         profile = client.get(f"/api/results/{sid}").json()["patterns"]["negative_marking"]
         wrong, lost, blank = wrong + profile["wrong"], lost + profile["marks_lost"], blank + profile["blank"]
-    assert row["students"] == len(latest_ids) == 12
+    assert row["students"] == len(latest_ids) == 11
     assert (row["wrong"], row["blank"]) == (wrong, blank) and row["marks_lost"] == pytest.approx(lost)
     assert row["mcqs"] == row["attempted"] + row["blank"] and row["attempted"] == row["correct"] + row["wrong"]
-    assert row["marks_lost_per_student"] == r1(lost / 12)
-    assert row["previous"]["test"] == "NEET MCQ Practice - Mock 09 (sample)" and row["previous"]["students"] == 12
-    assert row["previous"]["current_marks_lost_per_student"] == row["marks_lost_per_student"]
+    assert row["marks_lost_per_student"] == r1(lost / len(latest_ids))
+    assert row["previous"] is None
     overall = behaviour["overall"]
     assert overall["students"] == sum(r["students"] for r in behaviour["by_batch"])
     assert overall["wrong"] == sum(r["wrong"] for r in behaviour["by_batch"])
@@ -524,7 +537,7 @@ def test_live_rows_count_cost_and_reviews(client, upload, fake_ai, ai_ready):
     assert client.post(f"/api/submissions/{held['id']}/review",
                        json={"reviewer": "Ms. Kavya Nair", "action": "approve"}).status_code == 202
     done = upload(student_name="Rahul Verma").json()
-    assert client.post(f"/api/results/{done['id']}/release", json={"reviewer_name": "Ms.  Kavya Nair"}).status_code == 200
+    assert client.post(f"/api/results/{done['id']}/release", json={"reviewer_name": "Ms.  Kavya Nair", "confirmations": ["key_checked", "hard_to_read_checked", "incomplete_attempt_ok"]}).status_code == 200
     body = client.get(URL).json()
     check_interface(body, "OwnerDashboard")
     assert body["is_demo"] is False and body["real_count"] == 2 and body["totals"]["completed"] == 2

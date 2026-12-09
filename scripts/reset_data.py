@@ -45,7 +45,7 @@ ROOT_TABLES = ("rubrics", "student_submissions", "ocr_cache")
 # Kept (configuration; demo batches aside). A foreign key from one of these to a cleared table aborts the run.
 KEEP_TABLES = ("institutions", "batches", "api_keys")
 FILE_DIRS = ("uploads", "artifacts")
-KEEP_FILES = {".gitkeep"}
+KEEP_FILES = {".gitkeep", "question_bank"}  # artifacts/question_bank/ holds the kept bank_* rows' images
 BUSY_TIMEOUT_SECONDS = 30
 # seed.seed_base's batch (seed.BATCH_NAME / BATCH_EXAM_TYPE) stays; demo batches (NEET-B, NEET-C (sample)) go.
 BASE_BATCH = "name = 'NEET-A' AND exam_type = 'Mock-07'"

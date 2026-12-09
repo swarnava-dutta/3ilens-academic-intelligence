@@ -307,8 +307,8 @@ export function questionNumbers(numbers: number[], limit = 8): string {
 }
 
 /**
- * "Set 178 keys · 2 changed (Q3, Q7) · Q51, Q53 accept more than one option · bonus: Q71 · 2 entries
- * not in this rubric · 0 MCQs still without a key".
+ * "Set 178 keys; 2 changed (Q3, Q7); Q51, Q53 accept more than one option; bonus: Q71; 2 entries
+ * not in this rubric; 0 MCQs still without a key".
  */
 export function keyApplySummary(report: KeyApplyReport): string {
   const parts = [`Set ${plural(report.set, "key")}`];
@@ -326,7 +326,7 @@ export function keyApplySummary(report: KeyApplyReport): string {
     parts.push(`${plural(report.notMcq.length, "entry", "entries")} for questions that are not MCQs`);
   }
   parts.push(`${plural(report.stillMissing.length, "MCQ")} still without a key`);
-  return parts.join(" · ");
+  return parts.join("; ");
 }
 
 /** "read from the text" / "read from the page images". */

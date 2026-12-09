@@ -3,8 +3,8 @@ checks every JSON payload field-by-field against the TypeScript interfaces the f
 actually compiles against (frontend/src/lib/types.ts), which mirror API_CONTRACT.md.
 
 types.ts is parsed here (a tiny parser for the subset it uses: interfaces, string-literal
-unions, `T[]`, `T | null`, optional `?` fields and inline `{...}` objects), so a field added,
-renamed or retyped on either side fails this test instead of breaking the demo UI.
+unions, `T[]`, `T | null`, optional `?` fields, inline `{...}` objects and `Record<string, T>`),
+so a field added, renamed or retyped on either side fails this test instead of breaking the demo UI.
 """
 from __future__ import annotations
 
@@ -72,6 +72,12 @@ def load_ts_types() -> tuple[dict[str, dict[str, tuple[bool, str]]], dict[str, s
 
 
 INTERFACES, UNIONS = load_ts_types()
+RECORD = "Record<string,"  # an object keyed by ids (e.g. qid -> letters); every value is checked
+
+
+def _record_value(type_expr: str) -> str | None:
+    """T for `Record<string, T>`, else None."""
+    return type_expr[len(RECORD) : -1].strip() if type_expr.startswith(RECORD) and type_expr.endswith(">") else None
 
 
 def check(value: Any, type_expr: str, path: str) -> None:
@@ -95,6 +101,11 @@ def check(value: Any, type_expr: str, path: str) -> None:
         return
     if t.startswith("{"):
         check_object(value, _parse_fields(t[1:-1]), path)
+        return
+    if (item_type := _record_value(t)) is not None:
+        assert isinstance(value, dict), f"{path}: expected object `{t}`, got {type(value).__name__}"
+        for key, item in value.items():
+            check(item, item_type, f"{path}.{key}")
         return
     if t == "null":
         assert value is None, f"{path}: expected null, got {value!r}"
@@ -170,6 +181,11 @@ def test_types_ts_parser_sees_the_contract_interfaces():
         check_interface({"id": 1}, "Institution")
     with pytest.raises(AssertionError):
         check({"topic": "x", "mastery": "high"}, "{ topic: string; mastery: number }", "t")
+    assert INTERFACES["MockTest"]["answer_key"] == (False, "Record<string, string[]>")
+    check({"neet-2018-q001": ["B"]}, "Record<string, string[]>", "r")
+    for bad in ({"neet-2018-q001": [2]}, [["B"]]):
+        with pytest.raises(AssertionError):
+            check(bad, "Record<string, string[]>", "r")
 
 
 def _type_names(type_expr: str) -> list[str]:
@@ -182,6 +198,8 @@ def _type_names(type_expr: str) -> list[str]:
         if t.startswith("{"):
             for _optional, inner in _parse_fields(t[1:-1]).values():
                 names.extend(_type_names(inner))
+        elif (item_type := _record_value(t)) is not None:
+            names.extend(_type_names(item_type))
         else:
             names.append(t)
     return names

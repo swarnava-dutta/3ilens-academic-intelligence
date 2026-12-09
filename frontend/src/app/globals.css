@@ -1,44 +1,418 @@
 @import "tailwindcss";
 
 /*
- * 3iLens brand tokens, used as Tailwind utilities (bg-brand-navy, text-brand-cyan-600, ...).
- * Page bg #f8fafc (slate-50); panels bg-white, border-slate-200, rounded-md, no shadow. Navy for headings and
- * primary actions, blue as the single interactive accent (the "brand-cyan" names are kept, the
- * values follow design-system/3ilens/MASTER.md: #1E40AF text and focus rings at 4.5:1+), lime only
- * for positive data, amber = needs review, red = failure / at risk.
+ * 3iLens theme: the one source of truth (design-system/3ilens/MASTER.md). Every utility class
+ * (`bg-primary`, `text-fg-muted`, `border-border-strong`, `rounded-panel`, `text-dense`) comes from
+ * this block. `static` keeps every variable on :root, so inline styles and SVG can read
+ * var(--color-...). The few places that cannot read CSS (the viewport theme colour, exported chart
+ * images) use the hex copies in src/theme/index.ts; backend/tests/test_theme_tokens.py keeps the two
+ * in step.
+ *
+ * Two layers:
+ * - Palette: navy, blue and cyan with lime and mint highlights, soft cool surfaces, state colours
+ *   and fixed subject series. The hex values are named by scale (ink, accent, ok, warn, bad, line,
+ *   series, seq). The older class names remain available to every existing page.
+ * - Semantic names: what new code uses (primary, secondary, success, warning, danger, info, fg,
+ *   surfaces, border, ring). Each points at one palette value.
+ *
+ * Light only in this phase; the names are roles, so a dark theme can later redefine the variables.
  */
-@theme inline {
-  --color-brand-navy: #1e3a8a;
-  --color-brand-navy-700: #1e40af;
-  --color-brand-cyan: #2563eb;
-  --color-brand-cyan-600: #1e40af;
-  --color-brand-cyan-50: #eff6ff;
-  --color-brand-lime: #a0d84e;
-  --color-brand-lime-600: #7fb52f;
-  --color-brand-lime-50: #f3fae8;
+@theme static {
+  /* ---- Palette ------------------------------------------------------- */
 
-  --font-sans: var(--font-fira-sans), ui-sans-serif, system-ui, sans-serif;
+  /* Navy surfaces, deep ink text and the three logo bars. */
+  --color-ink-900: #052b4b;
+  --color-ink-800: #00466e;
+  --color-ink: #10243e;
+  --color-muted: #516a7e;
+  --color-on-ink-muted: #c5dcea;
+  --color-ring-on-ink: #7fe3f0;
+  /* Cyan, lime and mint are fills and accents; cyan is never text on white. */
+  --color-highlight: #08b5cd;
+  --color-lime: #c5f35a;
+  --color-mint: #5de1a2;
+  --color-logo-tagline: #e2f2ff;
+
+  /* Cool surfaces and decorative lines; controls use the stronger edge for 3:1 contrast. */
+  --color-canvas: #eff7fb;
+  --color-surface: #ffffff;
+  --color-sunken: #eaf5fa;
+  --color-line: #d3e0e8;
+  --color-line-soft: #e1e9ee;
+  --color-line-strong: #7d93a3;
+  --color-table-head: #e1eef5;
+  --color-table-head-foreground: #152c41;
+  --color-panel-border: #cedce4;
+  --color-panel-warn: #fff7f4;
+  --color-panel-warn-border: #f0d9d2;
+  --color-panel-info: #eef9fc;
+  --color-kpi-icon: #087f9d;
+  --color-tab: #eaf5fa;
+  --color-tab-border: #d6e4eb;
+  --color-tab-underline: #13c5db;
+  --color-dialog-head: #eaf7fc;
+  --color-toast: #063b5a;
+  --color-notice-info: #119bb8;
+  --color-notice-warn: #dba34d;
+  --color-profile-border: #48718b;
+  --color-target-border: #5685a1;
+
+  /* Blue interactions: 600 is the primary button, with darker hover and tint text. */
+  --color-accent-50: #e9f7fd;
+  --color-accent-500: #0877a9;
+  --color-accent-600: #0875b7;
+  --color-accent-700: #045b91;
+  --color-accent-800: #03466e;
+
+  /* State tints and readable text; ok-500 and warn-500 are fills. */
+  --color-ok-50: #ddf5df;
+  --color-ok-500: #199d52;
+  --color-ok-600: #176b31;
+  --color-warn-50: #fff1ca;
+  --color-warn-500: #b27a11;
+  --color-warn-700: #94610d;
+  --color-bad-50: #ffe5df;
+  --color-bad-600: #c83c3c;
+  --color-bad-700: #a63131; /* danger hover and the darker wrong-answer hatch stripe */
+  --color-answer-right: #25b09b;
+  --color-answer-wrong: #ef9d72;
+  --color-answer-blank: #a6a0d9;
+
+  /* Light state colours for text and status dots on navy. */
+  --color-ok-on-ink: #8fe3a5;
+  --color-warn-on-ink: #ffd36b;
+  --color-bad-on-ink: #ffb0a3;
+
+  /* Chart series: the colour follows the entity, never its rank. */
+  --color-series-1: #398de4; /* Physics; any single-series chart */
+  --color-series-2: #22b5ad; /* Chemistry */
+  --color-series-3: #6cc84e; /* Botany, or Biology combined */
+  --color-series-4: #ffca25; /* Zoology */
+  --color-series-context: #a6a0d9; /* batch average, previous test, "Other" */
+
+  /* Sequential ramp for heat strips; labels also carry the value. */
+  --color-seq-1: #e1eef5;
+  --color-seq-2: #b9dcef;
+  --color-seq-3: #7fc0e3;
+  --color-seq-4: #2b8fcf;
+  --color-seq-5: #0b5f93;
+
+  /* Background bands of a bullet chart, cool greys light to dark (the band text carries the meaning). */
+  --color-band-1: #eaf5fa;
+  --color-band-2: #e1eef5;
+  --color-band-3: #d3e0e8;
+  --color-band-4: #b9dcef;
+
+  /* ---- Semantic names (new code uses these) --------------------------- */
+
+  /* Primary blue: buttons, links and controls on light surfaces. */
+  --color-primary: var(--color-accent-600);
+  --color-primary-hover: var(--color-accent-700);
+  --color-primary-foreground: #ffffff;
+  --color-primary-soft: var(--color-accent-50); /* selected row or chip, quiet hover, current step */
+  --color-primary-soft-foreground: var(--color-accent-800);
+  --color-nav-active: var(--color-accent-500); /* the active rail item only */
+  /* `accent` alone is the default step of the blue scale (= primary). */
+  --color-accent: var(--color-accent-600);
+
+  /* Secondary navy: rail, top bars and summary band. */
+  --color-secondary: var(--color-ink-900);
+  --color-secondary-hover: var(--color-ink-800);
+  --color-secondary-foreground: #ffffff;
+  --color-secondary-muted: var(--color-on-ink-muted);
+
+  --color-success: var(--color-ok-600);
+  --color-success-soft: var(--color-ok-50);
+  --color-success-on-ink: var(--color-ok-on-ink);
+  --color-warning: var(--color-warn-700); /* text and outlines */
+  --color-warning-fill: var(--color-warn-500); /* bars and icons only */
+  --color-warning-soft: var(--color-warn-50);
+  --color-warning-on-ink: var(--color-warn-on-ink);
+  --color-danger: var(--color-bad-600);
+  --color-danger-hover: var(--color-bad-700);
+  --color-danger-soft: var(--color-bad-50);
+  --color-danger-on-ink: var(--color-bad-on-ink);
+  --color-info: var(--color-accent-800);
+  --color-info-soft: var(--color-accent-50);
+
+  /* Text. fg-placeholder only on white (4.8:1; it fails on the canvas). No slate-400 text. */
+  --color-fg: var(--color-ink);
+  --color-fg-muted: var(--color-muted);
+  --color-fg-placeholder: var(--color-slate-500);
+  --color-heading: var(--color-ink);
+  /* Neutral tag. */
+  --color-neutral-soft: var(--color-slate-100);
+  --color-neutral-soft-foreground: var(--color-slate-700);
+
+  --color-backdrop: rgb(5 43 75 / 0.5);
+
+  /* Borders and focus rings (`border-border`, `border-border-strong`, `outline-ring`). */
+  --color-border: var(--color-line);
+  --color-border-soft: var(--color-line-soft);
+  --color-border-strong: var(--color-line-strong);
+  --color-ring: #0b8fb0;
+
+  /* ---- Older names ---------------------------------------------------- */
+
+  /* The logo bar (now `highlight`). */
+  --color-logo-bar: var(--color-highlight);
+
+  /* ---- Type ----------------------------------------------------------- */
+
+  /* Segoe UI; text-sm (14/20) and text-xs (12/16) keep Tailwind's values. */
+  --text-hero: 1.5rem;
+  --text-hero--line-height: 1.15;
+  --text-hero--letter-spacing: -0.03em;
+  --text-hero--font-weight: 800;
+  --text-figure: 1.625rem;
+  --text-figure--line-height: 1.2;
+  --text-figure--letter-spacing: -0.04em;
+  --text-figure--font-weight: 800;
+  --text-title: 1.5rem;
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.025em;
+  --text-title--font-weight: 700;
+  --text-base: 1rem;
+  --text-base--line-height: 1.375rem;
+  --text-dense: 0.8125rem;
+  --text-dense--line-height: 1.125rem;
+
+  /* ---- Layout --------------------------------------------------------- */
+
+  /* Spacing stays Tailwind's 4 px grid (--spacing: 0.25rem). `px-gutter`: 16 px, 24 px from 640 px. */
+  --spacing-gutter: 1rem;
+  /* `max-w-app` for the content area, `max-w-reading` for long text (not `prose`). */
+  --container-app: 1400px;
+  --container-reading: 42rem;
+
+  /* Radii: tags and bar ends, controls, panels. rounded-full only for dots, ranks, avatars, donuts. */
+  --radius-tag: 10px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-band: 14px;
+
+  /* Gentle panel depth, with stronger elevation for overlays and dialogs. */
+  --shadow-panel: 0 2px 6px rgb(22 62 91 / 0.04);
+  --shadow-overlay: 0 8px 24px rgb(5 43 75 / 0.14);
+  --shadow-dialog: 0 22px 100px rgb(5 43 75 / 0.25);
+
+  /* Chart extras from the approved demo: the trend insight box and the four answer-error causes. */
+  --color-insight: #eef8e8;
+  --color-insight-line: #e1efd9;
+  --color-cause-concept: #dc5550;
+  --color-cause-time: #f39c38;
+  --color-cause-careless: #f3c43b;
+  --color-cause-misread: #219bd0;
+
+  /* Demo plan list (rank circles), control fills and the "live" scope badge. */
+  --color-plan-rank: #c2e99a;
+  --color-plan-rank-foreground: #206536;
+  --color-plan-done: #0f7d4f; /* the demo #159c64, darkened so a white tick or number keeps 4.5:1 */
+  --color-control: #f7fbfd;
+  --color-live: #e9f7f0;
+  --color-live-foreground: #11653e;
+
+  /* ROI quadrant cells, axis and dots, as in the approved demo's matrix. */
+  --color-quad-quick: #e1f7dd;
+  --color-quad-quick-ink: #206029;
+  --color-quad-priority: #edf7d4;
+  --color-quad-priority-ink: #536214;
+  --color-quad-deprioritize: #fbe6df;
+  --color-quad-deprioritize-ink: #9b3024;
+  --color-quad-maintain: #dcebf9;
+  --color-quad-maintain-ink: #165b8b;
+  --color-quad-axis: #50687c;
+  --color-quad-dot: #0a8eab;
+
+  /* ---- Slate, re-tinted --------------------------------------------- */
+
+  /* Tailwind's slate scale moved to the demo's blue-greys, so raw slate-* classes match the palette.
+     600 is the demo's muted text (5.6:1 on white); 800 is its ink. */
+  --color-slate-50: #f6fafd;
+  --color-slate-100: #eaf3f8;
+  --color-slate-200: #dce8ef;
+  --color-slate-300: #c6d7e1;
+  --color-slate-400: #8fa6b6;
+  --color-slate-500: #5f7a8d;
+  --color-slate-600: #516a7e;
+  --color-slate-700: #3a5266;
+  --color-slate-800: #10243e;
+  --color-slate-900: #0b1d33;
+  --color-slate-950: #06142a;
+
+  /* ---- Motion --------------------------------------------------------- */
+
+  /* State changes only: colour, border and opacity over 150 ms ease-out; sheets slide over 200 ms. */
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+}
+
+@theme inline {
+  --font-sans: "Segoe UI", "Segoe UI Variable Text", system-ui, -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif;
   --font-mono: var(--font-fira-code), ui-monospace, monospace;
+  /*
+   * The focus ring (`outline-focus`): ring on light surfaces, ring-on-ink on navy ones. Inline,
+   * so the utility reads var(--focus-ring) on the focused element and follows the surface it sits on.
+   */
+  --color-focus: var(--focus-ring);
+}
+
+/* Surface gradients are utilities so they can be composed with solid colour tokens. */
+@utility bg-app {
+  background-image: linear-gradient(120deg, #f6fafd, #ebf7fb);
+}
+
+@utility bg-rail {
+  background-image: linear-gradient(155deg, #062c4a, #032a48 65%, #07577f);
+}
+
+@utility bg-nav-active {
+  /* The demo's cyan-to-blue, darkened where the label sits so white text keeps 4.5:1. */
+  background-image: linear-gradient(120deg, #09a6c6 0%, #077dab 30%, #08679a 100%);
+}
+
+@utility bg-summary {
+  background-image: linear-gradient(115deg, #00466e, #056c9a 70%, #2397b2);
+}
+
+@utility bg-kpi {
+  background-image: linear-gradient(130deg, #ffffff, #e5f7f9);
+}
+
+@utility bg-tab-active {
+  background-image: linear-gradient(135deg, #075b87, #03466e);
+}
+
+@utility bg-panel {
+  background-image: linear-gradient(125deg, #ffffff, #f8fbfc);
+}
+
+@utility bg-panel-plan {
+  background-image: linear-gradient(#eaf9fa, #ffffff 45%);
+}
+
+@utility bg-primary-gradient {
+  background-image: linear-gradient(#0b83bd, #045b91);
+}
+
+@utility bg-track {
+  background-image: linear-gradient(90deg, #25a64f, #63c765);
+}
+
+@utility bg-track-lime {
+  background-image: linear-gradient(90deg, #a4dd5a, #59c975);
+}
+
+@utility bg-avatar {
+  background-image: linear-gradient(150deg, #d9f1ff, #0c84a6);
+}
+
+/*
+ * State variants for controls. `interactive:` applies while a control can be used (not disabled and
+ * not aria-disabled), so hover colours skip disabled buttons. `inactive:` is the disabled look; a
+ * busy button (aria-busy) is aria-disabled too but keeps its colour and shows a spinner instead.
+ */
+@custom-variant interactive (&:not(:disabled, [aria-disabled="true"]));
+@custom-variant inactive (&:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]));
+
+/*
+ * Shell offsets. --shell-top is the height of the sticky bar above the content: the 56 px top bar
+ * below 1024 px (and on a report outside the teacher view, at every width), none beside the desktop
+ * rail. --shell-left is the width of the rail beside the content (fixed toasts read it).
+ */
+:root {
+  --shell-top: 56px;
+  --shell-left: 0px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --shell-top: 0px;
+    --shell-left: clamp(190px, 14.6vw, 242px);
+  }
+}
+
+/* The page gutter (`px-gutter`): 16 px below 640 px, 24 px above. */
+@media (min-width: 640px) {
+  :root {
+    --spacing-gutter: 1.5rem;
+  }
+}
+
+/*
+ * Focus ring colour. Navy surfaces (rail, top bar, sheet, summary band, toast) carry
+ * data-surface="ink"; a light overlay opened from one (dialog, menu) carries data-surface="light".
+ */
+:root,
+[data-surface="light"] {
+  --focus-ring: var(--color-ring);
+}
+
+[data-surface="ink"] {
+  --focus-ring: var(--color-ring-on-ink);
 }
 
 @layer base {
+  :root {
+    /* Light only in this phase; native checkboxes, radios, ranges and progress bars take the accent. */
+    color-scheme: light;
+    accent-color: var(--color-primary);
+    /* The scrollbar's space is kept, so locking the scroll under a dialog does not shift the page. */
+    scrollbar-gutter: stable;
+  }
+
+  /* Text layout: headings wrap into balanced lines (no one-word last line), running text avoids
+     orphans, and a figure with its unit never splits ("399/720", "-29 marks"). */
+  h1, h2, h3, h4, legend, caption {
+    text-wrap: balance;
+  }
+  p, li, dd, figcaption, td {
+    text-wrap: pretty;
+  }
+
+  /* Focused or scrolled-to elements stop below the shell bar (the report sets its own scroll-mt). */
+  html:not([data-report-view]) {
+    scroll-padding-top: calc(var(--shell-top) + 1rem);
+  }
+
+  /* An open modal (dialog or navigation sheet) keeps the page behind it from scrolling. */
+  html:has(dialog:modal) {
+    overflow: hidden;
+  }
+
   body {
-    background: #f8fafc; /* slate-500 muted text on it is 4.55:1 */
-    color: #1e293b; /* slate-800 */
+    @apply bg-app;
+    min-height: 100%;
+    background-color: var(--color-canvas);
+    color: var(--color-fg);
     font-size: 14px;
-    line-height: 1.5;
+    line-height: 1.35;
     font-variant-numeric: tabular-nums;
   }
 
   :focus-visible {
-    outline: 2px solid #1e40af;
+    outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-primary-soft);
+    color: var(--color-primary-soft-foreground);
   }
 }
 
-/* Focused or scrolled-to elements stop below the 5.5rem sticky header (the report has its own scroll-mt). */
-html:not([data-report-view]) {
-  scroll-padding-top: 6rem;
+/*
+ * On navy surfaces the ring is always light cyan, also for controls whose own classes name an
+ * outline colour (unlayered, so it beats those utilities; a light overlay inside resolves back to the
+ * light-surface ring through --focus-ring).
+ */
+:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+[data-surface="ink"] :focus-visible {
+  outline-color: var(--focus-ring);
 }
 
 /* Unlayered so it beats Tailwind's text-* utilities: iOS Safari zooms into fields under 16px on focus. */
@@ -62,30 +436,29 @@ html:not([data-report-view]) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Student Academic Intelligence Report (SAIR)                               */
+/* App shell (components/app-shell.tsx)                                      */
 /* ------------------------------------------------------------------------- */
 
-/* The report's student view (report-view-mode.tsx) hides the staff navigation and the PoC footer. */
-html[data-report-view="student"] .sair-staff-only {
-  display: none;
+/* The report's section nav sticks under the shell bar (unlayered, so it beats its top-* utility). */
+.sair-section-nav {
+  top: var(--shell-top);
 }
 
-/* Without the staff navigation row the app header is 3rem tall: the section nav sticks under it. */
-html[data-report-view="student"] .sair-section-nav {
-  top: 3rem;
-}
+/* ------------------------------------------------------------------------- */
+/* Student Academic Intelligence Report (SAIR)                               */
+/* ------------------------------------------------------------------------- */
 
 /* Q-ref chips scroll to a question card (#q-<n>) and flash it briefly. */
 @keyframes sair-flash {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgb(5 167 197 / 0);
-    background-color: #ffffff;
+    box-shadow: 0 0 0 0 rgb(11 106 136 / 0);
+    background-color: var(--color-surface);
   }
   15%,
   60% {
-    box-shadow: 0 0 0 4px rgb(30 64 175 / 0.4);
-    background-color: #e6f7fa;
+    box-shadow: 0 0 0 4px rgb(11 106 136 / 0.4);
+    background-color: var(--color-accent-50);
   }
 }
 
@@ -96,7 +469,7 @@ html[data-report-view="student"] .sair-section-nav {
 @media (prefers-reduced-motion: reduce) {
   .sair-flash {
     animation: none;
-    box-shadow: 0 0 0 3px rgb(30 64 175 / 0.55);
+    box-shadow: 0 0 0 3px rgb(11 106 136 / 0.55);
   }
 }
 
@@ -119,7 +492,7 @@ html[data-report-view="student"] .sair-section-nav {
     content: "Page " counter(page) " of " counter(pages);
     font-family: ui-sans-serif, system-ui, sans-serif;
     font-size: 7pt;
-    color: #64748b;
+    color: #475569;
   }
 }
 
@@ -136,5 +509,10 @@ html[data-report-view="student"] .sair-section-nav {
   /* Interactive-only chrome. */
   .sair-screen-only {
     display: none !important;
+  }
+
+  /* The rail is not printed, so the content takes the full page width. */
+  .shell-content {
+    padding-left: 0 !important;
   }
 }

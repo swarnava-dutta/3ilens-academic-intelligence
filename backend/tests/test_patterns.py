@@ -115,8 +115,8 @@ def test_a_30_point_drop_without_peers_is_flagged_high():
     assert profile["final_third_from"] == 7 and profile["questions"] == 9
     assert profile["drop_pts"] == 30.0 and profile["adjusted_drop_pts"] is None
     assert profile["flagged"] is True and profile["severity"] == "high"
-    assert profile["reasons"][0] == "Accuracy fell 30 pts in Q7-Q9"
-    assert profile["recommendation"].startswith("Endurance practice")
+    assert profile["reasons"][0] == "Accuracy in the last third of the paper (Q7-Q9): 70%, against 100% earlier"
+    assert profile["recommendation"].startswith("Review the missed questions")
     assert [q["final_third"] for q in profile["series"]] == [False] * 6 + [True] * 3
 
 
@@ -136,7 +136,7 @@ def test_a_blank_rate_jump_of_a_quarter_is_flagged_medium():
     assert profile["early_blank_rate"] == 0 and profile["late_blank_rate"] == 0.25
     # Accuracy is measured on answered questions only: 0.8 early, 1.0 late (the blank is not a wrong answer).
     assert profile["early_accuracy"] == 0.8 and profile["late_accuracy"] == 1.0 and profile["drop_pts"] == -20.0
-    assert profile["reasons"][0] == "Accuracy rose 20 pts in Q9-Q12"
+    assert profile["reasons"][0] == "Accuracy in the last third of the paper (Q9-Q12): 100%, against 80% earlier"
     assert profile["flagged"] is True and profile["severity"] == "medium"
     assert "Blank rate rose from 0% to 25% in the final third" in profile["reasons"]
 
@@ -305,6 +305,36 @@ def test_too_few_answered_questions_never_raise_an_accuracy_flag():
     profile = patterns.fatigue_profile(_desc([10, 10, None, None, None, None, 10, 0.5, 1]), None, 1)
     assert profile["drop_pts"] > 15 and profile["flagged"] is False
     assert profile["reasons"][0].endswith("too few answered questions on one side to judge")
+
+
+def test_private_and_incomplete_attempts_do_not_enter_peer_baselines(demo_data, client):
+    from copy import deepcopy
+    import database
+
+    assert client.post("/api/demo/seed", params={"set": "all"}).status_code == 200
+    with database.SessionLocal() as db:
+        sub = max(db.query(database.StudentSubmission).filter_by(status="COMPLETED"),
+                  key=lambda s: len(patterns._rubric_peers(db, s.rubric_id)))
+        before = patterns._peer_stats(db, sub.rubric_id)[1]
+        rows = []
+        for name, origin in (("Private practice", "student"), ("Incomplete paper", "staff")):
+            questions = deepcopy(sub.result.question_evaluations)
+            if origin == "staff":
+                for q in questions:
+                    q.update(student_answer="", selected_option=None, estimated_marks=0, outcome="BLANK", result_kind="blank")
+            row = database.StudentSubmission(student_name=name, student_ref=name, original_filename="sheet.pdf",
+                mime_type="application/pdf", batch_id=sub.batch_id, rubric_id=sub.rubric_id,
+                status="COMPLETED", origin=origin, shared_with_institute=False)
+            row.result = database.EvaluationResult(total_score=sub.result.total_score, total_marks=sub.result.total_marks,
+                overall_mastery=sub.result.overall_mastery, question_evaluations=questions,
+                topic_mastery=[], roi_recommendations=[], strengths_gaps={})
+            db.add(row)
+            rows.append(row)
+        db.commit()
+        assert patterns._peer_stats(db, sub.rubric_id)[1] == before
+        rows[0].shared_with_institute = True
+        db.commit()
+        assert patterns._peer_stats(db, sub.rubric_id)[1] == before + 1
 
 
 def test_peer_stats_are_memoised_until_the_peer_set_changes(demo_data, client, monkeypatch):

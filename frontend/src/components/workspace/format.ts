@@ -79,8 +79,8 @@ export function hasAcceptedType(file: File): boolean {
 /** "PDF document" / "Word document" / "Image" for a file chip. */
 export function fileKindLabel(file: File): string {
   if (isPdf(file)) return "PDF document";
-  if (isDocx(file)) return "Word document (read via PDF -> vision)";
-  if (isAudio(file)) return "Voice answer (audio)";
+  if (isDocx(file)) return "Word document";
+  if (isAudio(file)) return "Voice recording";
   return "Image";
 }
 
@@ -115,6 +115,22 @@ export function formatRelative(iso: string, now: number | null): string | null {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
+/** "26 Nov 2026" for an ISO timestamp (null when it does not parse). */
+export function formatDay(iso: string): string | null {
+  const d = new Date(toUtcIso(iso));
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** Relative time under 7 days ("4 min ago", "yesterday"), the date after that ("26 Nov 2026"). */
+export function formatUploaded(iso: string, now: number | null): string {
+  const t = new Date(toUtcIso(iso)).getTime();
+  if (now !== null && Number.isFinite(t) && now - t < 7 * 24 * 3600 * 1000) {
+    const relative = formatRelative(iso, now);
+    if (relative) return relative;
+  }
+  return formatDay(iso) ?? iso;
+}
+
 /** Backend timestamps are ISO UTC; tolerate a missing zone designator. */
 export function toUtcIso(iso: string): string {
   return /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`;
@@ -128,6 +144,7 @@ export function matchesFilter(status: SubmissionStatus, filter: QueueFilter): bo
   return status === filter;
 }
 
+/** Each sheet belongs to one status tab; graded sheets with unconfirmed answers need review. */
 export function countByFilter(submissions: Submission[]): Record<QueueFilter, number> {
   const counts: Record<QueueFilter, number> = {
     ALL: submissions.length,
@@ -137,10 +154,87 @@ export function countByFilter(submissions: Submission[]): Record<QueueFilter, nu
     FAILED: 0,
   };
   for (const s of submissions) {
+    if (needsTeacher(s)) counts.HUMAN_REVIEW_REQUIRED += 1;
     if (s.status === "PENDING" || s.status === "PROCESSING") counts.PROCESSING += 1;
-    else if (s.status in counts) counts[s.status as QueueFilter] += 1;
+    else if (s.status === "COMPLETED" && !hasAnswersToConfirm(s)) counts.COMPLETED += 1;
+    else if (s.status === "FAILED") counts.FAILED += 1;
   }
   return counts;
+}
+
+/**
+ * The processing states faculty and students see (the journey's names): every sheet is in one.
+ * Received: uploaded and waiting for a worker. Validating: pages prepared, read and checked
+ * against the paper. Needs input: held for a teacher before grading. Scoring: marked against the
+ * key and the report written. Report ready, or Failed.
+ */
+export type SheetState = "received" | "validating" | "needs_input" | "scoring" | "report_ready" | "failed";
+
+export const SHEET_STATE_LABEL: Record<SheetState, string> = {
+  received: "Received",
+  validating: "Validating",
+  needs_input: "Needs input",
+  scoring: "Scoring",
+  report_ready: "Report ready",
+  failed: "Failed",
+};
+
+/**
+ * The pipeline's own step names (pipeline.py current_step: "Queued", "Pre-processing", "OCR &
+ * answer structuring", "Transcription", "Rubric evaluation", "Re-grading", "Insights & ROI",
+ * "Retrying (2/3)"...) mapped to a plain stage label and the state it belongs to. The step names
+ * stay as they are on the server; this is the one place that turns them into words.
+ */
+const STAGES: [RegExp, string, SheetState][] = [
+  [/re-?grad/i, "Marking again with the edited key", "scoring"],
+  [/retrying/i, "Trying again after a short failure", "received"],
+  [/queue|pending|wait/i, "Waiting to start", "received"],
+  [/ingest|upload|receiv/i, "Waiting to start", "received"],
+  [/transcri/i, "Transcribing the recording", "validating"],
+  [/paper|match/i, "Checking it is the same paper", "validating"],
+  [/pre-?process|custody|deskew|contrast|dpi|render|prepar/i, "Preparing the pages", "validating"],
+  [/ocr|vision|extract|structur|parse/i, "Reading the pages", "validating"],
+  [/evaluat|grad(e|ing)|rubric|score|marking/i, "Marking against the key", "scoring"],
+  [/insight|roi|priorit|mastery|persist|saving|storing|database/i, "Writing the report", "scoring"],
+];
+
+/**
+ * The state a sheet is in, and for a sheet still being processed the plain label of its real
+ * stage ("Reading the pages"). An unknown step name keeps the state and gives no label.
+ */
+export function sheetStage(s: Pick<Submission, "status" | "current_step">): { state: SheetState; stage: string | null } {
+  if (s.status === "COMPLETED") return { state: "report_ready", stage: null };
+  if (s.status === "FAILED") return { state: "failed", stage: null };
+  if (s.status === "HUMAN_REVIEW_REQUIRED") return { state: "needs_input", stage: null };
+  const step = s.current_step ?? "";
+  for (const [pattern, stage, state] of STAGES) {
+    if (pattern.test(step)) return { state, stage };
+  }
+  return { state: s.status === "PENDING" ? "received" : "validating", stage: null };
+}
+
+/** A graded sheet not yet released that still has hard-to-read answers to confirm before release. */
+export function hasAnswersToConfirm(s: Pick<Submission, "status" | "release_status" | "low_confidence_answers">): boolean {
+  return s.status === "COMPLETED" && s.release_status !== "RELEASED" && (s.low_confidence_answers ?? 0) > 0;
+}
+
+/** Needs the teacher: held before grading, or graded with hard-to-read answers to confirm. */
+export function needsTeacher(s: Pick<Submission, "status" | "release_status" | "low_confidence_answers">): boolean {
+  return s.status === "HUMAN_REVIEW_REQUIRED" || hasAnswersToConfirm(s);
+}
+
+/** Names of the status tabs and counts, used the same way on every page. */
+export const FILTER_LABEL: Record<QueueFilter, string> = {
+  ALL: "All",
+  PROCESSING: "In progress",
+  COMPLETED: "Ready",
+  HUMAN_REVIEW_REQUIRED: "Needs review",
+  FAILED: "Failed",
+};
+
+/** "1 sheet" / "4 sheets". */
+export function sheetCount(n: number): string {
+  return n === 1 ? "1 sheet" : `${n} sheets`;
 }
 
 /**

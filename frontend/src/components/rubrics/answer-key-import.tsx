@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, KeyRound, Loader2, Undo2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CircleCheck, KeyRound, Loader2, Undo2, X } from "lucide-react";
 import { errorCode, errorMessage, errorStatus, extractAnswerKey } from "@/lib/api";
+import { Notice, Segmented, buttonClass, field } from "@/components/ui";
 import type { AnswerKeyExtraction, RubricContent } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { applyAnswerKey, keyApplySummary, methodLabel, questionNumbers, type KeyApplyReport } from "./answer-key-apply";
@@ -14,16 +15,14 @@ const MAX_PASTE_CHARS = 100_000;
 /** Changed keys listed with their old and new option. */
 const CHANGES_SHOWN = 12;
 
-const primaryBtn =
-  "inline-flex h-8 items-center justify-center gap-1.5 rounded-md bg-brand-navy px-3 text-xs font-medium text-white transition-colors duration-150 hover:bg-brand-navy-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
-const secondaryBtn =
-  "inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-brand-navy transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
-const fieldClass =
-  "block w-full min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+/** The shared buttons and field (components/ui): 44 px on phones. */
+const primaryBtn = buttonClass("primary", "sm");
+const secondaryBtn = buttonClass("secondary", "sm");
+const fieldClass = field;
 const fileInputClass = cn(
-  "block w-full cursor-pointer rounded-md border border-slate-300 bg-white text-sm text-slate-500 transition-colors duration-150 hover:border-slate-400",
-  "file:mr-3 file:cursor-pointer file:border-0 file:border-r file:border-slate-300 file:bg-slate-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-brand-navy",
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:cursor-not-allowed disabled:opacity-60",
+  "block w-full cursor-pointer rounded-control border border-line-strong bg-surface text-sm text-fg-muted transition-colors duration-150 hover:border-kpi-icon",
+  "file:mr-3 file:min-h-11 file:cursor-pointer file:border-0 file:border-r file:border-line file:bg-table-head file:px-3 file:py-2 file:text-sm file:font-semibold file:text-table-head-foreground sm:file:min-h-0",
+  "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60",
 );
 
 type KeySource = "file" | "text";
@@ -241,13 +240,14 @@ export function AnswerKeyImport({
   const editedSince = !!applied && value !== applied.applied;
 
   return (
-    <section aria-labelledby={`${ids}-title`} className="rounded-md border border-slate-200 bg-white p-3">
+    <section aria-labelledby={`${ids}-title`} className="border-t border-line-soft pt-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 basis-60">
-          <h4 id={`${ids}-title`} className="text-sm font-medium text-brand-navy">
-            Answer key from a separate file
+          <h4 id={`${ids}-title`} className="flex items-center gap-2 text-sm font-bold text-heading">
+            <KeyRound className="size-4 shrink-0 text-kpi-icon" strokeWidth={1.75} aria-hidden />
+            Answer Key From a Separate File
           </h4>
-          <p className="text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-fg-muted">
             A key-only file sets the MCQ answers by question number: a table such as &ldquo;1-2, 2-4&rdquo;, a
             &ldquo;Que. / Ans.&rdquo; grid, or a question paper with &ldquo;Ans.&rdquo; lines.
           </p>
@@ -270,47 +270,27 @@ export function AnswerKeyImport({
 
       {open || busy ? (
         <div className="mt-3 space-y-2">
-          <div
-            role="radiogroup"
-            aria-label="Answer key source"
-            className="inline-flex rounded-md border border-slate-300 bg-white p-0.5"
-          >
-            {SOURCES.map((option) => {
-              const active = source === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  disabled={busy}
-                  onClick={() => {
-                    setSource(option.value);
-                    setError(null);
-                  }}
-                  className={cn(
-                    "inline-flex h-7 items-center rounded-sm px-3 text-xs font-medium transition-colors duration-150",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-60",
-                    active ? "bg-brand-navy text-white" : "text-slate-600 hover:bg-slate-50 hover:text-brand-navy",
-                  )}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
+          <Segmented<KeySource>
+            label="Answer key source"
+            value={source}
+            onChange={(next) => {
+              setSource(next);
+              setError(null);
+            }}
+            options={SOURCES.map((option) => ({ ...option, disabled: busy }))}
+          />
 
           {source === "file" ? (
             file ? (
-              <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-white px-3 py-2">
-                <p className="min-w-0 flex-1 truncate text-sm text-slate-800" title={file.name}>
+              <div className="flex items-center gap-2 rounded-control border border-line bg-surface px-3 py-1.5">
+                <p className="min-w-0 flex-1 truncate text-sm font-semibold text-heading" title={file.name}>
                   {file.name}
                 </p>
                 <button
                   type="button"
                   onClick={() => chooseFile(null)}
                   disabled={busy}
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-50"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-fg-muted transition-colors duration-150 hover:bg-sunken hover:text-bad-600 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50 sm:size-8"
                   aria-label={`Remove ${file.name}`}
                 >
                   <X className="h-4 w-4" aria-hidden />
@@ -332,7 +312,7 @@ export function AnswerKeyImport({
                   }}
                   className={fileInputClass}
                 />
-                <p className="text-xs text-slate-500">PDF, image, Word or text. A scan is read from its page images.</p>
+                <p className="text-xs text-fg-muted">PDF, image, Word or text · A scan is read from its page images</p>
               </>
             )
           ) : (
@@ -348,7 +328,7 @@ export function AnswerKeyImport({
                 disabled={busy || disabled}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={"1-2, 2-4, 3-1, 4-3 …\nor\nQue.  1  2  3  4\nAns.  2  4  1  3"}
-                className={cn(fieldClass, "resize-y font-mono text-xs")}
+                className={cn(fieldClass, "h-auto resize-y py-2 font-mono text-xs sm:h-auto")}
               />
             </>
           )}
@@ -372,11 +352,11 @@ export function AnswerKeyImport({
             ) : null}
           </div>
           {busy ? (
-            <p className="flex items-center gap-1.5 text-xs text-slate-600" role="status" aria-live="polite">
-              <Loader2 className="h-3.5 w-3.5 shrink-0 text-brand-cyan motion-safe:animate-spin" aria-hidden />
+            <p className="flex items-center gap-1.5 text-xs text-fg-muted" role="status" aria-live="polite">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 text-kpi-icon motion-safe:animate-spin" aria-hidden />
               <span>
                 A typed key takes seconds; a scan is read from its page images and can take a few minutes.{" "}
-                <span className="tabular-nums text-slate-500">{formatElapsed(elapsed)} elapsed</span>
+                <span className="font-semibold tabular-nums text-heading">{formatElapsed(elapsed)} elapsed</span>
               </span>
             </p>
           ) : null}
@@ -384,17 +364,16 @@ export function AnswerKeyImport({
       ) : null}
 
       {error ? (
-        <p className="mt-2 flex items-start gap-1.5 text-xs text-rose-700" role="alert">
-          <XCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 break-words">{error}</span>
-        </p>
+        <Notice tone="bad" className="mt-2">
+          {error}
+        </Notice>
       ) : null}
 
       <div aria-live="polite">
         {applied ? (
           <AppliedSummary applied={applied} editedSince={editedSince} disabled={disabled} onUndo={undo} onDismiss={() => setApplied(null)} />
         ) : undone ? (
-          <p className="mt-2 text-xs text-slate-600">Answer key import undone.</p>
+          <p className="mt-2 text-xs text-fg-muted">Answer key import undone.</p>
         ) : null}
       </div>
     </section>
@@ -418,38 +397,41 @@ function AppliedSummary({
   const changes = report.changed.slice(0, CHANGES_SHOWN);
   const warnings = extraction.warnings ?? [];
   return (
-    <div className="mt-3 border-l-2 border-brand-cyan pl-3" role="status">
-      <p className="text-sm font-medium text-slate-800">{keyApplySummary(report)}</p>
-      <p className="mt-0.5 break-words text-xs text-slate-500">
+    <div className="mt-3 rounded-control border-l-[3px] border-l-ok-500 bg-ok-50/50 px-3 py-2.5" role="status">
+      <p className="flex items-start gap-1.5 text-sm font-bold text-heading">
+        <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok-600" strokeWidth={1.75} aria-hidden />
+        <span className="min-w-0">{keyApplySummary(report)}</span>
+      </p>
+      <p className="mt-0.5 break-words text-xs text-fg-muted">
         Key {methodLabel(extraction.method)}
         {fileName ? ` of ${fileName}` : " you pasted"} - {extraction.entries.length}{" "}
         {extraction.entries.length === 1 ? "entry" : "entries"}.
         {extraction.method === "ai" ? " Check the changed keys against the paper." : ""}
       </p>
       {changes.length ? (
-        <p className="mt-1 break-words text-xs text-slate-600">
+        <p className="mt-1 break-words text-xs text-fg-muted">
           Changed:{" "}
-          {changes.map((c) => `Q${c.question} ${c.from} → ${c.to}`).join(" · ")}
-          {report.changed.length > CHANGES_SHOWN ? ` · +${report.changed.length - CHANGES_SHOWN} more` : ""}
+          {changes.map((c) => `Q${c.question} ${c.from} to ${c.to}`).join(", ")}
+          {report.changed.length > CHANGES_SHOWN ? `, and ${report.changed.length - CHANGES_SHOWN} more` : ""}
         </p>
       ) : null}
       {report.notInRubric.length ? (
-        <p className="mt-1 break-words text-xs text-slate-500">
+        <p className="mt-1 break-words text-xs text-fg-muted">
           Not in this rubric: {questionNumbers(report.notInRubric, 10)}.
         </p>
       ) : null}
       {report.stillMissing.length ? (
-        <p className="mt-1 break-words text-xs text-amber-800">
+        <p className="mt-1 break-words text-xs text-warn-700">
           Still without a key: {questionNumbers(report.stillMissing, 10)} - set them in the table.
         </p>
       ) : null}
       {report.paperCode.filled ? (
-        <p className="mt-1 break-words text-xs text-slate-600">
+        <p className="mt-1 break-words text-xs text-fg-muted">
           Paper code / set filled in from the key: {report.paperCode.key}.
         </p>
       ) : report.paperCode.differs ? (
-        <p className="mt-1 flex items-start gap-1.5 break-words text-xs text-amber-800">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden />
+        <p className="mt-1 flex items-start gap-1.5 break-words text-xs text-warn-700">
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-warn-500" aria-hidden />
           <span className="min-w-0">
             The key is printed for {report.paperCode.key}; this rubric is {report.paperCode.rubric}. Another code / set
             numbers the same questions differently - check it is this paper&apos;s key.
@@ -457,10 +439,10 @@ function AppliedSummary({
         </p>
       ) : null}
       {warnings.length ? (
-        <ul className="mt-1 space-y-0.5 text-xs text-amber-900">
+        <ul className="mt-1 space-y-0.5 text-xs text-warn-700">
           {warnings.map((w, i) => (
             <li key={i} className="flex items-start gap-1.5">
-              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden />
+              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-warn-500" aria-hidden />
               <span className="min-w-0 break-words">{w}</span>
             </li>
           ))}
@@ -474,11 +456,11 @@ function AppliedSummary({
         <button
           type="button"
           onClick={onDismiss}
-          className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
+          className="inline-flex h-11 items-center rounded-control px-2 text-xs font-semibold text-fg-muted hover:bg-sunken hover:text-heading focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-8"
         >
           Keep and close
         </button>
-        {editedSince ? <span className="text-xs text-slate-500">Undo also reverts the edits made since.</span> : null}
+        {editedSince ? <span className="text-xs text-fg-muted">Undo also reverts the edits made since.</span> : null}
       </div>
     </div>
   );

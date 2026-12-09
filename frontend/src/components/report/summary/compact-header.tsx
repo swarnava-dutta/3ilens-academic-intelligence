@@ -1,24 +1,50 @@
 "use client";
 
 import { Ellipsis, FileDown, MessageCircle, Pencil, Printer } from "lucide-react";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, renameSubmission, reportPdfUrl } from "@/lib/api";
+import { setMyShare } from "@/lib/me-api";
 import type { Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmtISTDate, studentName } from "../format";
+import { Checkbox, PageHeader, Tag, btn, field } from "@/components/ui";
 import { useReportView, ViewSwitch } from "../report-view-mode";
 import { Menu, type MenuItem } from "./menu";
-import { focusRing, linkButton } from "./tokens";
+import { linkButton } from "./tokens";
 
-const primaryButton = cn(
-  "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md bg-[#1E40AF] px-3.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1E3A8A] disabled:cursor-wait disabled:opacity-60 sm:min-h-9",
-  focusRing,
-);
+const primaryButton = btn.primary;
+const secondaryButton = btn.secondary;
 
-const secondaryButton = cn(
-  "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition-colors duration-150 hover:bg-slate-50 sm:min-h-9",
-  focusRing,
-);
+export function PracticeSharing({ submission }: { submission: Result["submission"] }) {
+  const [shared, setShared] = useState(submission.shared_with_institute);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const helpId = useId();
+  async function update(next: boolean) {
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await setMyShare(submission.id, next);
+      setShared(saved.shared_with_institute);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="mt-3 space-y-1 print:hidden">
+      <Checkbox role="switch" checked={shared} disabled={saving} aria-describedby={helpId}
+        onChange={(e) => void update(e.target.checked)} label="Share with my institute" />
+      <p id={helpId} className="text-xs text-fg-muted">
+        {shared ? "Shared with your institute. Your teacher can see this practice report."
+          : "Private: only you can see this practice report. Share it so your teacher can see it too."}
+      </p>
+      {saving ? <p role="status" className="text-xs text-fg-muted">Saving sharing preference...</p> : null}
+      {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
+    </div>
+  );
+}
 
 /**
  * Teacher view: "Rename" (or "Set the student's name" while the sheet only has its file name) opens an
@@ -69,7 +95,7 @@ function RenameStudent({
   if (!editing) {
     return (
       <button type="button" onClick={start} className={cn(linkButton, "mt-1 print:hidden")}>
-        <Pencil className="h-3.5 w-3.5" aria-hidden />
+        <Pencil className="size-3.5" strokeWidth={1.75} aria-hidden />
         {named ? "Rename" : "Set the student's name"}
       </button>
     );
@@ -77,7 +103,7 @@ function RenameStudent({
   return (
     <form onSubmit={save} className="mt-2 flex flex-wrap items-end gap-2 print:hidden">
       <div className="flex min-w-0 flex-1 flex-col gap-1 sm:max-w-xs">
-        <label htmlFor={inputId} className="text-xs font-medium text-slate-700">
+        <label htmlFor={inputId} className="text-xs font-medium text-fg-muted">
           Student name
         </label>
         <input
@@ -92,7 +118,7 @@ function RenameStudent({
           aria-required
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          className={cn("min-h-11 w-full rounded-md border border-slate-300 px-2 text-sm sm:min-h-9", focusRing)}
+          className={field}
         />
       </div>
       <button type="submit" disabled={saving} className={primaryButton}>
@@ -102,7 +128,7 @@ function RenameStudent({
         Cancel
       </button>
       {error ? (
-        <p id={errorId} role="alert" className="w-full text-xs text-red-700">
+        <p id={errorId} role="alert" className="w-full text-xs text-bad-600">
           {error}
         </p>
       ) : null}
@@ -110,54 +136,63 @@ function RenameStudent({
   );
 }
 
-/** "NEET-A · Mock-07 · 27 Nov 2026 · 156 days to NEET". */
-function reportSubtitle(result: Result): string {
+/** The test's name as people say it: the key's name without a trailing version ("… v2"). */
+export function testName(result: Result): string {
+  return result.rubric.name.replace(/\s+v\d+(?:\.\d+)*$/i, "").trim() || "Test";
+}
+
+/**
+ * Staff see the batch, test and date; the student caption only needs the date and exam countdown.
+ */
+function reportSubtitle(result: Result, countdown: boolean): string {
   const meta = result.report_meta;
   const batch = meta.batch;
   const days = result.study_plan.days_to_exam ?? batch.days_to_exam;
   const exam = batch.exam || result.study_plan.exam || "NEET";
   return [
-    batch.name,
-    batch.exam_type,
+    !countdown ? batch.name : null,
+    !countdown ? testName(result) : null,
     fmtISTDate(meta.executed_at),
-    typeof days === "number" && days >= 0 ? `${days} ${days === 1 ? "day" : "days"} to ${exam}` : null,
+    countdown && typeof days === "number" && days >= 0 ? `${days} ${days === 1 ? "day" : "days"} to ${exam}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
 /**
- * Compact report header: the student's name (never the upload's file name), batch · test · date · days
- * to the exam, then the Student / Teacher view switch, "Download PDF" and a "More" menu (simulated
- * WhatsApp share, print). The band sits on the score card and the release state in the notice under
- * the header, so neither is repeated here. The teacher view can rename the student. An archived version
- * only offers print.
+ * Students see the test title, date and exam countdown. Staff see the student's name, batch and
+ * test, with the view switch and rename control. The menu retains print and staff sharing actions;
+ * students download and manage practice sharing in the Download & Share panel.
  */
 export function CompactHeader({
   result,
   version,
   onWhatsApp,
   onRenamed,
+  breadcrumbs,
 }: {
   result: Result;
   version?: number;
   onWhatsApp: () => void;
   /** After the teacher renames the student: reload the report. */
   onRenamed?: () => void;
+  /** A <Breadcrumbs> above the title. */
+  breadcrumbs?: ReactNode;
 }) {
   const { submission } = result;
-  const { teacher } = useReportView();
+  const { teacher, area } = useReportView();
   const name = studentName(submission);
   const archived = version !== undefined;
+  // Sharing with a parent is a staff step; a student's own report only prints.
   const items: MenuItem[] = [
-    ...(archived
+    ...(archived || area === "student"
       ? []
       : [
           {
             key: "whatsapp",
             label: (
               <span>
-                Share via WhatsApp <span className="text-xs text-slate-500">(simulated)</span>
+                Share on WhatsApp <span className="text-xs text-fg-muted">(simulated)</span>
               </span>
             ),
             Icon: MessageCircle,
@@ -166,53 +201,67 @@ export function CompactHeader({
         ]),
     { key: "print", label: "Print", Icon: Printer, onSelect: () => window.print() },
   ];
+  const tags = [submission.is_demo ? "Sample record" : null, archived ? `Archived version ${version}` : null].filter(
+    (t): t is string => Boolean(t),
+  );
 
   return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <div className="min-w-0">
-        <h1 className="break-words text-2xl font-semibold leading-tight text-[#1E3A8A]">{name ?? "Student report"}</h1>
-        <p className="mt-1 text-[13px] text-slate-600">{reportSubtitle(result)}</p>
-        {teacher && !name ? (
-          <p className="mt-1 text-xs text-slate-600">
-            No student name yet: the sheet was saved under its file name ({submission.original_filename}).
+    <PageHeader
+      breadcrumbs={breadcrumbs}
+      title={area === "student" ? testName(result) : name ?? "Student report"}
+      description={
+        <>
+          <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            {reportSubtitle(result, !teacher).split(" · ").map((part, i) => (
+              <span key={`${i}-${part}`} className="inline-flex min-w-0 items-center gap-2 whitespace-nowrap">
+                {i > 0 ? <span aria-hidden>·</span> : null}
+                <span
+                  className={teacher && i === 1 ? "max-w-[48ch] truncate" : "whitespace-nowrap tabular-nums"}
+                  title={part}
+                >
+                  {part}
+                </span>
+              </span>
+            ))}
+            {tags.map((t) => (
+              <Tag key={t} tone="neutral">
+                {t}
+              </Tag>
+            ))}
           </p>
-        ) : null}
-        {teacher && !archived ? (
-          <RenameStudent submission={submission} named={name !== null} onRenamed={onRenamed} />
-        ) : null}
-        <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
-          {submission.is_demo ? (
-            <span className="inline-flex items-center rounded-sm px-1.5 py-0.5 text-xs text-slate-700 ring-1 ring-inset ring-slate-300">
-              Sample record
-            </span>
+          {teacher && !name ? (
+            <p className="mt-1 text-xs text-fg-muted">
+              No student name yet: the sheet was saved under its file name ({submission.original_filename}).
+            </p>
           ) : null}
-          {archived ? (
-            <span className="inline-flex items-center rounded-sm px-1.5 py-0.5 text-xs text-slate-700 ring-1 ring-inset ring-slate-300">
-              Archived version {version}
-            </span>
+          {teacher && !archived ? (
+            <RenameStudent submission={submission} named={name !== null} onRenamed={onRenamed} />
           ) : null}
+        </>
+      }
+      controls={<ViewSwitch className="print:hidden" />}
+      primary={
+        <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
+          {archived || area === "student" ? null : (
+            <a href={reportPdfUrl(submission.id)} className={primaryButton}>
+              <FileDown className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+              <span className="sm:hidden">PDF</span>
+              <span className="hidden sm:inline">Download PDF</span>
+            </a>
+          )}
+          <Menu
+            label="More actions"
+            button={
+              <>
+                <Ellipsis className="size-4" strokeWidth={1.75} aria-hidden />
+                <span className="hidden sm:inline">More</span>
+              </>
+            }
+            items={items}
+          />
         </div>
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
-        <ViewSwitch />
-        {archived ? null : (
-          <a href={reportPdfUrl(submission.id)} className={primaryButton}>
-            <FileDown className="h-4 w-4" aria-hidden />
-            <span className="sm:hidden">PDF</span>
-            <span className="hidden sm:inline">Download PDF</span>
-          </a>
-        )}
-        <Menu
-          label="More actions"
-          button={
-            <>
-              <Ellipsis className="h-4 w-4" aria-hidden />
-              More
-            </>
-          }
-          items={items}
-        />
-      </div>
-    </header>
+      }
+      className="[&_h1]:max-w-[40ch] [&_h1]:text-balance"
+    />
   );
 }

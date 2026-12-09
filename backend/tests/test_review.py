@@ -233,10 +233,12 @@ def test_review_validation(held, client, ai_ready):
     assert pending(client, held["id"])["status"] == "HUMAN_REVIEW_REQUIRED"  # nothing changed
 
 
-def test_review_only_for_held_sheets(upload, fake_ai, client, ai_ready):
+def test_review_also_accepts_completed_sheets(upload, fake_ai, client, ai_ready):
     sub = upload().json()
     response = client.post(f"/api/submissions/{sub['id']}/review", json={"reviewer": "Dr. Rao", "action": "approve"})
-    assert response.status_code == 409 and response.json()["code"] == "invalid_state"
+    assert response.status_code == 202
+    assert response.json()["status"] == "COMPLETED"
+    assert fake_ai.calls["evaluation"] == 1
 
 
 def test_review_needs_a_configured_ai(held, client):

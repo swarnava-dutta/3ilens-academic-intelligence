@@ -9,6 +9,28 @@ import pytest
 
 from tests.test_contract import check_interface
 
+
+def test_export_omits_private_and_partial_and_latest_uses_sitting_date(client, db_session):
+    from datetime import timedelta
+
+    import lms
+    from tests.test_cohort_scope import make_paper, make_sheet
+
+    paper = make_paper(db_session)
+    older = make_sheet(db_session, paper, "LMS Scope", days_ago=4)
+    complete = make_sheet(db_session, paper, "LMS Scope", days_ago=3)
+    private = make_sheet(db_session, paper, "LMS Scope", origin="student", days_ago=2)
+    make_sheet(db_session, paper, "LMS Scope", answered=6)
+    older.result.created_at = complete.created_at + timedelta(days=2)
+    db_session.commit()
+    rows, count = lms.result_rows(db_session, scope_institution_id=None)
+    assert count == 2 and {r["submission_id"] for r in rows} == {older.id, complete.id}
+    assert lms.students(db_session, None)[0]["latest_submission_id"] == complete.id
+    private.shared_with_institute = True
+    db_session.commit()
+    assert lms.result_rows(db_session, scope_institution_id=None)[1] == 3
+    assert lms.students(db_session, None)[0]["latest_submission_id"] == private.id
+
 RESULTS = "/api/lms/v1/results"
 
 
@@ -139,13 +161,54 @@ def test_batches_and_students(client, genetics):
     assert batches[0]["name"] == "NEET-A" and batches[0]["institution_name"] == "Instit-42"
     assert batches[0]["students"] == 13 and batches[0]["exam"] == "NEET"
     students = client.get("/api/lms/v1/students", headers=auth(secret),
-                          params={"batch_id": batches[0]["batch_id"]}).json()
+                          params={"batch_id": batches[0]["batch_id"], "include_provisional": "true"}).json()
     assert len(students) == 13
     check_interface(students[0], "LmsStudent")
     graded = [s for s in students if s["assessments"]]
     assert len(graded) == 12 and all(s["latest_percentage"] is not None and s["latest_urgency"] for s in graded)
     pending = [s for s in students if not s["assessments"]]
     assert pending[0]["latest_submission_id"] is None and pending[0]["latest_urgency"] is None
+
+
+def test_students_use_released_results_until_explicit_opt_in(client, genetics, db_session):
+    from datetime import timedelta
+
+    from database import ReleaseStatus, StudentSubmission
+
+    released = db_session.query(StudentSubmission).filter(StudentSubmission.student_name == "Aarav Sharma").one()
+    provisional = db_session.query(StudentSubmission).filter(StudentSubmission.student_name == "Vihaan Gupta").one()
+    provisional.student_ref = released.student_ref
+    provisional.student_name = released.student_name
+    provisional.result.created_at = released.result.created_at + timedelta(minutes=1)
+    provisional.result.total_score = 2
+    provisional.result.topic_mastery = []
+    provisional_only = db_session.query(StudentSubmission).filter(StudentSubmission.student_name == "Diya Reddy").one()
+    assert released.result.release_status == ReleaseStatus.RELEASED
+    assert provisional.result.release_status == provisional_only.result.release_status == ReleaseStatus.PROVISIONAL
+    db_session.commit()
+
+    headers = auth(new_key(client)["secret"])
+    results = client.get(RESULTS, headers=headers, params={"include_provisional": "true"}).json()
+    results_by_id = {row["submission_id"]: row for row in results}
+    for params, include_provisional in (({}, False), ({"include_provisional": "false"}, False),
+                                        ({"include_provisional": "true"}, True)):
+        response = client.get("/api/lms/v1/students", headers=headers, params=params)
+        assert response.status_code == 200, response.text
+        roster = {row["student_ref"]: row for row in response.json()}
+        student = roster[released.student_ref]
+        check_interface(student, "LmsStudent")
+        expected = results_by_id[provisional.id if include_provisional else released.id]
+        assert student["assessments"] == (2 if include_provisional else 1)
+        assert student["latest_submission_id"] == expected["submission_id"]
+        assert student["latest_percentage"] == expected["percentage"]
+        assert student["latest_urgency"] == expected["urgency"]
+
+        unreleased = roster[provisional_only.student_ref]
+        assert unreleased["assessments"] == (1 if include_provisional else 0)
+        expected_only = results_by_id[provisional_only.id] if include_provisional else {}
+        assert unreleased["latest_submission_id"] == expected_only.get("submission_id")
+        assert unreleased["latest_percentage"] == expected_only.get("percentage")
+        assert unreleased["latest_urgency"] == expected_only.get("urgency")
 
 
 # --------------------------------------------------------------------------- #

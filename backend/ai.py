@@ -3070,7 +3070,6 @@ def rubric_draft_warnings(content: dict[str, Any], ai_drafted: Iterable[int] = (
     up to max_marks, missing expected answers, MCQ keys that accept several options or make a
     question a bonus, and AI-drafted answers to review."""
     warnings: list[str] = []
-    total = 0.0
     multi_keys: list[str] = []
     bonus_numbers: list[int] = []
     for q in _rubric_questions(content):
@@ -3080,7 +3079,6 @@ def rubric_draft_warnings(content: dict[str, Any], ai_drafted: Iterable[int] = (
             max_marks = float(q.get("max_marks") or 0)
         except (TypeError, ValueError):
             max_marks = 0.0
-        total += max(0.0, max_marks)
         criteria = [str(c) for c in q.get("grading_criteria") or [] if str(c).strip()]
         if not criteria:
             warnings.append(f"{label} has no grading criteria - add at least one before saving.")
@@ -3117,9 +3115,7 @@ def rubric_draft_warnings(content: dict[str, Any], ai_drafted: Iterable[int] = (
             "Expected answers or criteria for " + ", ".join(f"Q{n}" for n in drafted)
             + " were drafted by AI - review them before approving the rubric."
         )
-    questions = _rubric_questions(content)
-    if questions:
-        warnings.append(f"Total: {len(questions)} question(s), {_fmt_marks(total)} marks.")
+    # No "Total: N questions" line: the editor shows the count and the marks once, from the key itself.
     return warnings
 
 
@@ -3256,6 +3252,8 @@ def _purpose_label(purpose: str) -> str:
         return "speech-to-text transcription"
     if purpose == "bloom_detect":
         return "Bloom level detection"
+    if purpose == "question_tag":
+        return "question-bank tagging"
     return "rubric evaluation"
 
 

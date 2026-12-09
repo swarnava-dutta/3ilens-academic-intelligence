@@ -1,6 +1,7 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { DetailPanel, DetailTag } from "./analytics/shared";
+import { BookOpenCheck, Loader2 } from "lucide-react";
 import { useId, useState } from "react";
 import { useHealth } from "@/components/app-shell";
 import { KIND_LABELS, todayIst } from "@/components/students/format";
@@ -49,8 +50,8 @@ export function RecordInterventionDialog({
       open={open}
       onClose={onClose}
       eyebrow="Intervention log"
-      title="Record intervention"
-      description={`${result.submission.student_name} · baseline: this result (${result.rubric.name} ${result.rubric.version})`}
+      title="Record Intervention"
+      description={`${result.submission.student_name}, baseline: this result (${result.rubric.name} ${result.rubric.version})`}
       size="lg"
     >
       {open ? <RecordForm result={result} initialTopic={initialTopic} onClose={onClose} onRecorded={onRecorded} /> : null}
@@ -147,8 +148,8 @@ function RecordForm({
   }
 
   return (
-    <form
-      className="space-y-4"
+    <DetailPanel title="Teaching Action" icon={BookOpenCheck} className="[&>div:first-child_h3]:text-base"><form
+      className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -156,7 +157,7 @@ function RecordForm({
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <label htmlFor={`${ids}-topic`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-topic`} className="text-sm font-medium text-fg">
             Topic
           </label>
           <select id={`${ids}-topic`} className={inputClass} value={topic} onChange={(e) => chooseTopic(e.target.value)}>
@@ -168,7 +169,7 @@ function RecordForm({
           </select>
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-kind`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-kind`} className="text-sm font-medium text-fg">
             Kind
           </label>
           <select
@@ -187,7 +188,7 @@ function RecordForm({
       </div>
 
       <div className="space-y-1">
-        <label htmlFor={`${ids}-action`} className="text-sm font-medium text-slate-700">
+        <label htmlFor={`${ids}-action`} className="text-sm font-medium text-fg">
           Action applied
         </label>
         <textarea
@@ -199,7 +200,7 @@ function RecordForm({
           onChange={(e) => setAction(e.target.value)}
           placeholder="What was done, e.g. two worked examples on X-linked crosses plus 10 practice items"
         />
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-fg-muted"><DetailTag tone="info">{source === "ai" ? "AI-generated" : source === "faculty" ? "Faculty" : "Rule Template"}</DetailTag><br />
           {prefilled
             ? `Prefilled from the report's ${suggestion?.source === "ai" ? "model" : "rule-template"} suggestion - recorded as source "${source}" unless you edit it.`
             : suggestion
@@ -210,7 +211,7 @@ function RecordForm({
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="space-y-1">
-          <label htmlFor={`${ids}-by`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-by`} className="text-sm font-medium text-fg">
             Applied by
           </label>
           <input
@@ -224,7 +225,7 @@ function RecordForm({
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-at`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-at`} className="text-sm font-medium text-fg">
             Applied on
           </label>
           <input
@@ -237,7 +238,7 @@ function RecordForm({
           />
         </div>
         <div className="space-y-1">
-          <label htmlFor={`${ids}-hours`} className="text-sm font-medium text-slate-700">
+          <label htmlFor={`${ids}-hours`} className="text-sm font-medium text-fg">
             Hours
           </label>
           <input
@@ -253,14 +254,14 @@ function RecordForm({
         </div>
       </div>
 
-      <fieldset className="space-y-2 rounded-md border border-slate-200 p-3">
-        <legend className="px-1 text-sm font-medium text-slate-700">Compliance (optional)</legend>
-        <label className="flex items-center gap-2 text-sm text-slate-700">
+      <fieldset className="space-y-2 rounded-control border border-line p-3">
+        <legend className="px-1 text-sm font-medium text-fg">Compliance (optional)</legend>
+        <label className="flex min-h-11 items-center gap-2 text-sm text-fg">
           <input
             type="checkbox"
             checked={complianceOn}
             onChange={(e) => setComplianceOn(e.target.checked)}
-            className="h-4 w-4 rounded-sm border-slate-300 accent-brand-cyan-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+            className="size-4 rounded-tag border-line-strong accent-accent-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           />
           Record how much of the plan the student completed
         </label>
@@ -277,17 +278,17 @@ function RecordForm({
             disabled={!complianceOn}
             value={compliance}
             onChange={(e) => setCompliance(Number(e.target.value))}
-            className="w-full accent-brand-cyan-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan disabled:opacity-50"
+            className="min-h-11 w-full accent-accent-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
           />
-          <span className="w-24 shrink-0 text-right text-sm tabular-nums text-slate-700">
+          <span className="w-24 shrink-0 text-right text-sm tabular-nums text-fg">
             {complianceOn ? `${compliance}%` : "not recorded"}
           </span>
         </div>
       </fieldset>
 
       <div className="space-y-1">
-        <label htmlFor={`${ids}-note`} className="text-sm font-medium text-slate-700">
-          Note <span className="font-normal text-slate-500">(optional)</span>
+        <label htmlFor={`${ids}-note`} className="text-sm font-medium text-fg">
+          Note <span className="font-normal text-fg-muted">(optional)</span>
         </label>
         <textarea
           id={`${ids}-note`}
@@ -306,10 +307,10 @@ function RecordForm({
           Cancel
         </button>
         <button type="submit" className={btnPrimary} disabled={busy || topics.length === 0}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+          {busy ? <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> : null}
           {busy ? "Recording…" : "Record intervention"}
         </button>
       </div>
-    </form>
+    </form></DetailPanel>
   );
 }

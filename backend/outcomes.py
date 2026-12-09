@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session, selectinload
 
 import analytics
 import whatif
+import sittings
+from visibility import is_staff_visible, staff_visible_clause
 from analytics import norm as _norm, num as _num
 from config import get_settings
 from database import (
@@ -104,7 +106,9 @@ def build_record(
 ) -> InterventionRecord:
     """A new (unsaved) InterventionRecord against a completed submission, with the baseline mastery
     and the effort-model prediction captured now. Raises ApiError on invalid input."""
-    if sub.status != SubmissionStatus.COMPLETED or sub.result is None:
+    if not is_staff_visible(sub):
+        raise ApiError(404, f"Submission {sub.id} not found.", "unknown_submission")
+    if not sittings.is_completed(sub):
         raise ApiError(
             409,
             f"Interventions can be logged only against a completed result (submission {sub.id} is {sub.status}).",
@@ -176,6 +180,7 @@ def follow_up(db: Session, rec: InterventionRecord) -> tuple[str, dict[str, Any]
     later = db.scalars(
         select(StudentSubmission)
         .where(
+            staff_visible_clause(),
             StudentSubmission.student_ref == rec.student_ref,
             StudentSubmission.status == SubmissionStatus.COMPLETED,
             StudentSubmission.created_at > rec.applied_at,
@@ -183,7 +188,7 @@ def follow_up(db: Session, rec: InterventionRecord) -> tuple[str, dict[str, Any]
         )
         .order_by(StudentSubmission.created_at, StudentSubmission.id)
     ).all()
-    return _follow_up(rec, baseline_sub, later)
+    return _follow_up(rec, baseline_sub, later, sittings.Families(db))
 
 
 def follow_ups(db: Session, records: list[InterventionRecord]) -> list[tuple[str, dict[str, Any] | None]]:
@@ -194,7 +199,7 @@ def follow_ups(db: Session, records: list[InterventionRecord]) -> list[tuple[str
     baselines = {
         s.id: s for s in db.scalars(
             select(StudentSubmission)
-            .where(StudentSubmission.id.in_(list({r.submission_id for r in records})))
+            .where(StudentSubmission.id.in_(list({r.submission_id for r in records})), staff_visible_clause())
             .options(selectinload(StudentSubmission.result))
         ).all()
     }
@@ -202,6 +207,7 @@ def follow_ups(db: Session, records: list[InterventionRecord]) -> list[tuple[str
     for s in db.scalars(
         select(StudentSubmission)
         .where(
+            staff_visible_clause(),
             StudentSubmission.student_ref.in_(list({r.student_ref for r in records})),
             StudentSubmission.status == SubmissionStatus.COMPLETED,
         )
@@ -209,25 +215,29 @@ def follow_ups(db: Session, records: list[InterventionRecord]) -> list[tuple[str
         .order_by(StudentSubmission.created_at, StudentSubmission.id)
     ).all():
         sheets.setdefault(s.student_ref, []).append(s)
+    families = sittings.Families(db)
     return [
         _follow_up(rec, baselines.get(rec.submission_id), [
             s for s in sheets.get(rec.student_ref, [])
             if rec.applied_at is not None and s.created_at is not None
             and _aware(s.created_at) > _aware(rec.applied_at) and s.id != rec.submission_id
-        ])
+        ], families)
         for rec in records
     ]
 
 
 def _follow_up(
-    rec: InterventionRecord, baseline_sub: StudentSubmission | None, later: list[StudentSubmission]
+    rec: InterventionRecord, baseline_sub: StudentSubmission | None, later: list[StudentSubmission],
+    families: sittings.Families | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """follow_up from the baseline sheet and the student's later completed sheets (oldest first)."""
+    if baseline_sub is None or not sittings.is_institute_complete(baseline_sub):
+        return "pending", None
     baseline_entry = (
         find_topic(baseline_sub.result.topic_mastery, rec.topic)
         if baseline_sub is not None and baseline_sub.result is not None else None
     ) or {"topic": rec.topic}
-    later = [s for s in later if s.result is not None]
+    later = [s for s in later if sittings.is_institute_complete(s) and bool(s.is_demo) == bool(rec.is_demo)]
     if not later:
         return "pending", None
     for sub in later:
@@ -243,7 +253,7 @@ def _follow_up(
         if predicted is not None and predicted > 0:
             roi = round(max(0.0, min(ROI_ACCURACY_MAX, change / predicted)), 2)
         score_change = None
-        if baseline_sub is not None and baseline_sub.result is not None:
+        if families is not None and sittings.comparable(baseline_sub, sub, families):
             score_change = round(analytics.percentage(sub.result) - analytics.percentage(baseline_sub.result), 1)
         return status, {
             "follow_up_submission_id": sub.id,
@@ -296,7 +306,9 @@ def _records(
     institution_id: int | None = None,
     limit: int | None = None,
 ) -> list[InterventionRecord]:
-    query = select(InterventionRecord)
+    query = select(InterventionRecord).join(
+        StudentSubmission, StudentSubmission.id == InterventionRecord.submission_id
+    ).where(staff_visible_clause())
     if batch_id is not None:
         query = query.where(InterventionRecord.batch_id == batch_id)
     if student_ref is not None:
@@ -308,7 +320,7 @@ def _records(
     query = query.order_by(InterventionRecord.applied_at.desc(), InterventionRecord.id.desc())
     if limit is not None:
         query = query.limit(limit)
-    return list(db.scalars(query).all())
+    return [r for r in db.scalars(query).all() if sittings.is_institute_complete(db.get(StudentSubmission, r.submission_id))]
 
 
 def records_out(
@@ -360,7 +372,8 @@ def _control_changes(db: Session, measured: list[tuple[InterventionRecord, dict[
     ids = list({i for rec, o in measured for i in (rec.submission_id, o["follow_up_submission_id"])})
     subs = {
         s.id: s for s in db.scalars(
-            select(StudentSubmission).where(StudentSubmission.id.in_(ids)).options(selectinload(StudentSubmission.result))
+            select(StudentSubmission).where(StudentSubmission.id.in_(ids), staff_visible_clause())
+            .options(selectinload(StudentSubmission.result))
         ).all()
     } if ids else {}
     for rec, outcome in measured:

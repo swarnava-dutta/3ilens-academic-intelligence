@@ -12,15 +12,15 @@ import { MeterBar } from "./primitives";
 /** One figure in the KPI strip: label, value, one detail line. */
 function Figure({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return (
-    <div title={title} className="min-w-0 bg-white px-4 py-3">
-      <dt className="text-xs text-slate-500">{label}</dt>
+    <div title={title} className="min-w-0 bg-surface px-4 py-3">
+      <dt className="text-xs text-fg-muted">{label}</dt>
       <dd className="mt-1 space-y-1">{children}</dd>
     </div>
   );
 }
 
-const value = "text-xl font-semibold leading-tight tabular-nums text-brand-navy";
-const detail = "text-xs leading-snug text-slate-500";
+const value = "text-base font-semibold leading-tight tabular-nums text-heading";
+const detail = "text-xs leading-snug text-fg-muted";
 
 /** Marks deducted by negative marking across the paper (MCQ penalties). */
 function totalPenalty(result: Result): number {
@@ -46,26 +46,26 @@ function OutcomeSplit({ result }: { result: Result }) {
       {mcq ? (
         <>
           <p className={value}>
-            {right} <span className="text-sm font-normal text-slate-500">right</span> · {wrong}{" "}
-            <span className="text-sm font-normal text-slate-500">wrong</span>
+            {right} <span className="text-sm font-normal text-fg-muted">right</span>, {wrong}{" "}
+            <span className="text-sm font-normal text-fg-muted">wrong</span>
           </p>
           <p className={cn(detail, "tabular-nums")}>
-            {o.blank} blank{bonus ? ` · ${bonus} bonus` : ""}
+            {o.blank} blank{bonus ? `, ${bonus} bonus` : ""}
           </p>
         </>
       ) : (
         <>
           <p className={value}>
-            {o.full} <span className="text-sm font-normal text-slate-500">full</span> · {o.partial}{" "}
-            <span className="text-sm font-normal text-slate-500">partial</span>
+            {o.full} <span className="text-sm font-normal text-fg-muted">full</span>, {o.partial}{" "}
+            <span className="text-sm font-normal text-fg-muted">partial</span>
           </p>
           <p className={cn(detail, "tabular-nums")}>
-            {o.zero} zero · {o.blank} not attempted
+            {o.zero} zero, {o.blank} not attempted
           </p>
         </>
       )}
       <div
-        className="flex h-1.5 w-full gap-px overflow-hidden rounded-sm bg-slate-100 [print-color-adjust:exact]"
+        className="flex h-1.5 w-full gap-px overflow-hidden rounded-tag bg-line-soft [print-color-adjust:exact]"
         role="img"
         aria-label={
           mcq
@@ -105,13 +105,13 @@ export function StatCards({ result }: { result: Result }) {
 
   return (
     <div className="space-y-2 print:break-inside-avoid">
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-slate-200 bg-slate-200 md:grid-cols-3 xl:grid-cols-6 print:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-control border border-line bg-line-soft md:grid-cols-3 xl:grid-cols-6 print:grid-cols-6">
         <Figure label="Score" title={score < 0 || penalty > 0 ? NET_TOTAL_TITLE : undefined}>
-          <p className={cn(value, score < 0 && "text-rose-700")}>
-            {fmtNumber(score)} <span className="text-sm font-normal text-slate-500">/ {fmtNumber(total)}</span>
+          <p className={cn(value, score < 0 && "text-bad-600")}>
+            {fmtNumber(score)} <span className="text-sm font-normal text-fg-muted">/ {fmtNumber(total)}</span>
           </p>
           {penalty > 0 ? (
-            <p className="text-xs font-medium tabular-nums text-rose-700">{fmtNumber(-penalty)} from negative marking</p>
+            <p className="text-xs font-medium tabular-nums text-bad-600">{fmtNumber(-penalty)} from negative marking</p>
           ) : (
             <p className={detail}>Marks, provisional</p>
           )}
@@ -120,10 +120,10 @@ export function StatCards({ result }: { result: Result }) {
         <Figure label="Observed score" title="Screening result, not certified competency">
           <p className={value}>{fmtPct1(score, total)}</p>
           <p className={detail}>
-            {result.score_band?.label ?? URGENCY_LABELS[result.urgency]} · across {topicCount}{" "}
+            {result.score_band?.label ?? URGENCY_LABELS[result.urgency]}, across {topicCount}{" "}
             {topicCount === 1 ? "topic" : "topics"}
           </p>
-          <MeterBar size="sm" percent={pct} label={`Observed score ${fmtPct1(score, total)}`} fillClass="bg-[#1E40AF]" />
+          <MeterBar size="sm" percent={pct} label={`Observed score ${fmtPct1(score, total)}`} fillClass="bg-series-1" />
         </Figure>
 
         <Figure label="Question outcomes">
@@ -132,15 +132,15 @@ export function StatCards({ result }: { result: Result }) {
 
         <Figure label="Extraction coverage">
           <p className={value}>
-            {ex.mapped} <span className="text-sm font-normal text-slate-500">/ {ex.total_questions} mapped</span>
+            {ex.mapped} <span className="text-sm font-normal text-fg-muted">/ {ex.total_questions} mapped</span>
           </p>
           <p className={detail}>
             {isDemo ? (
               "Synthetic transcript, no OCR run"
             ) : (
               <>
-                Mean OCR <span className="tabular-nums text-slate-700">{formatConfidence(ex.mean_confidence)}</span> ·{" "}
-                <span className={cn("tabular-nums", ex.below_threshold > 0 ? "font-medium text-amber-700" : "text-slate-700")}>
+                Mean OCR <span className="tabular-nums text-fg">{formatConfidence(ex.mean_confidence)}</span>,{" "}
+                <span className={cn("tabular-nums", ex.below_threshold > 0 ? "font-medium text-warn-700" : "text-fg")}>
                   {ex.below_threshold}
                 </span>{" "}
                 below {thresholdPct}%
@@ -153,26 +153,26 @@ export function StatCards({ result }: { result: Result }) {
         <Figure label="Processing cost">
           {isDemo || cost.synthetic ? (
             <>
-              <p className={cn(value, "text-slate-500")}>Rs 0.00</p>
+              <p className={cn(value, "text-fg-muted")}>Rs 0.00</p>
               <p className={detail}>Synthetic, no AI call</p>
             </>
           ) : costValue === null ? (
             <>
-              <p className={cn(value, "text-slate-400")}>—</p>
+              <p className={cn(value, "text-fg-muted")}>—</p>
               <p className={detail}>No per-call cost recorded</p>
             </>
           ) : (
             <>
               <p className={value}>{inr(costValue)}</p>
-              <p className={cn("text-xs font-medium tabular-nums", costOk ? "text-lime-700" : "text-amber-700")}>
-                {costOk ? "Within" : "Above"} {inr(cost.target_inr)} target · {cost.calls} {cost.calls === 1 ? "call" : "calls"}
+              <p className={cn("text-xs font-medium tabular-nums", costOk ? "text-ok-600" : "text-warn-700")}>
+                {costOk ? "Within" : "Above"} {inr(cost.target_inr)} target, {cost.calls} {cost.calls === 1 ? "call" : "calls"}
               </p>
               <MeterBar
                 size="sm"
                 percent={(costValue / Math.max(cost.target_inr, 0.01)) * 100}
                 label="Cost against the target"
                 valueText={`${inr(costValue)} of ${inr(cost.target_inr)}`}
-                fillClass={costOk ? "bg-brand-lime-600" : "bg-amber-500"}
+                fillClass={costOk ? "bg-ok-600" : "bg-warn-500"}
               />
             </>
           )}
@@ -181,18 +181,18 @@ export function StatCards({ result }: { result: Result }) {
         <Figure label="End-to-end latency">
           {isDemo ? (
             <>
-              <p className={cn(value, "text-slate-500")}>—</p>
+              <p className={cn(value, "text-fg-muted")}>—</p>
               <p className={detail}>Synthetic, no pipeline run</p>
             </>
           ) : lat.seconds === null ? (
             <>
-              <p className={cn(value, "text-slate-400")}>—</p>
+              <p className={cn(value, "text-fg-muted")}>—</p>
               <p className={detail}>Start/finish times not recorded</p>
             </>
           ) : (
             <>
               <p className={value}>{fmtSeconds(lat.seconds)}</p>
-              <p className={cn("text-xs font-medium tabular-nums", latOk ? "text-lime-700" : "text-amber-700")}>
+              <p className={cn("text-xs font-medium tabular-nums", latOk ? "text-ok-600" : "text-warn-700")}>
                 {latOk ? "Within" : "Over"} {fmtSeconds(lat.target_seconds)} target
               </p>
               <MeterBar
@@ -200,13 +200,13 @@ export function StatCards({ result }: { result: Result }) {
                 percent={(lat.seconds / Math.max(lat.target_seconds, 1)) * 100}
                 label="Latency against the target"
                 valueText={`${fmtSeconds(lat.seconds)} of ${fmtSeconds(lat.target_seconds)}`}
-                fillClass={latOk ? "bg-brand-lime-600" : "bg-amber-500"}
+                fillClass={latOk ? "bg-ok-600" : "bg-warn-500"}
               />
             </>
           )}
         </Figure>
       </dl>
-      <p className="text-xs leading-snug text-slate-500">
+      <p className="text-xs leading-snug text-fg-muted">
         {realMinus(markingRule).replace(/\.?\s*$/, ".")} Observed score is a screening result, not certified competency. Blank answers count in the
         denominator; mapping is not approval. Targets per learner: under {inr(cost.target_inr)} and{" "}
         {fmtSeconds(lat.target_seconds)}.

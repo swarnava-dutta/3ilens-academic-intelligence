@@ -1,113 +1,39 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, BadgeCheck, MessageCircle, Search } from "lucide-react";
-import { ChartFrame, Histogram } from "@/components/charts";
+import { ArrowDown, ArrowUp, BadgeCheck, MessageCircle, Search, SlidersHorizontal, Users } from "lucide-react";
 import { UrgencyBadge, URGENCY_LABELS } from "@/components/shared/urgency-badge";
+import { btn, EmptyState, field, label as labelCls, link, nameLink, Panel, Tag, td, th, tr } from "@/components/ui";
 import { pct1, plural } from "@/lib/format";
 import type { Cohort, CohortStudentRow, Urgency } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { TD, TH } from "./card";
-import { BINS, binOf, FOCUS_RING, formatNumber, LINK_TEXT, lost, RETEACH_LINE, signed1 } from "./format";
-import { MIN_SPREAD_N } from "./headline";
+import { CHIP, CHIP_OFF, CHIP_ON, FOCUS_RING, formatNumber, lost, reportHref, RETEACH_LINE, changeText, signed1 } from "./format";
 import { ReleaseDialog, type ReleaseTarget } from "./release-dialog";
 import type { CohortParams, ParamPatch } from "./url";
 
 const EDGE = 5;
 const SPLIT_OVER = 15;
-const CHIP = cn(
-  "inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] transition-colors",
-  FOCUS_RING,
-);
-const LINK = cn("rounded-sm font-medium text-slate-800 hover:text-cyan-700 hover:underline", FOCUS_RING);
-const TEXT_BTN = cn("rounded-sm text-[13px] font-medium hover:underline", LINK_TEXT, FOCUS_RING);
 
 type SortKey = "pct" | "name" | "change" | "attempted" | "wrong";
 
-function Chip({
-  pressed,
-  onClick,
-  children,
-  dot,
-}: {
-  pressed: boolean;
-  onClick: () => void;
-  children: ReactNode;
-  dot?: string;
-}) {
+function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      onClick={onClick}
-      className={cn(
-        CHIP,
-        pressed
-          ? "border-brand-navy bg-brand-navy text-white"
-          : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
-      )}
-    >
-      {dot ? <span className={cn("h-2 w-2 rounded-full", dot)} aria-hidden /> : null}
+    <button type="button" aria-pressed={pressed} onClick={onClick} className={cn(CHIP, pressed ? CHIP_ON : CHIP_OFF)}>
       {children}
     </button>
   );
 }
 
-const URGENCY_DOTS: Record<Urgency, string> = {
-  at_risk: "bg-red-600",
-  needs_attention: "bg-amber-500",
-  on_track: "bg-brand-lime-600",
-};
-
 function ChangeText({ row, prevName }: { row: CohortStudentRow; prevName: string | null }) {
   if (!prevName) return null;
   if (row.change_pts === null) {
-    return <span className="text-slate-600">{row.prev_pct === null ? "not sat" : "not comparable"}</span>;
+    return <span className="text-fg-muted">{row.prev_pct === null ? "not sat" : "not comparable"}</span>;
   }
   const v = row.change_pts;
   return (
-    <span className={cn("tabular-nums", v > 0 ? "text-lime-700" : v < 0 ? "text-red-700" : "text-slate-600")}>
-      {signed1(v)}
-    </span>
-  );
-}
-
-function Distribution({ cohort }: { cohort: Cohort }) {
-  const scope = cohort.scope;
-  const head = cohort.headline;
-  const counts = (cohort.score_distribution ?? []).map((b) => b.count);
-  // Under 5 students a histogram says nothing the table does not (the tiles show top and lowest).
-  if (!scope || counts.length !== BINS.length || scope.students < MIN_SPREAD_N) return null;
-  const bins = BINS.map((b, i) => ({ label: b.label, count: counts[i] ?? 0 }));
-  const max = Math.max(...bins.map((b) => b.count));
-  const modal = bins.filter((b) => b.count === max).map((b) => b.label);
-  const median = head?.median_pct ?? null;
-  const total = scope.mode === "sitting" ? head?.total_marks ?? null : null;
-  const marks = (pct: number) => formatNumber((pct / 100) * (total ?? 0));
-  return (
-    <ChartFrame
-      title="Score distribution"
-      takeaway={`Most students scored ${modal.join(" or ")}${median !== null ? ` · median ${pct1(median)}` : ""}`}
-      table={{
-        columns: total ? ["Score band", "Marks", "Students"] : ["Score band", "Students"],
-        rows: bins.map((b, i) =>
-          total
-            ? [
-                b.label,
-                i === BINS.length - 1 ? `${marks(BINS[i].lo)} to ${formatNumber(total)}` : `${marks(BINS[i].lo)} to under ${marks(BINS[i].hi)}`,
-                b.count,
-              ]
-            : [b.label, b.count],
-        ),
-      }}
-    >
-      <Histogram
-        bins={bins}
-        markerIndex={median !== null ? binOf(median) : undefined}
-        markerLabel={median !== null ? `median ${pct1(median)}` : undefined}
-      />
-    </ChartFrame>
+    <span className={cn("tabular-nums", changeText(v))}>{signed1(v)}</span>
   );
 }
 
@@ -125,7 +51,10 @@ function topAndBottom<T>(rows: T[], value: (row: T) => number | null): { top: T[
   return { top: rows.slice(0, end), bottom: rows.slice(start) };
 }
 
-/** Students tab: urgency / release / chapter chips, a name search, the distribution and the table. */
+/**
+ * Students tab: urgency and release toggles, a chapter filter and a name search on the canvas, then
+ * the student table in a panel (sortable; a column every row shares is said once above instead).
+ */
 export function StudentsTab({
   cohort,
   params,
@@ -139,6 +68,7 @@ export function StudentsTab({
   onWhatsApp: (ids: number[], names: Map<number, string>) => void;
   onReleased: (count: number) => void;
 }) {
+  const staff = useStaffRoutes();
   const rows = useMemo(() => cohort.students_view ?? [], [cohort.students_view]);
   const sitting = cohort.scope?.mode === "sitting";
   const prevName = sitting ? cohort.previous?.short_name ?? null : null;
@@ -149,6 +79,7 @@ export function StudentsTab({
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "pct", dir: -1 });
   const [showAll, setShowAll] = useState(false);
+  const [edgeOnly, setEdgeOnly] = useState(false);
   const [releasing, setReleasing] = useState<ReleaseTarget[] | null>(null);
 
   const chapterOptions = (cohort.chapters ?? [])
@@ -194,29 +125,38 @@ export function StudentsTab({
   // Top and bottom only make sense on a ranked order (by % or by change), never A-Z.
   const ranked = sort.key === "pct" || sort.key === "change";
   const cut =
-    !anyFilter && !showAll && ranked
-      ? topAndBottom(sorted, (r) => (sort.key === "change" ? r.change_pts : r.pct))
-      : null;
-  const shown = cut ? [...cut.top, ...cut.bottom] : sorted;
+    edgeOnly && !anyFilter && !showAll && ranked ? topAndBottom(sorted, (r) => (sort.key === "change" ? r.change_pts : r.pct)) : null;
+  const shown = cut ? [...cut.top, ...cut.bottom] : showAll ? sorted : sorted.slice(0, 5);
   const gapAt = cut ? cut.top.length : -1;
   const hidden = sorted.length - shown.length;
   const toRelease = filtered.filter((r) => r.release_status !== "RELEASED");
 
-  function header(key: SortKey, label: string, align: "left" | "right" = "right") {
+  // A column every row shares says nothing per row: drop it and say it once in the description.
+  const urgencies = new Set(shown.map((r) => r.urgency));
+  const oneUrgency = shown.length > 0 && urgencies.size === 1 ? shown[0].urgency : null;
+  const released = shown.filter((r) => r.release_status === "RELEASED").length;
+  const sameRelease = shown.length > 0 && (released === 0 || released === shown.length);
+
+  function header(key: SortKey, text: string, align: "left" | "right" = "right") {
     const active = sort.key === key;
     return (
-      <th scope="col" aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className={cn(TH, align === "right" && "text-right")}>
+      <th
+        scope="col"
+        aria-sort={active ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+        className={cn(th, align === "right" && "text-right")}
+      >
         <button
           type="button"
           onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === "name" ? 1 : -1 }))}
-          className={cn(
-            "inline-flex items-center gap-0.5 rounded-sm hover:text-brand-navy focus-visible:outline-2 focus-visible:outline-cyan-700",
-            active && "text-brand-navy",
-          )}
+          className={cn("inline-flex min-h-11 items-center gap-0.5 rounded-tag hover:text-heading sm:min-h-0", FOCUS_RING, active && "text-heading")}
         >
-          {label}
+          {text}
           {active ? (
-            sort.dir === 1 ? <ArrowUp className="h-3 w-3" aria-hidden /> : <ArrowDown className="h-3 w-3" aria-hidden />
+            sort.dir === 1 ? (
+              <ArrowUp className="size-3" strokeWidth={1.75} aria-hidden />
+            ) : (
+              <ArrowDown className="size-3" strokeWidth={1.75} aria-hidden />
+            )
           ) : null}
         </button>
       </th>
@@ -225,43 +165,47 @@ export function StudentsTab({
 
   const names = new Map(filtered.map((r) => [r.submission_id, r.student_name]));
   const levels: Urgency[] = ["at_risk", "needs_attention", "on_track"];
-  const colSpan = 6 + (sitting ? 1 : 0) + (hasPrev ? 1 : 0) + (hasMcq ? 2 : 0);
+  const colSpan =
+    2 + (sitting ? 1 : 0) + (hasPrev ? 1 : 0) + (hasMcq ? 2 : 0) + (oneUrgency ? 0 : 1) + (sameRelease ? 0 : 1);
   const gapButton = (
-    <button type="button" onClick={() => setShowAll(true)} className={cn(TEXT_BTN, "text-xs")}>
-      Show {hidden} more
+    <button type="button" onClick={() => setShowAll(true)} className={cn(link, "text-xs")}>
+      View All ({hidden} More)
     </button>
   );
+  const description = [
+    sitting ? "One graded sheet each" : "Latest graded paper each · By percentage",
+    oneUrgency ? `all ${URGENCY_LABELS[oneUrgency].toLowerCase()}` : "",
+    sameRelease ? (released ? "all reports released" : "no report released yet") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-2">
-        <div role="group" aria-label="Filter students" className="flex flex-wrap items-center gap-1.5">
-          <Chip pressed={!params.urgency} onClick={() => update({ urgency: null })}>
-            All <span className="tabular-nums">{rows.length}</span>
-          </Chip>
-          {levels
-            .filter((u) => counts[u] > 0 || params.urgency === u)
-            .map((u) => (
-              <Chip key={u} pressed={params.urgency === u} dot={URGENCY_DOTS[u]} onClick={() => update({ urgency: params.urgency === u ? null : u })}>
-                {URGENCY_LABELS[u]} <span className="tabular-nums">{counts[u]}</span>
-              </Chip>
-            ))}
-          {provisional > 0 || params.notReleased ? (
-            <Chip pressed={params.notReleased} onClick={() => update({ release: params.notReleased ? null : "provisional" })}>
-              Not released <span className="tabular-nums">{provisional}</span>
+    <div className="space-y-4">
+      <Panel icon={SlidersHorizontal} title="Student Filters" bodyClassName="demo-filters flex min-w-0 flex-col gap-3 min-[1101px]:flex-row min-[1101px]:flex-wrap min-[1101px]:items-end min-[1101px]:justify-between [&_select]:bg-control">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+          <div role="group" aria-label="Filter students" className="flex flex-wrap items-center gap-2">
+            <Chip pressed={!params.urgency} onClick={() => update({ urgency: null })}>
+              All <span className="font-normal tabular-nums">{rows.length}</span>
             </Chip>
-          ) : null}
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            {levels
+              .filter((u) => counts[u] > 0 || params.urgency === u)
+              .map((u) => (
+                <Chip key={u} pressed={params.urgency === u} onClick={() => update({ urgency: params.urgency === u ? null : u })}>
+                  {URGENCY_LABELS[u]} <span className="font-normal tabular-nums">{counts[u]}</span>
+                </Chip>
+              ))}
+            {provisional > 0 || params.notReleased ? (
+              <Chip pressed={params.notReleased} onClick={() => update({ release: params.notReleased ? null : "provisional" })}>
+                Not released <span className="font-normal tabular-nums">{provisional}</span>
+              </Chip>
+            ) : null}
+          </div>
           {chapterOptions.length ? (
-            <label className="flex min-w-0 items-center gap-2 text-[13px] text-slate-700">
-              <span className="whitespace-nowrap">Below {RETEACH_LINE}% in</span>
-              <select
-                value={params.chapter ?? ""}
-                onChange={(e) => update({ topic: e.target.value || null })}
-                className="h-8 min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 text-[13px] text-slate-800 sm:max-w-64 sm:flex-none"
-              >
-                <option value="">any chapter</option>
+            <label className="flex min-w-0 flex-col gap-1 sm:w-64">
+              <span className={labelCls}>Below {RETEACH_LINE}% in</span>
+              <select value={params.chapter ?? ""} onChange={(e) => update({ topic: e.target.value || null })} className={field}>
+                <option value="">Any chapter</option>
                 {chapterOptions.map((c) => (
                   <option key={c.topic} value={c.topic}>
                     {c.topic} ({c.below_60})
@@ -270,220 +214,220 @@ export function StudentsTab({
               </select>
             </label>
           ) : null}
-          <label className="relative min-w-0 sm:w-56">
-            <span className="sr-only">Search students by name</span>
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name"
-              className="h-8 w-full rounded-md border border-slate-300 bg-white pr-2 pl-8 text-[13px] text-slate-800 placeholder:text-slate-500 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30"
-            />
+          <label className="flex min-w-0 flex-col gap-1 sm:w-56">
+            <span className={labelCls}>Search by name</span>
+            <span className="relative">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-fg-muted"
+                strokeWidth={1.75}
+                aria-hidden
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Student name"
+                className={cn(field, "pl-9")}
+              />
+            </span>
           </label>
-          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            {params.notReleased && toRelease.length ? (
-              <button
-                type="button"
-                onClick={() =>
-                  setReleasing(toRelease.map((r) => ({ submission_id: r.submission_id, student_name: r.student_name, pct: r.pct })))
-                }
-                className={cn(
-                  "inline-flex h-8 items-center gap-1.5 rounded-md border border-brand-navy bg-brand-navy px-2.5 text-[13px] font-medium text-white transition-colors hover:bg-brand-navy-700",
-                  FOCUS_RING,
-                )}
-              >
-                <BadgeCheck className="h-3.5 w-3.5" aria-hidden />
-                Release {plural(toRelease.length, "report")}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              disabled={filtered.length === 0}
-              onClick={() => onWhatsApp(filtered.map((r) => r.submission_id), names)}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-[13px] text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50",
-                FOCUS_RING,
-              )}
-            >
-              <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-              Send {anyFilter ? "these" : "all"} {plural(filtered.length, "report")}
-              <span className="text-xs text-slate-600">WhatsApp, simulated</span>
-            </button>
-          </div>
         </div>
-      </div>
-
-      {!anyFilter ? <Distribution cohort={cohort} /> : null}
-
-      {filtered.length === 0 ? (
-        <p className="rounded-md border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-600">
-          No students match.{" "}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setQuery("");
-              update({ urgency: null, release: null, topic: null });
-            }}
-            className={TEXT_BTN}
+            disabled={filtered.length === 0}
+            onClick={() => onWhatsApp(filtered.map((r) => r.submission_id), names)}
+            className={cn(btn.secondary, "h-auto min-h-11 whitespace-normal py-1.5 text-left sm:min-h-9")}
           >
-            Clear
+            <MessageCircle className="size-4" strokeWidth={1.75} aria-hidden />
+            Send {anyFilter ? "these " : filtered.length > 1 ? "all " : ""}
+            {plural(filtered.length, "report")} on WhatsApp
+            <span className="font-normal text-fg-muted">(simulated)</span>
           </button>
-        </p>
-      ) : (
-        <div className="min-w-0">
-          <div className="mb-2 flex items-baseline justify-between gap-3">
-            <h3 className="text-sm font-semibold text-slate-900">
-              {anyFilter ? `${plural(filtered.length, "student")} of ${rows.length}` : `All ${plural(rows.length, "student")}`}
-              <span className="ml-1.5 text-xs font-normal text-slate-600">
-                {sitting ? "one sheet each" : "each student's latest test, compared by %"}
-              </span>
-            </h3>
-            {!anyFilter && ranked && sorted.length > SPLIT_OVER && (showAll || cut) ? (
-              <button type="button" onClick={() => setShowAll((v) => !v)} className={TEXT_BTN}>
-                {showAll ? "Top and bottom only" : `Show all ${sorted.length}`}
-              </button>
-            ) : null}
-          </div>
+          {params.notReleased && toRelease.length ? (
+            <button
+              type="button"
+              onClick={() =>
+                setReleasing(toRelease.map((r) => ({ submission_id: r.submission_id, student_name: r.student_name, pct: r.pct })))
+              }
+              className={btn.primary}
+            >
+              <BadgeCheck className="size-4" strokeWidth={1.75} aria-hidden />
+              Release {plural(toRelease.length, "report")}
+            </button>
+          ) : null}
+        </div>
+      </Panel>
 
-          {/* Desktop table */}
-          <table className="hidden w-full border-collapse sm:table">
-            <caption className="sr-only">Students in this view, one row each</caption>
-            <thead className="border-b border-slate-200">
-              <tr>
-                <th scope="col" className={cn(TH, "w-10 text-right")}>
-                  #
-                </th>
-                {header("name", "Student", "left")}
-                {sitting ? (
-                  <th scope="col" className={cn(TH, "text-right")}>
-                    Marks
-                  </th>
-                ) : null}
-                {header("pct", "%")}
-                {hasPrev ? header("change", `vs ${prevName}`) : null}
-                {hasMcq ? header("attempted", "Attempted") : null}
-                {hasMcq ? header("wrong", "Neg. marks") : null}
-                <th scope="col" className={TH}>
-                  Weakest chapter
-                </th>
-                <th scope="col" className={TH}>
-                  Urgency
-                </th>
-                <th scope="col" className={TH}>
-                  Report
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {shown.map((r, i) => (
-                <Fragment key={r.submission_id}>
-                  {i === gapAt ? (
-                    <tr>
-                      <td colSpan={colSpan} className="bg-slate-50 px-3 py-1 text-center">
-                        {gapButton}
-                      </td>
-                    </tr>
+      <Panel icon={Users}
+        title="Individual student view · scoped evidence"
+        description={`${plural(filtered.length, "student")} of ${rows.length} · ${description}`}
+        flush={filtered.length > 0}
+        bodyClassName="max-w-full overflow-x-auto"
+        action={
+          sorted.length > 5 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" aria-expanded={showAll} onClick={() => { setEdgeOnly(false); setShowAll((v) => !v); }} className={cn(link, "min-h-11 sm:min-h-0")}>
+                {showAll ? "Show Top 5" : `View All ${sorted.length}`}
+              </button>
+              {!anyFilter && ranked && sorted.length > SPLIT_OVER ? <button type="button" aria-pressed={edgeOnly} onClick={() => { setShowAll(false); setEdgeOnly((v) => !v); }} className={cn(link, "min-h-11 sm:min-h-0")}>{edgeOnly ? "Show Top 5" : "Top & Bottom"}</button> : null}
+            </div>
+          ) : null
+        }
+      >
+        {filtered.length === 0 ? (
+          <EmptyState
+            title="No student matches these filters."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  update({ urgency: null, release: null, topic: null });
+                }}
+                className={btn.secondary}
+              >
+                Clear the filters
+              </button>
+            }
+          />
+        ) : (
+          <>
+            {/* Tablet and desktop */}
+            <table className="hidden w-full border-collapse sm:table">
+              <caption className="sr-only">Students in this view, one row each</caption>
+              <thead>
+                <tr>
+                  {header("name", "Student", "left")}
+                  {sitting ? (
+                    <th scope="col" className={cn(th, "text-right")}>
+                      Marks
+                    </th>
                   ) : null}
-                  <tr>
-                    <td className={cn(TD, "text-right text-slate-600")}>{r.rank}</td>
-                    <th scope="row" className={cn(TD, "max-w-56 truncate text-left font-normal")}>
-                      <Link href={`/report/${r.submission_id}`} className={LINK}>
+                  {header("pct", "Observed score")}
+                  {hasPrev ? header("change", `vs ${prevName}`) : null}
+                  {hasMcq ? header("attempted", "Attempted") : null}
+                  {hasMcq ? header("wrong", "Lost") : null}
+                  <th scope="col" className={cn(th, "hidden lg:table-cell")}>
+                    Weakest chapter
+                  </th>
+                  {oneUrgency ? null : (
+                    <th scope="col" className={th}>
+                      Urgency
+                    </th>
+                  )}
+                  {sameRelease ? null : (
+                    <th scope="col" className={th}>
+                      Report
+                    </th>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r, i) => (
+                  <Fragment key={r.submission_id}>
+                    {i === gapAt ? (
+                      <tr className="border-b border-line-soft">
+                        <td colSpan={colSpan + 1} className="bg-canvas px-3 py-1.5 text-center">
+                          {gapButton}
+                        </td>
+                      </tr>
+                    ) : null}
+                    <tr className={tr}>
+                      <th scope="row" className={cn(td, "text-left font-normal")}>
+                        <Link href={reportHref(staff, r.submission_id)} className={cn(nameLink, "block max-w-56 truncate")}>
+                          {r.student_name}
+                        </Link>
+                      </th>
+                      {sitting ? (
+                        <td className={cn(td, "text-right whitespace-nowrap text-fg-muted")}>
+                          {formatNumber(r.score)}/{formatNumber(r.total_marks)}
+                        </td>
+                      ) : null}
+                      <td className={cn(td, "text-right font-medium text-heading")}>{pct1(r.pct)}</td>
+                      {hasPrev ? (
+                        <td className={cn(td, "text-right")}>
+                          <ChangeText row={r} prevName={prevName} />
+                        </td>
+                      ) : null}
+                      {hasMcq ? (
+                        <td className={cn(td, "text-right whitespace-nowrap")}>
+                          {r.mcq_count ? `${r.attempted}/${r.mcq_count}` : "—"}
+                        </td>
+                      ) : null}
+                      {hasMcq ? (
+                        <td
+                          className={cn(td, "text-right")}
+                          title={r.mcq_count ? `${plural(r.wrong, "wrong answer")}, ${lost(r.negative_marks)} marks` : undefined}
+                        >
+                          {r.mcq_count ? lost(r.negative_marks) : "—"}
+                        </td>
+                      ) : null}
+                      <td className={cn(td, "hidden text-fg lg:table-cell")} title={r.weakest_topic ?? undefined}>
+                        <span className="block max-w-64 truncate">{r.weakest_topic ?? "—"}</span>
+                      </td>
+                      {oneUrgency ? null : (
+                        <td className={td}>
+                          <UrgencyBadge urgency={r.urgency} reasons={r.reasons} size="sm" />
+                        </td>
+                      )}
+                      {sameRelease ? null : (
+                        <td className={cn(td, "whitespace-nowrap")}>
+                          {r.release_status === "RELEASED" ? (
+                            <Tag tone="ok">Released</Tag>
+                          ) : (
+                            <Link href={reportHref(staff, r.submission_id, "#release-gate")} className={link}>
+                              Review<span className="sr-only"> and release {r.student_name}&apos;s report</span>
+                            </Link>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+
+            {/* Phone: two lines per student */}
+            <ul className="divide-y divide-line-soft sm:hidden">
+              {shown.map((r, i) => (
+                <li key={r.submission_id}>
+                  {i === gapAt ? <p className="bg-canvas py-1.5 text-center">{gapButton}</p> : null}
+                  <div className="px-4 py-2.5">
+                    <div className="flex items-baseline gap-3">
+                      <Link href={reportHref(staff, r.submission_id)} className={cn(nameLink, "min-w-0 flex-1 truncate text-sm")}>
                         {r.student_name}
                       </Link>
-                    </th>
-                    {sitting ? (
-                      <td className={cn(TD, "text-right whitespace-nowrap text-slate-600")}>
-                        {formatNumber(r.score)} / {formatNumber(r.total_marks)}
-                      </td>
-                    ) : null}
-                    <td className={cn(TD, "text-right font-semibold text-brand-navy")}>{pct1(r.pct)}</td>
-                    {hasPrev ? (
-                      <td className={cn(TD, "text-right")}>
-                        <ChangeText row={r} prevName={prevName} />
-                      </td>
-                    ) : null}
-                    {hasMcq ? (
-                      <td className={cn(TD, "text-right whitespace-nowrap")}>
-                        {r.mcq_count ? `${r.attempted}/${r.mcq_count}` : "—"}
-                      </td>
-                    ) : null}
-                    {hasMcq ? (
-                      <td
-                        className={cn(TD, "text-right", r.negative_marks > 0 && "text-red-700")}
-                        title={r.mcq_count ? `${plural(r.wrong, "wrong answer")}, ${lost(r.negative_marks)} marks` : undefined}
-                      >
-                        {r.mcq_count ? lost(r.negative_marks) : "—"}
-                      </td>
-                    ) : null}
-                    <td className={cn(TD, "max-w-48 truncate text-slate-700")} title={r.weakest_topic ?? undefined}>
-                      {r.weakest_topic ?? "—"}
-                    </td>
-                    <td className={TD}>
-                      <UrgencyBadge urgency={r.urgency} reasons={r.reasons} size="sm" />
-                    </td>
-                    <td className={cn(TD, "text-xs whitespace-nowrap")}>
-                      {r.release_status === "RELEASED" ? (
-                        <span className="text-lime-700">Released</span>
-                      ) : (
-                        <Link
-                          href={`/report/${r.submission_id}#release-gate`}
-                          className={cn("rounded-sm text-slate-700 hover:text-cyan-700 hover:underline", FOCUS_RING)}
-                        >
-                          Provisional →<span className="sr-only"> review and release {r.student_name}&apos;s report</span>
-                        </Link>
-                      )}
-                    </td>
-                  </tr>
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-
-          {/* Phone list: two lines per student */}
-          <ul className="divide-y divide-slate-100 border-y border-slate-100 sm:hidden">
-            {shown.map((r, i) => (
-              <li key={r.submission_id}>
-                {i === gapAt ? <p className="bg-slate-50 py-1 text-center">{gapButton}</p> : null}
-                <div className="py-2">
-                  <div className="flex items-baseline gap-2">
-                    <span className="w-6 shrink-0 text-right text-xs tabular-nums text-slate-600">{r.rank}</span>
-                    <Link href={`/report/${r.submission_id}`} className={cn(LINK, "min-w-0 flex-1 truncate text-sm")}>
-                      {r.student_name}
-                    </Link>
-                    <span className="text-sm font-semibold tabular-nums text-brand-navy">{pct1(r.pct)}</span>
-                    <UrgencyBadge urgency={r.urgency} reasons={r.reasons} size="sm" />
-                  </div>
-                  <p className="mt-0.5 flex flex-wrap gap-x-3 pl-8 text-xs tabular-nums text-slate-600">
-                    {hasPrev ? (
-                      <span>
-                        {r.change_pts === null ? (
-                          r.prev_pct === null ? `did not sit ${prevName}` : `not comparable with ${prevName}`
-                        ) : (
-                          <>
-                            vs {prevName} <ChangeText row={r} prevName={prevName} />
-                          </>
-                        )}
-                      </span>
-                    ) : null}
-                    {r.mcq_count ? (
-                      <span>
-                        {r.attempted}/{r.mcq_count} attempted
-                      </span>
-                    ) : null}
-                    {r.weakest_topic ? <span className="min-w-0 truncate">Weakest: {r.weakest_topic}</span> : null}
+                      <span className="text-sm font-medium tabular-nums text-heading"><span className="sr-only">Observed score </span>{pct1(r.pct)}</span>
+                      {oneUrgency ? null : <UrgencyBadge urgency={r.urgency} reasons={r.reasons} size="sm" />}
+                    </div>
+                    <p className="mt-0.5 text-xs tabular-nums text-fg-muted">
+                      {[
+                        hasPrev
+                          ? r.change_pts === null
+                            ? r.prev_pct === null
+                              ? `did not sit ${prevName}`
+                              : `not comparable with ${prevName}`
+                            : `${signed1(r.change_pts)} pts since ${prevName}`
+                          : "",
+                        r.mcq_count ? `${r.attempted}/${r.mcq_count} attempted` : "",
+                        r.weakest_topic ? `weakest: ${r.weakest_topic}` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                     {r.release_status !== "RELEASED" && params.notReleased ? (
-                      <Link href={`/report/${r.submission_id}#release-gate`} className={cn(TEXT_BTN, "text-xs")}>
-                        Review →
+                      <Link href={reportHref(staff, r.submission_id, "#release-gate")} className={cn(link, "mt-1 inline-block text-xs")}>
+                        Review and release
                       </Link>
                     ) : null}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </Panel>
       <ReleaseDialog
         rows={releasing}
         isDemo={(cohort.scope?.demo_sheets ?? cohort.demo_count ?? 0) > 0}

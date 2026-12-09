@@ -7,6 +7,21 @@ from pathlib import Path
 
 import pytest
 
+
+def test_typed_gate_stores_zero_low_confidence_answers(db_session):
+    from ai_schemas import OcrAnswer, OcrResult
+    from database import StudentSubmission, SubmissionStatus
+    from types import SimpleNamespace
+    import pipeline
+    sub = StudentSubmission(student_name="Typed student", original_filename="typed.pdf", file_path="", mime_type="application/pdf",
+                            rubric_id=1, batch_id=1, status=SubmissionStatus.PROCESSING)
+    db_session.add(sub)
+    db_session.commit()
+    ocr = OcrResult(answers=[OcrAnswer(question=n, answer="Typed", confidence=0.7) for n in range(1, 6)],
+                    overall_confidence=0.93, provider="typed", model="text")
+    pipeline._gate(SimpleNamespace(db=db_session, sub=sub, check_source=None), ocr, 1, typed=True)
+    assert sub.low_confidence_answers == 0
+
 RESULT_KEYS = {
     "submission", "total_score", "total_marks", "overall_mastery", "ocr_confidence", "topic_mastery",
     "roi_recommendations", "strengths_gaps", "question_evaluations", "processing_log", "rubric",
@@ -30,7 +45,7 @@ PRIORITY_KEYS = {
 }
 QUESTION_KEYS = {
     "question", "topic", "estimated_marks", "max_marks", "evidence", "strengths", "gaps", "student_answer",
-    "confidence", "outcome", "source_pages", "uncertain_words", "corrected_by_faculty",
+    "confidence", "outcome", "source_pages", "uncertain_words", "corrected_by_faculty", "review_confirmed",
     # contract v3 (marking + Bloom)
     "question_type", "bloom_level", "bloom_source", "demonstrated_level", "concept", "penalty", "selected_option",
     "correct_option", "marking_breakdown", "marking_note",
@@ -105,7 +120,7 @@ def test_happy_path_completes_and_returns_contract_shaped_result(upload, fake_ai
 
     assert result["rubric"] == {
         "id": sub["rubric_id"], "version": "v1", "name": "Biology - Genetics", "total_marks": 20,
-        "status": "AUTHOR_DRAFT", "rubric_hash": rubric_hash(load_genetics_rubric()),
+        "status": "AUTHOR_DRAFT", "rubric_hash": rubric_hash(load_genetics_rubric()), "source": "drafted",
     }
     assert result["urgency"] == "on_track" and result["percentage"] == 70
     assert result["custody"]["sha256"] == sub["file_sha256"] and result["custody"]["size_bytes"] > 0

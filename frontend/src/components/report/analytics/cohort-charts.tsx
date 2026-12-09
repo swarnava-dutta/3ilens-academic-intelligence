@@ -1,6 +1,7 @@
 "use client";
 
-import { ChartFrame, Dumbbell, Histogram } from "@/components/charts";
+import { DetailChart as ChartFrame } from "./shared";
+import { Dumbbell, Histogram } from "@/components/charts";
 import { round1 } from "@/components/charts/core";
 import type { Cohort, Result } from "@/lib/types";
 import { Note, pct, signedPts } from "./shared";
@@ -19,14 +20,14 @@ function peers(cohort: CohortState): Cohort | string {
 function SampleNote({ cohort, result }: { cohort: Cohort; result: Result }) {
   if (result.submission.is_demo || !cohort.demo_count) return null;
   return (
-    <p className="text-xs text-slate-500">
+    <p className="text-xs text-fg-muted">
       Batch includes {cohort.demo_count} sample record{cohort.demo_count === 1 ? "" : "s"}.
     </p>
   );
 }
 
 export function CohortComparison({ result, cohort }: { result: Result; cohort: CohortState }) {
-  const title = "You vs the batch";
+  const title = "Batch Comparison";
   const c = peers(cohort);
   const avg = typeof c === "string" ? new Map<string, number>() : new Map(c.topic_mastery.map((t) => [t.topic, t.mastery]));
   const rows = result.topic_mastery
@@ -69,7 +70,7 @@ function bandOf(labels: string[], p: number) {
 }
 
 export function ScorePosition({ result, cohort }: { result: Result; cohort: CohortState }) {
-  const title = "Where the score sits";
+  const title = "Score Position";
   const c = peers(cohort);
   if (typeof c === "string" || !c.score_distribution.length) {
     return (
@@ -83,14 +84,13 @@ export function ScorePosition({ result, cohort }: { result: Result; cohort: Coho
     bins.map((b) => b.label),
     result.percentage,
   );
-  const rank = c.ranking.find((r) => r.submission_id === result.submission.id)?.rank;
+  // No rank: the report places a score in its band, never in an order of students (journeys S38).
   const average = c.average_score !== null && c.total_marks ? (c.average_score / c.total_marks) * 100 : null;
   return (
     <ChartFrame
       title={title}
       takeaway={
         `Scored ${pct(result.percentage)}, in the ${bins[marked].label} band` +
-        (rank ? `; ranked ${rank} of ${c.ranking.length}` : "") +
         (average !== null ? `; batch average ${pct(round1(average))}.` : ".")
       }
       table={{ columns: ["Band", "Students"], rows: bins.map((b) => [b.label, b.count]) }}

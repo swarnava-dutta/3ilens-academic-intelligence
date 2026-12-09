@@ -1,25 +1,17 @@
 "use client";
 
-import { useId, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck, Download, KeyRound, Loader2, RefreshCw, XCircle } from "lucide-react";
+import { btn, field, link, Notice, Panel, Segmented, Tag } from "@/components/ui";
 import { Dialog } from "@/components/cohort/dialog";
 import { DocPreview } from "@/components/preview/doc-preview";
 import { errorMessage } from "@/lib/api";
 import { inr } from "@/lib/format";
-import type { RubricContent } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { KeyCheck } from "./key-check";
 import { KeyFilesDrop, sourceFileLabel } from "./key-files-drop";
 import { RubricDraftEditor } from "./rubric-draft-editor";
-import {
-  downloadJson,
-  isMcq,
-  mcqKeyMode,
-  mcqKeySet,
-  normalizeContent,
-  RUBRIC_TEMPLATE,
-  sourceLabel,
-  totalMarks,
-} from "./rubric-utils";
+import { downloadJson, normalizeContent, RUBRIC_TEMPLATE, sourceLabel } from "./rubric-utils";
 import {
   isPdfFile,
   type RegradeEstimate,
@@ -32,13 +24,26 @@ const MODES: { value: RubricMode; label: string }[] = [
   { value: "paste", label: "Paste text" },
 ];
 
-const inputClass =
-  "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 transition-colors focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400";
+const inputClass = cn(field, "h-auto py-2 sm:h-auto");
+const primaryBtn = btn.primary;
+const secondaryBtn = btn.secondary;
 
-const primaryBtn =
-  "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-brand-navy px-3 text-sm font-medium text-white transition-colors duration-150 hover:bg-brand-navy-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60";
-const secondaryBtn =
-  "inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-brand-navy transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60";
+/** Use in the containing panel's action when the source control is rendered bare. */
+export function RubricSourceToggle({ state, disabled, className }: {
+  state: Pick<RubricSourceState, "mode" | "setMode">;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <Segmented<RubricMode>
+      label="How to add the answer key"
+      value={state.mode}
+      onChange={state.setMode}
+      options={MODES.map((m) => ({ ...m, disabled }))}
+      className={cn("whitespace-nowrap [&>button]:whitespace-nowrap", className)}
+    />
+  );
+}
 
 /** 75 -> "1:15". */
 function formatElapsed(seconds: number): string {
@@ -62,53 +67,21 @@ function fileRoleLabel(state: RubricSourceState, file: File): string {
  * or both - drafted as soon as they are added; a JSON or text key is read without AI) or pasted
  * text. Nothing is picked from a library: every intake brings its own key.
  */
-export function RubricSourceControl({ state, disabled }: { state: RubricSourceState; disabled?: boolean }) {
+export function RubricSourceControl({ state, disabled, audience = "staff", bare = false, className, children }: {
+  state: RubricSourceState;
+  disabled?: boolean;
+  audience?: "student" | "staff";
+  /** Content only; render RubricSourceToggle in the containing Panel's action. */
+  bare?: boolean;
+  className?: string;
+  children?: ReactNode;
+}) {
   const ids = useId();
   const { mode } = state;
 
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <span id={`${ids}-label`} className="text-sm font-medium text-slate-700">
-          Answer key
-        </span>
-        <button
-          type="button"
-          onClick={() => downloadJson(RUBRIC_TEMPLATE, "answer-key-template.json")}
-          className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-cyan-600 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
-        >
-          <Download className="h-3.5 w-3.5" aria-hidden />
-          JSON template
-        </button>
-      </div>
-
-      <div
-        role="radiogroup"
-        aria-labelledby={`${ids}-label`}
-        className="grid grid-cols-2 gap-0.5 rounded-md border border-slate-300 bg-white p-0.5"
-      >
-        {MODES.map(({ value, label }) => {
-          const active = mode === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              disabled={disabled}
-              onClick={() => state.setMode(value)}
-              className={cn(
-                "flex h-8 min-w-0 items-center justify-center rounded-sm px-1 text-xs font-medium transition-colors duration-150",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-60",
-                active ? "bg-brand-navy text-white" : "text-slate-600 hover:bg-slate-50 hover:text-brand-navy",
-              )}
-            >
-              <span className="truncate">{label}</span>
-            </button>
-          );
-        })}
-      </div>
-
+  const content = (
+    <>
+      {children}
       {mode === "file" ? (
         <div className="space-y-3">
           <KeyFilesDrop
@@ -116,25 +89,31 @@ export function RubricSourceControl({ state, disabled }: { state: RubricSourceSt
             files={state.files}
             note={state.filesNote}
             disabled={disabled}
-            hint="PDF, Word, image, text or JSON - one or two files. Drafting starts at once."
+            hint={audience === "student"
+              ? "PDF, Word, image or text. Your own answers go in the sheet upload."
+              : "PDF, Word, image, text or JSON. Add both when the key is a separate file; drafting starts at once."}
             label={(file) => fileRoleLabel(state, file)}
             onAdd={state.addFiles}
             onRemove={state.removeFile}
           />
           {state.origin === "paper" && state.files.length === 1 ? (
-            <p className="border-l-2 border-amber-500 pl-3 text-xs text-amber-900">
-              A student&apos;s ticked copy? Drop the answer key here too - otherwise the ticked options can be read as
-              the key.
-            </p>
+            <Notice tone="warn">
+                {audience === "student"
+                  ? "If this is your ticked copy, add the paper's answer key too. Your chosen options must not be used as the correct answers."
+                  : "Is this a student's ticked copy? Add the answer key too, or the ticked options may be read as the key."}
+            </Notice>
           ) : null}
           {/* Not when the file was read as the answer key itself (a key alone has no ticks to read). */}
-          {state.files.length === 1 && state.sources.key !== state.files[0] && state.sources.role !== "answer_key" ? (
-            <MarkedKeyOption state={state} disabled={disabled} file={state.files[0]} />
+          {audience !== "student" && state.files.length === 1 && isPdfFile(state.files[0]) && state.sources.key !== state.files[0] && state.sources.role !== "answer_key" ? (
+            <details className="rounded-control border border-border bg-surface px-3">
+              <summary className="flex min-h-11 cursor-pointer items-center text-xs font-semibold text-heading">Marked Copy Options</summary>
+              <div className="pb-3"><MarkedKeyOption state={state} disabled={disabled} file={state.files[0]} /></div>
+            </details>
           ) : null}
         </div>
       ) : (
         <div className="space-y-2">
-          <label htmlFor={`${ids}-paste`} className="block text-xs font-medium text-slate-600">
+          <label htmlFor={`${ids}-paste`} className="block text-xs font-medium text-fg-muted">
             Questions with marks and the answer key
           </label>
           <textarea
@@ -150,12 +129,38 @@ export function RubricSourceControl({ state, disabled }: { state: RubricSourceSt
       )}
 
       <DraftControls state={state} disabled={disabled} ids={ids} />
-      <DraftStatus state={state} />
+      <DraftStatus state={state} student={audience === "student"} />
 
-      <p className="text-xs text-slate-500">
-        Uploads use: <span className="font-medium text-slate-700">{state.usesLabel}</span>
-      </p>
-    </div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border-soft pt-3 text-xs text-fg-muted">
+        <p className="min-w-0">
+          {state.status === "ready" || state.status === "none" ? "Key in use" : "Key"}:{" "}
+          <span className="font-medium text-heading">{state.usesLabel}</span>
+        </p>
+        {audience !== "student" ? <button
+          type="button"
+          onClick={() => downloadJson(RUBRIC_TEMPLATE, "answer-key-template.json")}
+          className={cn(link, "inline-flex min-h-11 items-center gap-1 whitespace-nowrap sm:min-h-0")}
+        >
+          <Download className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
+          JSON key template
+        </button> : null}
+      </div>
+    </>
+  );
+
+  return bare ? (
+    <div className={cn("min-w-0 space-y-3", className)}>{content}</div>
+  ) : (
+    <Panel
+      title="Answer Key"
+      titleId={`${ids}-label`}
+      icon={KeyRound}
+      className={className}
+      bodyClassName="space-y-3"
+      action={<RubricSourceToggle state={state} disabled={disabled} />}
+    >
+      {content}
+    </Panel>
   );
 }
 
@@ -164,13 +169,13 @@ function MarkedKeyOption({ state, disabled, file }: { state: RubricSourceState; 
   const pdf = isPdfFile(file);
   if (!pdf) return null;
   return (
-    <label className="flex items-start gap-2 text-xs text-slate-600">
+    <label className="flex min-h-11 items-start gap-2 text-xs text-fg-muted sm:min-h-0">
       <input
         type="checkbox"
         checked={state.keyFromMarks}
         onChange={(e) => state.setKeyFromMarks(e.target.checked)}
         disabled={disabled || state.parsing}
-        className="mt-0.5 h-3.5 w-3.5 rounded-sm border-slate-300 text-brand-navy focus-visible:ring-2 focus-visible:ring-brand-cyan"
+        className="mt-0.5 size-4 shrink-0 accent-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       />
       <span>The ticks or circles on this paper mark the correct options (a teacher&apos;s marked copy, no printed key) - then draft it again.</span>
     </label>
@@ -219,12 +224,12 @@ function DraftControls({ state, disabled, ids }: { state: RubricSourceState; dis
 }
 
 /** Drafting progress, the draft's state (ready / needs fixes) and errors. */
-function DraftStatus({ state }: { state: RubricSourceState }) {
+function DraftStatus({ state, student = false }: { state: RubricSourceState; student?: boolean }) {
   return (
     <div aria-live="polite" className="space-y-1.5">
       {state.keyStep ? (
-        <p className="flex items-start gap-1.5 text-xs text-slate-600" role="status">
-          <Loader2 className="mt-px h-3.5 w-3.5 shrink-0 motion-safe:animate-spin text-brand-cyan" aria-hidden />
+        <p className="flex items-start gap-1.5 text-xs text-fg-muted" role="status">
+          <Loader2 className="mt-px h-3.5 w-3.5 shrink-0 motion-safe:animate-spin text-primary" aria-hidden />
           <span className="min-w-0 break-words">
             {state.keyStep.step === "reading"
               ? `Reading the answer key from "${state.keyStep.file.name}" - it is applied to the draft (the paper is not read again).`
@@ -235,51 +240,54 @@ function DraftStatus({ state }: { state: RubricSourceState }) {
         </p>
       ) : null}
       {state.parsing ? (
-        <p className="flex items-start gap-1.5 text-xs text-slate-600" role="status">
-          <Loader2 className="mt-px h-3.5 w-3.5 shrink-0 motion-safe:animate-spin text-brand-cyan" aria-hidden />
+        <p className="flex items-start gap-1.5 text-xs text-fg-muted" role="status">
+          <Loader2 className="mt-px h-3.5 w-3.5 shrink-0 motion-safe:animate-spin text-primary" aria-hidden />
           <span>
             {/* A one-page key PDF is back within seconds: the long-paper note only once it takes longer. */}
             {state.parsingPdf && state.parseElapsed >= 5
-              ? "Reading the paper page by page - a full paper takes a few minutes."
+              ? "Reading the paper page by page; a full paper takes a few minutes."
               : "Drafting the answer key…"}
             {state.mode === "file" && state.files.length > 1 && !state.keyStep ? " Both files are read together." : ""}{" "}
-            <span className="tabular-nums text-slate-500">{formatElapsed(state.parseElapsed)} elapsed</span>. Keep this
+            <span className="tabular-nums text-fg-muted">{formatElapsed(state.parseElapsed)} elapsed</span>. Keep this
             page open; sheets can be staged meanwhile.
           </span>
         </p>
       ) : state.status === "ready" ? (
-        <p className="flex items-start gap-1.5 text-xs text-slate-700" role="status">
-          <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-brand-lime-600" aria-hidden />
-          <span>Ready - sheets are graded with this key as soon as they are uploaded. Review or edit it below.</span>
+        <p className="flex items-start gap-1.5 text-xs text-fg-muted" role="status">
+          <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
+          <span>In use. Sheets are graded with this key as soon as they are uploaded; you can still edit it below.</span>
+        </p>
+      ) : state.status === "check" ? (
+        <p className="flex items-start gap-1.5 text-xs text-fg-muted" role="status">
+          <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
+          <span>
+            Drafted. Check it below and choose <span className="font-medium">Use this key</span>; sheets wait until
+            then.{" "}
+            <a href="#key-check-title" className={cn(link, "underline")}>
+              Go to the check
+            </a>
+          </span>
         </p>
       ) : state.status === "fix" ? (
-        <p className="flex items-start gap-1.5 text-xs text-amber-900" role="status">
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden />
+        <p className="flex items-start gap-1.5 text-xs text-warning" role="status">
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-warn-500" aria-hidden />
           <span className="min-w-0 break-words">
             Set {state.fixCount === 1 ? "this" : `these ${state.fixCount}`} in the draft below before grading:{" "}
             {state.fixList}.
           </span>
         </p>
       ) : state.mode === "file" && !state.files.length ? (
-        <p className="text-xs text-slate-500">
-          Add the answer key, the question paper, or both - Claude drafts an editable answer key and the sheets are
-          graded with it straight away. Keys the AI had to write are marked{" "}
-          <span className="font-medium text-slate-600">Draft - teacher review pending</span>.
+        <p className="text-xs text-fg-muted">
+          An editable key is drafted from the files, and the sheets are graded with it straight away. Answers the
+          draft had to work out are marked{" "}
+          <span className="font-medium text-heading">{student ? "Worked out, check it" : "Draft, needs teacher check"}</span>.
         </p>
       ) : null}
-      {state.parseError ? (
-        <p className="flex items-start gap-1.5 text-xs text-rose-700" role="alert">
-          <XCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          {state.parseError}
-        </p>
-      ) : null}
+      {state.parseError ? <Notice tone="bad">{state.parseError}</Notice> : null}
       {state.notice?.kind === "error" ? (
-        <p className="flex items-start gap-1.5 text-xs text-rose-800" role="alert">
-          <XCircle className="mt-px h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden />
-          {state.notice.message}
-        </p>
+        <Notice tone="bad">{state.notice.message}</Notice>
       ) : state.notice ? (
-        <p className="text-xs text-slate-600" role="status">
+        <p className="text-xs text-fg-muted" role="status">
           {state.notice.message}
         </p>
       ) : null}
@@ -326,7 +334,7 @@ function RegradeBar({
         onClick={ask}
         disabled={regrade.running || disabled}
         title={disabled ? "Wait for the uploads to finish" : undefined}
-        className={cn(primaryBtn, "h-9")}
+        className={secondaryBtn}
       >
         {regrade.running ? (
           <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden />
@@ -340,7 +348,7 @@ function RegradeBar({
         onClose={() => setConfirm(null)}
         eyebrow="Confirm bulk re-evaluation"
         title={regrade.completed > 0 ? `Re-grade ${sheetsWord(regrade.completed)} with this key?` : "Use this key from now on?"}
-        description="Each sheet is graded again by Claude against this key. Stored OCR is reused and the earlier result is archived."
+        description="Each sheet is graded again against this key. The stored reading of each sheet is reused and the earlier result is archived."
         footer={
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button type="button" onClick={() => setConfirm(null)} className={secondaryBtn}>
@@ -362,9 +370,9 @@ function RegradeBar({
       >
         {est ? (
           <div className="space-y-2 text-sm">
-            <dl className="grid grid-cols-2 divide-x divide-slate-200 overflow-hidden rounded-md border border-slate-200">
+            <dl className="grid grid-cols-2 divide-x divide-border-soft overflow-hidden rounded-control border border-border">
               {[
-                ["Students", String(regrade.completed), "OCR calls: 0 (stored OCR reused)"],
+                ["Students", String(regrade.completed), "No sheet is read again"],
                 est.cost === null || est.perSheet === null
                   ? ["Estimated cost", "Not known yet", "Cost shown after the first sheet is graded"]
                   : [
@@ -374,18 +382,18 @@ function RegradeBar({
                     ],
               ].map(([label, value, hint]) => (
                 <div key={label} className="px-3 py-2">
-                  <dt className="text-xs text-slate-500">{label}</dt>
-                  <dd className="text-base font-semibold tabular-nums text-brand-navy">{value}</dd>
-                  <dd className="text-xs text-slate-500">{hint}</dd>
+                  <dt className="text-xs text-fg-muted">{label}</dt>
+                  <dd className="text-base font-semibold tabular-nums text-heading">{value}</dd>
+                  <dd className="text-xs text-fg-muted">{hint}</dd>
                 </div>
               ))}
             </dl>
-            {est.basis ? <p className="text-xs text-slate-500">Basis: {est.basis}</p> : null}
+            {est.basis ? <p className="text-xs text-fg-muted">Basis: {est.basis}</p> : null}
           </div>
         ) : (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-fg-muted">
             {confirm?.error
-              ? `The cost estimate could not be loaded (${confirm.error}). ${sheetsWord(regrade.completed)} would be re-graded with 0 OCR calls.`
+              ? `The cost estimate could not be loaded (${confirm.error}). ${sheetsWord(regrade.completed)} would be re-graded; no sheet is read again.`
               : "Loading the number of students and the estimated cost…"}
           </p>
         )}
@@ -399,7 +407,7 @@ function RegradeBar({
     ? `You edited the key after ${sheetsWord(regrade.sheets)} of this intake ${regrade.sheets === 1 ? "was" : "were"} uploaded with it.`
     : `${sheetsWord(regrade.completed)} finished with the earlier key.`;
   const notes = [
-    "A re-grade reuses the OCR text (no new scan) and archives the earlier result.",
+    "A re-grade reuses the stored reading (no new scan) and archives the earlier result.",
     regrade.busy ? `${sheetsWord(regrade.busy)} still being graded finish with the key they started with.` : null,
     regrade.heldMoving
       ? `${sheetsWord(regrade.heldMoving)} held for review or failed ${regrade.heldMoving === 1 ? "moves" : "move"} to the edited key with the re-grade - approve or re-run ${regrade.heldMoving === 1 ? "it from its" : "them from their"} report.`
@@ -412,9 +420,12 @@ function RegradeBar({
   return (
     <div className="mb-4 space-y-2" aria-live="polite">
       {regrade.offered ? (
-        <div className="flex flex-col gap-2 border-l-2 border-amber-500 pl-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="min-w-0 text-sm text-amber-900">
-            <span className="font-medium">{headline}</span> <span className="text-xs">{notes.join(" ")}</span>
+        <div className="flex flex-col gap-2 border-y border-border-soft py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex min-w-0 items-start gap-2 text-sm text-heading">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.75} aria-hidden />
+            <span>
+              <span className="font-medium">{headline}</span> <span className="text-dense text-fg-muted">{notes.join(" ")}</span>
+            </span>
           </p>
           <div className="shrink-0">{button}</div>
         </div>
@@ -423,14 +434,14 @@ function RegradeBar({
         <p
           className={cn(
             "flex items-start gap-1.5 text-sm",
-            regrade.notice.kind === "error" ? "text-rose-800" : "text-slate-700",
+            regrade.notice.kind === "error" ? "text-danger" : "text-fg-muted",
           )}
           role={regrade.notice.kind === "error" ? "alert" : "status"}
         >
           {regrade.notice.kind === "error" ? (
-            <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" aria-hidden />
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden />
           ) : (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-lime-600" aria-hidden />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
           )}
           <span className="min-w-0">{regrade.notice.message}</span>
         </p>
@@ -440,37 +451,12 @@ function RegradeBar({
 }
 
 /**
- * Full-width view of the answer key in use: the editable draft with its warnings (multi-answer,
- * bonus or missing keys stay flagged). Sheets are graded with it as they are uploaded; editing it
- * afterwards offers "Re-grade with this key" for the sheets already graded.
- */
-/** "180 questions · 720 marks · MCQ keys: 174 single, 4 with several accepted options, 2 bonus, 0 missing". */
-function draftSummary(content: RubricContent): string {
-  const mcqs = content.questions.filter(isMcq);
-  const parts = [
-    `${content.questions.length} ${content.questions.length === 1 ? "question" : "questions"}`,
-    `${totalMarks(content)} marks`,
-  ];
-  if (mcqs.length) {
-    const several = mcqs.filter((q) => mcqKeyMode(q) === "several").length;
-    const bonus = mcqs.filter((q) => mcqKeyMode(q) === "bonus").length;
-    const missing = mcqs.filter((q) => !mcqKeySet(q)).length;
-    const keys = [`${mcqs.length - several - bonus} one correct option`];
-    if (several) keys.push(`${several} several accepted`);
-    if (bonus) keys.push(`${bonus} bonus`);
-    if (missing) keys.push(`${missing} without a key`);
-    parts.push(`MCQ keys: ${keys.join(", ")}`);
-  }
-  return parts.join(" · ");
-}
-
-/**
  * Thumbnails of the files the key was drafted from (question paper / key file / marked copy and the
  * answer key), so faculty can check at a glance that the staged sheets are this paper.
  * They go with the intake's first upload (and again after the key or a file changes) and the report
  * previews them again.
  */
-function KeySourcePreviews({ state }: { state: RubricSourceState }) {
+function KeySourcePreviews({ state, student = false }: { state: RubricSourceState; student?: boolean }) {
   const { paper, role } = state.sources;
   // A key file dropped in the drop zone already shows there: one preview of it is enough.
   const key = state.sources.key && !(state.mode === "file" && state.files.includes(state.sources.key)) ? state.sources.key : null;
@@ -478,96 +464,120 @@ function KeySourcePreviews({ state }: { state: RubricSourceState }) {
   return (
     <div role="group" aria-label="Files the answer key was drafted from" className="min-w-0 lg:shrink-0">
       {/* Fixed card widths: the group sits in a shrink-to-fit column at lg. */}
-      <div className="flex flex-col items-start gap-3 sm:flex-row">
+      <div className="flex flex-wrap items-start gap-3">
         {paper ? (
-          <div className="w-full max-w-[264px] sm:w-[264px]">
-            <DocPreview label={sourceLabel("paper", role)} source={{ kind: "file", file: paper }} size="md" />
+          <div className="w-[138px]">
+            <DocPreview label={sourceLabel("paper", role)} source={{ kind: "file", file: paper }} size="sm" />
           </div>
         ) : null}
         {key ? (
-          <div className="w-full max-w-[264px] sm:w-[264px]">
-            <DocPreview label={sourceLabel("key")} source={{ kind: "file", file: key }} size="md" />
+          <div className="w-[138px]">
+            <DocPreview label={sourceLabel("key")} source={{ kind: "file", file: key }} size="sm" />
           </div>
         ) : null}
       </div>
-      {/* w-0 min-w-full: the note wraps to the cards' width instead of widening the column. */}
-      <p className="mt-1.5 w-0 min-w-full text-xs text-slate-500">
-        Compare with the staged sheets - they should be this paper. Kept with the uploaded sheets so each report can
-        show them.
+      <p className="mt-1.5 w-[288px] max-w-full text-xs text-fg-muted">
+        {student
+          ? "Check that this is the paper you answered. These files stay with your sheet so your report can show them."
+          : "Check that the staged sheets are this paper. These files stay with the uploaded sheets so each report can show them."}
       </p>
     </div>
   );
 }
 
-export function RubricDraftWorkbench({ state, disabled }: { state: RubricSourceState; disabled?: boolean }) {
+/**
+ * Full-width view of the answer key in use: the editable draft with its warnings (multi-answer,
+ * bonus or missing keys stay flagged). Sheets are graded with it as they are uploaded; editing it
+ * afterwards offers "Re-grade with this key" for the sheets already graded.
+ */
+export function RubricDraftWorkbench({
+  state,
+  disabled,
+  waitingSheets = 0,
+  audience = "staff",
+}: {
+  state: RubricSourceState;
+  disabled?: boolean;
+  /** Sheets queued in the browser until the key is ready (the check step says so). */
+  waitingSheets?: number;
+  /** student: only the answers are reviewed (RubricDraftEditor's student view). */
+  audience?: "staff" | "student";
+}) {
   const ids = useId();
+  const student = audience === "student";
   const { content, draft } = state;
+  const [jump, setJump] = useState<{ question: number; serial: number } | null>(null);
   // While a paper is drafted (minutes for a full paper) its preview already shows here.
   if (!content) {
     if (!state.parsing || (!state.sources.paper && !state.sources.key)) return null;
     return (
-      <section aria-labelledby={`${ids}-title`} className="rounded-md border border-slate-200 bg-white p-4 sm:p-5">
+      <Panel titleId={`${ids}-title`} title="Drafting Answer Key" icon={KeyRound}>
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="min-w-0 flex-1">
-            <h3 id={`${ids}-title`} className="text-[15px] font-semibold text-brand-navy">
-              Answer key being drafted
-            </h3>
-            <p className="flex items-start gap-1.5 text-sm text-slate-600">
-              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 motion-safe:animate-spin text-brand-cyan" aria-hidden />
+            <p className="flex items-start gap-1.5 text-sm text-fg-muted">
+              <Loader2 className="mt-0.5 h-4 w-4 shrink-0 motion-safe:animate-spin text-primary" aria-hidden />
               <span className="min-w-0">
-                From <span className="break-all font-medium text-slate-700">{state.draftFrom}</span>. The editable key
+                From <span className="break-all font-medium text-fg-muted">{state.draftFrom}</span>. The editable key
                 appears here when it is ready.
               </span>
             </p>
           </div>
-          <KeySourcePreviews state={state} />
+          <KeySourcePreviews state={state} student={audience === "student"} />
         </div>
-      </section>
+      </Panel>
     );
   }
 
   return (
-    <section aria-labelledby={`${ids}-title`} className="rounded-md border border-slate-200 bg-white p-4 sm:p-5">
+    <Panel
+      titleId={`${ids}-title`}
+      title={state.status === "ready" ? "Answer Key In Use" : "Drafted Answer Key"}
+      icon={ClipboardCheck}
+      action={student ? null : (
+        <button type="button" onClick={() => downloadJson(normalizeContent(content), "answer-key.json")} className={cn(secondaryBtn, "text-sm")}>
+          <Download className="size-4" aria-hidden />Download Key (JSON)
+        </button>
+      )}
+    >
       <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <h3 id={`${ids}-title`} className="text-[15px] font-semibold text-brand-navy">
-              Answer key in use
-            </h3>
-            <button
-              type="button"
-              onClick={() => downloadJson(normalizeContent(content), "answer-key.json")}
-              className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-brand-cyan-600 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden />
-              Download JSON
-            </button>
-          </div>
-          <p className="text-sm text-slate-600">
+          <Tag tone={state.status === "ready" ? "ok" : state.status === "fix" ? "warn" : "info"} className="mb-2">
+            {state.status === "ready" ? "Checked and In Use" : state.status === "fix" ? "Needs Fixes" : "Ready To Check"}
+          </Tag>
+          <p className="mt-0.5 text-dense text-fg-muted">
             {state.draftFrom ? (
               <>
-                Drafted from <span className="break-all font-medium text-slate-700">{state.draftFrom}</span>
+                Drafted from <span className="break-all font-medium text-fg-muted">{state.draftFrom}</span>
                 {/* A key file applied in the editor below (dropped files are named in draftFrom). */}
                 {state.sources.key && !state.files.includes(state.sources.key) ? (
                   <>
                     {" "}
-                    with the answer key <span className="break-all font-medium text-slate-700">{state.sources.key.name}</span>
+                    with the answer key <span className="break-all font-medium text-fg-muted">{state.sources.key.name}</span>
                   </>
                 ) : null}
                 .{" "}
               </>
             ) : null}
-            Marks, criteria, expected answers and MCQ keys are what the grader applies to every sheet of this intake.
-            Edit any row; sheets already graded can then be re-graded with the edited key.
+            {student
+              ? "Check each answer against your paper's key and change any that were read wrong. Your sheet is marked against these answers."
+              : "Marks, criteria, expected answers and MCQ keys are what the grader applies to every sheet of this intake. Edit any row; sheets already graded can then be re-graded with the edited key."}
           </p>
-          <p className="mt-1 text-xs tabular-nums text-slate-500">{draftSummary(content)}</p>
+          <div className="mt-4 empty:hidden">
+            <KeyCheck
+              state={state}
+              waitingSheets={waitingSheets}
+              disabled={disabled || state.regrade.running}
+              onJump={(question) => setJump((prev) => ({ question, serial: (prev?.serial ?? 0) + 1 }))}
+            />
+          </div>
         </div>
-        <KeySourcePreviews state={state} />
+        <KeySourcePreviews state={state} student={audience === "student"} />
       </div>
 
       <RegradeBar state={state} disabled={disabled} />
 
       <RubricDraftEditor
+        jump={jump}
         key={state.draftSerial}
         value={content}
         onChange={state.setContent}
@@ -576,26 +586,27 @@ export function RubricDraftWorkbench({ state, disabled }: { state: RubricSourceS
         disabled={disabled || state.regrade.running}
         keyFile={state.sources.key}
         onKeyFile={state.setSourceKeyFile}
+        audience={audience}
       />
 
-      <div className="mt-5 flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-5 flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={state.discardDraft}
           disabled={disabled || state.regrade.running}
-          className={cn(secondaryBtn, "text-slate-700")}
+          className={cn(secondaryBtn, "text-fg-muted")}
         >
           Discard this key
         </button>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           {state.regrade.sheets > 0 ? (
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-fg-muted">
               {sheetsWord(state.regrade.sheets)} of this intake uploaded with this key.
             </p>
           ) : null}
           <RegradeBar state={state} compact disabled={disabled} />
         </div>
       </div>
-    </section>
+    </Panel>
   );
 }

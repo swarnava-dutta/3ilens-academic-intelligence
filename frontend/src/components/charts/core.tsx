@@ -1,25 +1,95 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { focusRing } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 
 export type Domain = [number, number];
-export type Series = 1 | 2 | 3 | "context";
+export type Series = 1 | 2 | 3 | 4 | "context";
 export type Tone = "default" | "good" | "warning" | "critical" | "context";
 
-// Series hues are assigned in this order and never cycled (MASTER.md: navy, blue, amber).
-export const SERIES = ["#1E40AF", "#3B82F6", "#D97706"];
-export const CONTEXT = "#cbd5e1";
-export const CRITICAL = "#d03b3b";
-const STATUS = { good: "#0ca30c", warning: "#d97706", critical: CRITICAL };
-export const INK = "#334155"; // slate-700
-const MUTED = "#64748b"; // slate-500
-export const AXIS = "#94a3b8"; // slate-400
-const GRID = "#e2e8f0";
+/** A colour token of the theme (src/app/globals.css, the one source) as a CSS value for SVG and styles. */
+export const token = (name: string) => `var(--color-${name})`;
+
+// The theme's colour tokens, read as CSS variables, so a token change reaches every chart. A series
+// colour follows the entity, never its rank: 1 Physics (and any single series), 2 Chemistry, 3 Botany
+// or Biology, 4 Zoology.
+export const SERIES = [token("series-1"), token("series-2"), token("series-3"), token("series-4")];
+/** Batch average, previous test, "Other" (series-context / line-strong). */
+export const CONTEXT = token("series-context");
+export const CRITICAL = token("bad-600");
+/** Dark stripe of the wrong-answer hatch. */
+export const CRITICAL_DARK = token("bad-700");
+const STATUS = { good: token("ok-600"), warning: token("warn-500"), critical: CRITICAL };
+/** Sequential ramp for heat strips, light to dark. */
+export const SEQUENTIAL = [token("seq-1"), token("seq-2"), token("seq-3"), token("seq-4"), token("seq-5")];
+/**
+ * Categories that are not subjects (topics, reasons): series-1 ramp steps from dark to light, so they
+ * never borrow a subject's colour. Order the categories largest first.
+ */
+export const ORDINAL = [SEQUENTIAL[4], SEQUENTIAL[3], SEQUENTIAL[2], SEQUENTIAL[1]];
+/** Direct labels use the same dark ink as panel headings. */
+export const INK = token("heading");
+/** ink-900: headings, and text on the light steps of the sequential ramp. */
+export const INK_900 = token("ink-900");
+/** Body text on a mark. */
+export const FG = token("fg");
+/** Axis labels. */
+export const MUTED = token("fg-muted");
+/** Dark baselines; light gridlines remain separate. */
+export const AXIS = token("fg-muted");
+/** Horizontal gridlines (line-soft). */
+export const GRID = token("line-soft");
+/** Panel surface: the 2 px gaps between marks and the ring around dots. */
+export const SURFACE = token("surface");
+/** Background bands of a bullet chart, light to dark (band-1 to band-4). */
+export const BANDS = [token("band-1"), token("band-2"), token("band-3"), token("band-4")];
+/** Chart text size in px (text-xs). */
+const FONT_PX = 12;
+/** Shared initial width for SVG geometry until the frame has a positive measurement. */
+const FALLBACK_WIDTH = 320;
 
 export const seriesColor = (s: Series) => (s === "context" ? CONTEXT : SERIES[s - 1]);
 export const toneColor = (t: Tone = "default") =>
   t === "default" ? SERIES[0] : t === "context" ? CONTEXT : STATUS[t];
+
+const SUBJECT_SLOTS: Record<string, Series> = {
+  physics: 1,
+  chemistry: 2,
+  botany: 3,
+  biology: 3,
+  zoology: 4,
+  other: "context",
+};
+
+/** The fixed series slot of a NEET subject ("Physics" 1 ... "Zoology" 4, "Other" context), else undefined. */
+export const subjectSeries = (name: string | null | undefined): Series | undefined =>
+  name ? SUBJECT_SLOTS[name.trim().toLowerCase()] : undefined;
+
+const CATEGORY_COLORS: Record<string, string> = {
+  "conceptual gap": "var(--color-cause-concept, var(--color-danger))",
+  "concept gap": "var(--color-cause-concept, var(--color-danger))",
+  "time pressure": "var(--color-cause-time, var(--color-answer-wrong))",
+  "careless error": "var(--color-cause-careless, var(--color-series-4))",
+  misreading: "var(--color-cause-misread, var(--color-primary))",
+  misread: "var(--color-cause-misread, var(--color-primary))",
+  right: token("answer-right"),
+  correct: token("answer-right"),
+  wrong: token("answer-wrong"),
+  blank: token("answer-blank"),
+  "left blank": token("answer-blank"),
+};
+
+/** Known answer outcomes and error causes keep their identity across chart types. */
+export const categoryColor = (name: string) => CATEGORY_COLORS[name.trim().toLowerCase().replace(/[_-]+/g, " ")];
 
 /** 1 decimal, half up (12.35 -> 12.4; toFixed would give 12.3 from binary rounding). */
 export const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -60,14 +130,14 @@ export const tickCount = (px: number) => Math.max(2, Math.min(6, Math.floor(px /
 
 let ctx: CanvasRenderingContext2D | null | undefined;
 
-/** Width of 11px chart text; measured with the page font in the browser, estimated on the server. */
+/** Width of chart text (12 px); measured with the page font in the browser, estimated on the server. */
 export function textWidth(s: string) {
-  if (typeof document === "undefined") return s.length * 5.8;
+  if (typeof document === "undefined") return s.length * 6.3;
   if (ctx === undefined) {
     ctx = document.createElement("canvas").getContext("2d");
-    if (ctx) ctx.font = `11px ${getComputedStyle(document.body).fontFamily}`;
+    if (ctx) ctx.font = `${FONT_PX}px ${getComputedStyle(document.body).fontFamily}`;
   }
-  return ctx ? ctx.measureText(s).width : s.length * 5.8;
+  return ctx ? ctx.measureText(s).width : s.length * 6.3;
 }
 
 /** Greedy word wrap into at most `max` lines of `px` width; cut text ends in an ellipsis. */
@@ -89,7 +159,7 @@ function wrap(text: string, px: number, max = 2) {
 /** Rectangle path with only the corners on the `end` side rounded. */
 export function bar(x: number, y: number, w: number, h: number, end?: "top" | "right" | "bottom" | "left") {
   const ww = Math.max(w, 0);
-  const r = end ? Math.min(4, ww / 2, h / 2) : 0;
+  const r = end ? Math.min(5, ww / 2, h / 2) : 0;
   const [tl, tr, br, bl] = {
     top: [r, r, 0, 0],
     right: [0, r, r, 0],
@@ -111,24 +181,74 @@ export function extremes(items: { label: string; value: number }[], f: (v: numbe
 }
 
 type Tip = { x: number; y: number; body: ReactNode; key?: number | string };
+type MarkInfo = { body: ReactNode; key?: number | string };
 
-/** Container width (fed by `Frame`) plus a shared tooltip; `mark()` returns the props that show it. */
+const STEP_KEYS: Record<string, (i: number, n: number) => number> = {
+  ArrowRight: (i) => i + 1,
+  ArrowDown: (i) => i + 1,
+  ArrowLeft: (i) => i - 1,
+  ArrowUp: (i) => i - 1,
+  Home: () => 0,
+  End: (_, n) => n - 1,
+};
+
+/**
+ * Container width (fed by `Frame`) plus a shared tooltip. `mark()` returns the props that show it on
+ * hover; `keys` makes a plot one tab stop whose arrow keys (and Home, End, Esc) step through the marks
+ * in document order and show the same tooltip.
+ */
 export function useChart() {
-  const [w, setW] = useState(0);
+  const [measuredWidth, setW] = useState(0);
+  const w = Number.isFinite(measuredWidth) && measuredWidth > 0 ? measuredWidth : FALLBACK_WIDTH;
   const [tip, setTip] = useState<Tip | null>(null);
+  const marks = useRef(new Map<Element, MarkInfo>());
+  const cursor = useRef(-1);
 
-  const mark = (body: ReactNode, key?: number | string) => {
-    const show = (e: { currentTarget: Element }) => {
-      const a = e.currentTarget.closest("[data-chart]")?.getBoundingClientRect();
-      const b = e.currentTarget.getBoundingClientRect();
-      if (a) setTip({ x: b.left + b.width / 2 - a.left, y: b.top - a.top, body, key });
-    };
-    const hide = () => setTip(null);
-    // Hover only: marks are not tab stops inside the role="img" SVG; "Show data" is the keyboard equivalent.
-    return { onMouseEnter: show, onMouseLeave: hide };
+  const place = (el: Element, { body, key }: MarkInfo) => {
+    const a = el.closest("[data-chart]")?.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    if (a) setTip({ x: b.left + b.width / 2 - a.left, y: b.top - a.top, body, key });
   };
 
-  return { w, setW, tip, mark };
+  const mark = (body: ReactNode, key?: number | string) => ({
+    "data-mark": "",
+    ref: (el: Element | null) => {
+      if (!el) return;
+      marks.current.set(el, { body, key });
+      return () => {
+        marks.current.delete(el);
+      };
+    },
+    onMouseEnter: (e: { currentTarget: Element }) => place(e.currentTarget, { body, key }),
+    onMouseLeave: () => setTip(null),
+  });
+
+  const walk = (root: Element, to: (i: number, n: number) => number) => {
+    const els = [...root.querySelectorAll("[data-mark]")];
+    if (!els.length) return;
+    const i = Math.max(0, Math.min(els.length - 1, to(cursor.current, els.length)));
+    cursor.current = i;
+    const info = marks.current.get(els[i]);
+    if (info) place(els[i], info);
+  };
+
+  const keys = {
+    tabIndex: 0,
+    onFocus: (e: FocusEvent<Element>) => {
+      // Keyboard focus only: a click already shows the hovered mark.
+      if (e.currentTarget.matches(":focus-visible")) walk(e.currentTarget, (i) => Math.max(i, 0));
+    },
+    onBlur: () => setTip(null),
+    onKeyDown: (e: KeyboardEvent<Element>) => {
+      if (e.key === "Escape") return setTip(null);
+      const to = STEP_KEYS[e.key];
+      if (!to) return;
+      e.preventDefault();
+      walk(e.currentTarget, to);
+    },
+  };
+
+  return { w, setW, tip, mark, keys };
 }
 
 type Chart = ReturnType<typeof useChart>;
@@ -136,26 +256,29 @@ type Chart = ReturnType<typeof useChart>;
 function Tooltip({ chart: { tip, w } }: { chart: Chart }) {
   if (!tip) return null;
   const tx = tip.x < 90 ? "0" : tip.x > w - 90 ? "-100%" : "-50%";
+  const left = Math.max(8, Math.min(w - 8, tip.x));
+  const maxWidth = Math.max(0, tx === "0" ? w - left - 8 : tx === "-100%" ? left - 8 : Math.min(left - 8, w - left - 8) * 2);
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute z-10 rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs leading-5 whitespace-nowrap text-slate-700"
-      style={{ left: tip.x, top: tip.y - 6, transform: `translate(${tx}, -100%)` }}
+      className="pointer-events-none absolute z-10 max-w-full rounded-control border border-border bg-surface px-2.5 py-1.5 text-xs leading-5 break-words text-heading shadow-overlay"
+      style={{ left, maxWidth, top: tip.y - 6, transform: `translate(${tx}, -100%)` }}
     >
       {tip.body}
     </div>
   );
 }
 
+/** Tooltip content: the title, then one row per value (the value leads: darker and heavier than its label). */
 export function tipBody(title: string, rows: [label: string, value: string, color?: string][]) {
   return (
     <>
-      <div className="font-medium text-slate-900">{title}</div>
+      <div className="font-semibold text-heading">{title}</div>
       {rows.map(([label, value, color]) => (
         <div key={label} className="flex items-center gap-1.5">
-          {color && <span className="size-2 rounded-[2px]" style={{ background: color }} />}
-          <span className="text-slate-500">{label}</span>
-          <span className="ml-auto pl-4 tabular-nums">{value}</span>
+          {color && <span aria-hidden className="size-3 shrink-0 rounded-[3px]" style={{ background: color }} />}
+          <span className="min-w-0 text-fg-muted">{label}</span>
+          <span className="ml-auto shrink-0 pl-3 font-semibold text-heading tabular-nums">{value}</span>
         </div>
       ))}
     </>
@@ -171,50 +294,88 @@ export function Frame({ chart, className, style, children }: {
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { setW } = chart;
-  useEffect(() => {
-    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
-    if (ref.current) ro.observe(ref.current);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      const width = Math.floor(element.getBoundingClientRect().width);
+      if (Number.isFinite(width) && width > 0) setW(width);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(element);
     return () => ro.disconnect();
   }, [setW]);
   return (
-    <div ref={ref} data-chart className={cn("relative", className)} style={style}>
+    <div ref={ref} data-chart className={cn("relative min-w-0 max-w-full", className)} style={style}>
       {children}
       <Tooltip chart={chart} />
     </div>
   );
 }
 
-/** SVG drawn at true pixel size, so text never scales with the container. */
-export function Plot({ chart, h, label, children }: { chart: Chart; h: number; label: string; children: ReactNode }) {
+/**
+ * SVG drawn at true pixel size, so text never scales with the container. The plot is one tab stop
+ * with a visible focus ring; its arrow keys walk the marks (see `useChart`). Pass `focusable={false}`
+ * when every value is already printed beside the plot.
+ */
+export function Plot({
+  chart,
+  h,
+  label,
+  focusable = true,
+  children,
+}: {
+  chart: Chart;
+  h: number;
+  label: string;
+  focusable?: boolean;
+  children: ReactNode;
+}) {
+  const width = Number.isFinite(chart.w) && chart.w > 0 ? chart.w : FALLBACK_WIDTH;
   return (
     <Frame chart={chart} style={{ height: h }}>
-      {chart.w > 0 && (
-        <svg
-          role="img"
-          aria-label={label}
-          width="100%"
-          height={h}
-          viewBox={`0 0 ${chart.w} ${h}`}
-          className="block text-[11px] tabular-nums"
-        >
-          {children}
-        </svg>
-      )}
+      <svg
+        role="img"
+        aria-label={label}
+        width="100%"
+        height={h}
+        viewBox={`0 0 ${width} ${h}`}
+        className={cn("block max-w-full rounded-control text-xs tabular-nums [print-color-adjust:exact]", focusable && focusRing)}
+        {...(focusable ? chart.keys : {})}
+      >
+        {children}
+      </svg>
     </Frame>
   );
 }
 
 export function Empty() {
-  return <p className="text-sm text-slate-500">No data to show yet.</p>;
+  return <p className="text-sm text-fg-muted">No data to show yet.</p>;
 }
 
-export function Legend({ items }: { items: { label: string; color: string }[] }) {
+/** Compact key with rounded 12 px swatches and a soft divider under each item. */
+export function Legend({
+  items,
+  shape = "square",
+}: {
+  items: { label: string; color: string }[];
+  shape?: "square" | "dot";
+}) {
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+    <ul className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
       {items.map((d) => (
-        <li key={d.label} className="flex items-center gap-1.5">
-          <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: d.color }} />
-          {d.label}
+        <li key={d.label} className="flex min-w-0 items-center gap-1.5 border-b border-border-soft py-1">
+          <span
+            aria-hidden
+            className={cn("size-3 shrink-0", shape === "dot" ? "rounded-full" : "rounded-[3px]")}
+            style={{ background: d.color }}
+          />
+          <span className="min-w-0 break-words">{d.label}</span>
         </li>
       ))}
     </ul>
@@ -243,7 +404,7 @@ export function Text({
   return (
     <text x={x} y={y} textAnchor={anchor} fill={fill}>
       {wrap(text, width, max).map((l, i) => (
-        <tspan key={i} x={x} dy={i ? 13 : dy}>
+        <tspan key={i} x={x} dy={i ? 14 : dy}>
           {l}
         </tspan>
       ))}

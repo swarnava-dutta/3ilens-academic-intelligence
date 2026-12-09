@@ -1,21 +1,27 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
-import { forwardRef, useImperativeHandle, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, Eye, Info, TrendingUp } from "lucide-react";
+import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import { CircleCheck, Info, ListTodo, TrendingUp, TriangleAlert, type LucideIcon } from "lucide-react";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { Notice } from "@/components/ui/notice";
+import { Panel } from "@/components/ui/panel";
+import { btn, link, nameLink, type Tone } from "@/components/ui/styles";
+import { Tag } from "@/components/ui/tag";
 import { pct1 } from "@/lib/format";
 import type { OwnerAtRiskStudent, OwnerRelease, OwnerSignal, OwnerSignalSeverity } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmt } from "./format";
-import { ageText, ChangeText, clockText, dayText, Disclosure, linkCls, linkText } from "./owner-ui";
-import { btnQuiet, focusRing, theadCls, thCls } from "./states";
+import { ageText, ChangeText, clockText, dayText, Disclosure, plain } from "./owner-ui";
 import type { OwnerTab } from "./owner-tabs";
 
-const SEVERITY: Record<OwnerSignalSeverity, { label: string; border: string; icon: ComponentType<{ className?: string }>; text: string }> = {
-  act: { label: "Act now", border: "border-l-rose-600", icon: AlertTriangle, text: "text-rose-700" },
-  check: { label: "Check", border: "border-l-amber-500", icon: Eye, text: "text-amber-800" },
-  good: { label: "Good news", border: "border-l-brand-lime-600", icon: TrendingUp, text: "text-lime-800" },
-  info: { label: "For info", border: "border-l-slate-300", icon: Info, text: "text-slate-600" },
+/** Severity is carried by a tag with a state icon (never by colour alone, never by a side stripe). */
+const SEVERITY: Record<OwnerSignalSeverity, { label: string; tone: Tone; icon: LucideIcon }> = {
+  act: { label: "Act now", tone: "bad", icon: TriangleAlert },
+  check: { label: "Check", tone: "warn", icon: TriangleAlert },
+  good: { label: "Good news", tone: "ok", icon: TrendingUp },
+  info: { label: "For info", tone: "neutral", icon: Info },
 };
 const VISIBLE_URGENT = 4;
 /** Signals whose call to action switches a tab on this page instead of leaving it. */
@@ -27,7 +33,7 @@ const TAB_CTA: Record<string, { tab: OwnerTab; label: string }> = {
 };
 
 export interface AttentionHandle {
-  /** Reveal, expand and scroll to a signal row (used by the KPI tiles). */
+  /** Reveal, expand and scroll to a signal row (used by the summary band). */
   open: (key: string) => void;
 }
 
@@ -36,6 +42,10 @@ function split(signals: OwnerSignal[]): { visible: OwnerSignal[]; rest: OwnerSig
   const urgent = signals.filter((s) => s.severity === "act" || s.severity === "check");
   const good = signals.find((s) => s.severity === "good");
   const shown = new Set([...urgent.slice(0, VISIBLE_URGENT), ...(good ? [good] : [])].map((s) => s.key));
+  for (const signal of signals) {
+    if (shown.size >= 5) break;
+    shown.add(signal.key);
+  }
   return { visible: signals.filter((s) => shown.has(s.key)), rest: signals.filter((s) => !shown.has(s.key)) };
 }
 
@@ -43,126 +53,60 @@ function rowId(key: string) {
   return `attention-${key.replace(/[^a-z0-9_-]/gi, "-")}`;
 }
 
-/** "last action 6 Nov" for a student whose only actions predate their latest test. */
+/** "Last action 6 Nov" for a student whose only actions predate their latest test. */
 function LastAction({ at }: { at: string | null }) {
   if (!at) return null;
   return (
-    <span className="whitespace-nowrap text-xs text-slate-500" title="Their most recent logged action is older than their latest test">
+    <span className="whitespace-nowrap text-xs text-fg-muted" title="Their most recent logged action is older than their latest test">
       last action {dayText(at)}
     </span>
   );
 }
 
 function AtRiskTable({ students, signal }: { students: OwnerAtRiskStudent[]; signal: OwnerSignal }) {
-  const rows = students.filter((s) => !s.actioned).slice(0, 10);
+  const staff = useStaffRoutes();
+  const [all, setAll] = useState(false);
+  const pending = students.filter((s) => !s.actioned);
+  const rows = all ? pending : pending.slice(0, 5);
   const actioned = students.filter((s) => s.actioned).length;
+  const columns: DataTableColumn<OwnerAtRiskStudent>[] = [
+    { key: "student", header: "Student", cell: (s) => <div className="min-w-0"><span>{s.student_name}</span>{s.last_action_at ? <span className="ml-2 font-normal"><LastAction at={s.last_action_at} /></span> : null}</div> },
+    { key: "batch", header: "Batch", cell: (s) => s.batch_name },
+    { key: "latest", header: "Latest", align: "right", cell: (s) => <span title={pct1(s.pct) + ", " + s.test_name}>{fmt(s.pct, 0)}%</span> },
+    { key: "change", header: "Change", align: "right", cell: (s) => <ChangeText value={s.change} suffix="" /> },
+    { key: "weakest", header: "Weakest chapter, latest test", cell: (s) => s.weakest_topic ? <span>{s.weakest_topic} <span className="text-fg-muted">{s.weakest_mastery === null ? "" : fmt(s.weakest_mastery, 0) + "%"}</span></span> : "—" },
+    { key: "report", header: "Action", stackFull: true, cell: (s) => <Link href={staff.report(s.submission_id)} className={cn(link, "inline-flex min-h-11 items-center sm:min-h-0")} aria-label={"Open " + s.student_name + "'s report"}>Open report</Link> },
+  ];
+  const id = rowId(signal.key) + "-students";
   return (
-    <div className="space-y-2">
-      <div className="hidden overflow-hidden rounded-md border border-slate-200 md:block">
-        <table className="w-full border-collapse text-sm">
-          <caption className="sr-only">At-risk students with no action since their latest test</caption>
-          <thead className={theadCls}>
-            <tr>
-              <th scope="col" className={thCls}>Student</th>
-              <th scope="col" className={thCls}>Batch</th>
-              <th scope="col" className={cn(thCls, "text-right")}>Latest</th>
-              <th scope="col" className={cn(thCls, "text-right")} title="Same student, previous vs latest whole-class test">
-                Change
-              </th>
-              <th scope="col" className={thCls}>Weakest topic (latest test)</th>
-              <th scope="col" className={thCls}><span className="sr-only">Report</span></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((s) => (
-              <tr key={s.submission_id}>
-                <th scope="row" className="px-3 py-1.5 text-left font-medium text-slate-900">
-                  {s.student_name}
-                  {s.last_action_at ? (
-                    <span className="ml-2 font-normal">
-                      <LastAction at={s.last_action_at} />
-                    </span>
-                  ) : null}
-                </th>
-                <td className="px-3 py-1.5 text-slate-700">{s.batch_name}</td>
-                <td className="px-3 py-1.5 text-right tabular-nums text-slate-900" title={`${pct1(s.pct)} · ${s.test_name}`}>
-                  {fmt(s.pct, 0)}%
-                </td>
-                <td className="px-3 py-1.5 text-right">
-                  <ChangeText value={s.change} suffix="" />
-                </td>
-                <td className="px-3 py-1.5 text-slate-700">
-                  {s.weakest_topic ? (
-                    <>
-                      {s.weakest_topic}{" "}
-                      <span className="tabular-nums text-slate-500">{s.weakest_mastery === null ? "" : `${fmt(s.weakest_mastery, 0)}%`}</span>
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td className="px-3 py-1.5 text-right">
-                  <Link
-                    href={`/report/${s.submission_id}`}
-                    className={cn(linkCls, "whitespace-nowrap")}
-                    aria-label={`Open ${s.student_name}'s report`}
-                  >
-                    Open report
-                  </Link>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 md:hidden">
-        {rows.map((s) => (
-          <li key={s.submission_id} className="px-3 py-2 text-sm">
-            <div className="flex items-baseline justify-between gap-2">
-              <Link href={`/report/${s.submission_id}`} className={cn(linkCls, "inline-flex min-h-10 items-center")}>
-                {s.student_name}
-              </Link>
-              <span className="shrink-0 tabular-nums text-slate-900">
-                {fmt(s.pct, 0)}% <ChangeText value={s.change} suffix="" className="ml-1 text-xs" />
-              </span>
-            </div>
-            <p className="text-xs text-slate-600">
-              {s.batch_name}
-              {s.weakest_topic ? ` · weakest: ${s.weakest_topic} ${s.weakest_mastery === null ? "" : `${fmt(s.weakest_mastery, 0)}%`}` : ""}
-              {s.last_action_at ? <> · <LastAction at={s.last_action_at} /></> : null}
-            </p>
-          </li>
-        ))}
-      </ul>
-      <p className="text-xs text-slate-600">
-        To act: open the report and log a nudge or study focus (Actions), or log it from the Students page. The row
-        leaves this list once an action is logged.
-      </p>
-      {signal.href ? (
-        <p className="text-xs text-slate-600">
-          <Link href={signal.href} className={linkCls}>
-            All at-risk students on Students
-          </Link>{" "}
-          (one row per student, latest test{actioned ? `; includes the ${actioned} already actioned` : ""})
-        </p>
-      ) : null}
+    <div className="min-w-0 space-y-3">
+      <div id={id}><DataTable columns={columns} rows={rows} rowKey={(s) => s.submission_id} caption="At-risk students with no action since their latest test" /></div>
+      {pending.length > 5 ? <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls={id}>{all ? "Show fewer" : "View all " + pending.length + " students"}</Disclosure> : null}
+      <Notice>
+        Open the report and log a nudge or a study focus, or log it from Students. A student leaves this list once an action is logged.
+        {signal.href ? <><Link href={signal.href} className={cn(link, "ml-1")}>All at-risk students</Link>{actioned ? " (includes the " + actioned + " already actioned)" : ""}</> : null}
+      </Notice>
     </div>
   );
 }
 
 function ReleaseList({ release }: { release: OwnerRelease }) {
+  const staff = useStaffRoutes();
   const rows = release.by_batch.filter((b) => b.awaiting > 0);
   return (
-    <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
+    <ul className="text-dense">
       {rows.map((b) => (
-        <li key={b.batch_id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2">
-          <Link href={`/students?batch_id=${b.batch_id}`} className={cn(linkCls, "inline-flex min-h-10 items-center sm:min-h-0")}>
+        <li
+          key={b.batch_id}
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border-soft py-2 last:border-b-0"
+        >
+          <Link href={staff.students({ batch_id: b.batch_id })} className={cn(nameLink, "inline-flex min-h-11 items-center sm:min-h-0")}>
             {b.batch_name}
           </Link>
-          <span className="min-w-0 flex-1 text-slate-600">{b.lead ?? "no faculty lead set"}</span>
-          <span className="tabular-nums text-slate-900">
+          <span className="min-w-0 flex-1 text-fg-muted">{b.lead ?? "No faculty lead set"}</span>
+          <span className="tabular-nums text-fg">
             <span className="font-medium">{b.awaiting}</span> awaiting{" "}
-            <span className={cn("text-xs", (b.oldest_days ?? 0) >= 2 ? "text-amber-800" : "text-slate-500")}>
+            <span className={cn("text-xs", (b.oldest_days ?? 0) >= 2 ? "text-warning" : "text-fg-muted")}>
               (oldest {ageText(b.oldest_days, true)})
             </span>
           </span>
@@ -174,18 +118,21 @@ function ReleaseList({ release }: { release: OwnerRelease }) {
 
 function ItemsList({ signal }: { signal: OwnerSignal }) {
   return (
-    <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
+    <ul className="text-dense">
       {signal.items.map((item, i) => (
-        <li key={`${item.label}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2">
+        <li
+          key={`${item.label}-${i}`}
+          className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-border-soft py-2 last:border-b-0"
+        >
           {item.href ? (
-            <Link href={item.href} className={linkCls}>
-              {item.label}
+            <Link href={item.href} className={cn(nameLink, "inline-flex min-h-11 items-center sm:min-h-0")}>
+              {plain(item.label)}
             </Link>
           ) : (
-            <span className="font-medium text-slate-900">{item.label}</span>
+            <span className="font-medium text-heading">{plain(item.label)}</span>
           )}
-          {item.detail ? <span className="min-w-0 flex-1 text-xs text-slate-600">{item.detail}</span> : null}
-          {item.value ? <span className="tabular-nums text-slate-900">{item.value}</span> : null}
+          {item.detail ? <span className="min-w-0 flex-1 text-xs text-fg-muted">{plain(item.detail)}</span> : null}
+          {item.value ? <span className="tabular-nums text-fg">{item.value}</span> : null}
         </li>
       ))}
     </ul>
@@ -199,6 +146,7 @@ function SignalRow({
   atRisk,
   release,
   onOpenTab,
+  rank,
 }: {
   signal: OwnerSignal;
   expanded: boolean;
@@ -206,16 +154,16 @@ function SignalRow({
   atRisk: OwnerAtRiskStudent[];
   release: OwnerRelease | null;
   onOpenTab: (tab: OwnerTab) => void;
+  rank: number;
 }) {
   const sev = SEVERITY[signal.severity] ?? SEVERITY.info;
-  const Icon = sev.icon;
   const id = rowId(signal.key);
   const tabCta = TAB_CTA[signal.key] ?? null;
 
   let body: ReactNode = null;
   let expandLabel: string | null = null;
   if (signal.key === "at_risk_unactioned" && atRisk.some((s) => !s.actioned)) {
-    const n = Math.min(10, atRisk.filter((s) => !s.actioned).length);
+    const n = atRisk.filter((s) => !s.actioned).length;
     expandLabel = `Show ${n} student${n === 1 ? "" : "s"}`;
     body = <AtRiskTable students={atRisk} signal={signal} />;
   } else if (signal.key === "release_backlog" && release && release.by_batch.some((b) => b.awaiting > 0)) {
@@ -229,41 +177,39 @@ function SignalRow({
   let cta: ReactNode = null;
   if (expandLabel) {
     cta = (
-      <Disclosure open={expanded} onToggle={onToggle} controls={`${id}-detail`} className="w-full justify-center sm:w-auto">
+      <Disclosure open={expanded} onToggle={onToggle} controls={`${id}-detail`}>
         {expanded ? "Hide" : expandLabel}
       </Disclosure>
     );
   } else if (tabCta) {
     cta = (
-      <button type="button" onClick={() => onOpenTab(tabCta.tab)} className={cn(btnQuiet, "h-10 w-full sm:h-8 sm:w-auto")}>
+      <button type="button" onClick={() => onOpenTab(tabCta.tab)} className={cn(btn.quiet, "-ml-3")}>
         {signal.cta ?? tabCta.label}
-        <ArrowRight className="h-3.5 w-3.5" aria-hidden />
       </button>
     );
   } else if (signal.href) {
     cta = (
-      <Link href={signal.href} className={cn(btnQuiet, "h-10 w-full sm:h-8 sm:w-auto")}>
+      <Link href={signal.href} className={cn(btn.quiet, "-ml-3")}>
         {signal.cta ?? "Open"}
-        <ArrowRight className="h-3.5 w-3.5" aria-hidden />
       </Link>
     );
   }
 
   return (
-    <li id={id} className={cn("scroll-mt-20 border-l-[3px] bg-white", sev.border)}>
-      <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-          <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", sev.text)} aria-hidden />
-          <div className="min-w-0">
-            <p className={cn("text-[11px] font-semibold uppercase tracking-wide", sev.text)}>{sev.label}</p>
-            <p className="text-sm font-medium text-slate-900">{signal.title}</p>
-            {signal.detail ? <p className="mt-0.5 text-xs text-slate-600">{signal.detail}</p> : null}
-          </div>
+    <li id={id} className="border-t border-border-soft first:border-t-0">
+      <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 px-3 py-3">
+        <span aria-hidden className="flex size-6 items-center justify-center rounded-full bg-plan-rank text-xs font-bold text-plan-rank-foreground">{rank}</span>
+        <div className="min-w-0">
+          <Tag tone={sev.tone} icon={sev.icon}>
+            {sev.label}
+          </Tag>
+          <p className="mt-1 text-dense font-semibold text-heading">{plain(signal.title)}</p>
+          {signal.detail ? <p className="mt-0.5 text-xs text-fg-muted">{plain(signal.detail)}</p> : null}
         </div>
-        {cta ? <div className="shrink-0 sm:pl-2">{cta}</div> : null}
+        {cta ? <div className="col-start-2 min-w-0 [&>a]:h-auto [&>a]:min-h-11 [&>a]:whitespace-nowrap [&>a]:text-left [&>a]:text-xs [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-nowrap [&>button]:text-left [&>button]:text-xs">{cta}</div> : null}
       </div>
       {expandLabel ? (
-        <div id={`${id}-detail`} hidden={!expanded} className="px-4 pb-3 sm:pl-11">
+        <div id={`${id}-detail`} hidden={!expanded} className="min-w-0 overflow-x-auto px-3 pb-3">
           {expanded ? body : null}
         </div>
       ) : null}
@@ -283,8 +229,9 @@ export const AttentionList = forwardRef<
     release: OwnerRelease | null;
     generatedAt: string;
     onOpenTab: (tab: OwnerTab) => void;
+    className?: string;
   }
->(function AttentionList({ signals, atRisk, release, generatedAt, onOpenTab }, ref) {
+>(function AttentionList({ signals, atRisk, release, generatedAt, onOpenTab, className }, ref) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const listId = "owner-attention-list";
@@ -293,6 +240,7 @@ export const AttentionList = forwardRef<
   const { visible, rest } = split(signals);
   // The extra rows appear after the visible ones (next to the button), never in between.
   const shown = showAll ? [...visible, ...rest] : visible;
+  const urgent = signals.filter((s) => s.severity === "act").length;
 
   function toggleAll() {
     const next = !showAll;
@@ -322,23 +270,29 @@ export const AttentionList = forwardRef<
   }));
 
   return (
-    <section aria-labelledby="owner-attention-title" className="min-w-0 rounded-md border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-slate-200 px-4 py-3 sm:px-5">
-        <h2 id="owner-attention-title" className="text-[15px] font-semibold text-brand-navy">
-          Needs your attention
-        </h2>
-        <p className="text-xs text-slate-500">checked {clockText(generatedAt)} · students counted by their latest test</p>
-      </div>
+    <Panel
+      id="owner-attention"
+      titleId="owner-attention-title"
+      title="Next Actions"
+      icon={ListTodo}
+      tone="plan"
+      description={
+        signals.length === 0
+          ? `Checked ${clockText(generatedAt)} · Updated on every refresh`
+          : `${signals.length} item${signals.length === 1 ? "" : "s"}, most urgent first${urgent ? `; ${urgent} to act on now` : ""} · Checked ${clockText(generatedAt)}`
+      }
+      flush
+      className={className}
+    >
       {signals.length === 0 ? (
-        <p className="flex items-center gap-2 px-4 py-5 text-sm text-slate-700 sm:px-5">
-          <CheckCircle2 className="h-5 w-5 shrink-0 text-lime-800" aria-hidden />
-          Nothing needs your attention right now
-          <span className="text-xs text-slate-500">· checked {clockText(generatedAt)}</span>
+        <p className="flex items-center gap-2 border-t border-border-soft px-4 py-4 text-sm text-fg">
+          <CircleCheck className="size-4 shrink-0 text-success" strokeWidth={1.75} aria-hidden />
+          Nothing needs your attention right now. Checked {clockText(generatedAt)}.
         </p>
       ) : (
         <>
-          <ul id={listId} className="divide-y divide-slate-200">
-            {shown.map((s) => (
+          <ul id={listId} className="border-t border-border-soft">
+            {shown.map((s, i) => (
               <SignalRow
                 key={s.key}
                 signal={s}
@@ -347,17 +301,18 @@ export const AttentionList = forwardRef<
                 atRisk={atRisk}
                 release={release}
                 onOpenTab={onOpenTab}
+                rank={i + 1}
               />
             ))}
           </ul>
           {rest.length ? (
-            <div className="border-t border-slate-200 px-4 py-1 sm:px-5">
+            <div className="border-t border-border-soft px-4 py-1">
               <button
                 type="button"
                 aria-expanded={showAll}
                 aria-controls={listId}
                 onClick={toggleAll}
-                className={cn("inline-flex min-h-10 items-center text-sm font-medium hover:underline", linkText, focusRing)}
+                className={cn(btn.quiet, "-ml-3")}
               >
                 {showAll ? "Show fewer" : `Show ${rest.length} more`}
               </button>
@@ -366,6 +321,6 @@ export const AttentionList = forwardRef<
           ) : null}
         </>
       )}
-    </section>
+    </Panel>
   );
 });

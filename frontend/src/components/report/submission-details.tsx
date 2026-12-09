@@ -7,13 +7,13 @@ import { formatConfidence, formatDateTime } from "@/lib/format";
 import type { Submission } from "@/lib/types";
 import { reviewHold } from "@/lib/utils";
 import { humanizeStep } from "./format";
-import { SectionCard } from "./primitives";
+import { DetailPanel as SectionCard } from "./analytics/shared";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5 border-b border-slate-100 py-2.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-      <dt className="text-[13px] text-slate-500">{label}</dt>
-      <dd className="min-w-0 break-words text-sm text-slate-700 sm:text-right">{children}</dd>
+    <div className="flex flex-col gap-0.5 border-b border-line-soft py-2.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <dt className="text-dense text-fg-muted">{label}</dt>
+      <dd className="min-w-0 break-words text-sm text-fg sm:text-right">{children}</dd>
     </div>
   );
 }
@@ -37,7 +37,7 @@ export function SubmissionDetailsCard({
   return (
     <SectionCard
       id="submission-details"
-      title="Submission details"
+      title="Submission Details"
       description="Governed record for this answer sheet."
       className={className}
     >
@@ -53,7 +53,7 @@ export function SubmissionDetailsCard({
         <Row label="Current step">{submission.current_step ? humanizeStep(submission.current_step) : "—"}</Row>
         <Row label={confidenceLabel}>
           {unmeasured ? "Not measured (no answers)" : formatConfidence(submission.ocr_confidence)}
-          <span className="text-slate-500"> (threshold {Math.round(threshold * 100)}%)</span>
+          <span className="text-fg-muted"> (threshold {Math.round(threshold * 100)}%)</span>
         </Row>
         <Row label="Submitted">{formatDateTime(submission.created_at)}</Row>
         <Row label="Last update">{formatDateTime(submission.updated_at)}</Row>

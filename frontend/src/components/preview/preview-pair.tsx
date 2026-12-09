@@ -36,9 +36,9 @@ interface PreviewPairProps {
 
 export function PreviewPair({ left, right, caption, className }: PreviewPairProps) {
   return (
-    <div role="group" aria-label={`${left.label} and ${right.label}`} className={cn("min-w-0", className)}>
-      {caption ? <p className="mb-2 text-xs text-slate-500">{caption}</p> : null}
-      <div className="flex flex-col items-start gap-3 sm:flex-row">
+    <div role="group" aria-label={`${left.label} and ${right.label}`} className={cn("w-full min-w-0", className)}>
+      {caption ? <p className="mb-3 max-w-reading text-dense text-fg-muted [overflow-wrap:anywhere]">{caption}</p> : null}
+      <div className="grid w-full min-w-0 grid-cols-1 items-start gap-3 sm:max-w-[540px] sm:grid-cols-2">
         <DocPreview size="md" {...left} />
         <DocPreview size="md" {...right} />
       </div>

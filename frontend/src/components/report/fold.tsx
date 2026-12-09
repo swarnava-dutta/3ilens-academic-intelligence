@@ -1,13 +1,19 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
+import { SectionCard } from "./primitives";
 import { cn } from "@/lib/utils";
-import { FacultyBadge } from "./faculty-badge";
 import { OPEN_FOLD_EVENT, currentHash, foldForHash } from "./report-events";
-import { focusRing } from "./summary/tokens";
+import { scrollMargin } from "./section-nav";
 
 const STORE_KEY = "sair:fold:";
+
+/** True inside a fold's content: sections there are flat (no panel inside a panel). */
+const InFold = createContext(false);
+/** True inside a FoldGroup: the group is the one bordered panel, its folds are rows split by hairlines. */
+const InGroup = createContext(false);
 
 /** Open state kept per viewer; storage can be missing or blocked, so every access is guarded. */
 function readStored(id: string): boolean {
@@ -42,7 +48,6 @@ export function Fold({
   id,
   title,
   teaser,
-  faculty = false,
   children,
   className,
 }: {
@@ -50,11 +55,12 @@ export function Fold({
   title: string;
   /** One line under the title: what is inside, with counts. */
   teaser?: ReactNode;
-  /** Teacher-only content: shows the "For faculty" badge. */
+  /** Teacher-only content (the group heading says so; the fold itself carries no badge). */
   faculty?: boolean;
   children: ReactNode;
   className?: string;
 }) {
+  const grouped = useContext(InGroup);
   const [open, setOpen] = useState(() => initiallyOpen(id));
   const [mounted, setMounted] = useState(open);
   const contentId = `${id}-content`;
@@ -82,7 +88,9 @@ export function Fold({
       id={id}
       aria-labelledby={titleId}
       className={cn(
-        "min-w-0 scroll-mt-28 rounded-md border border-slate-200 bg-white md:scroll-mt-36",
+        "min-w-0 bg-surface",
+        grouped ? "first:rounded-t-panel last:rounded-b-panel" : "rounded-panel border border-panel-border bg-panel shadow-panel",
+        scrollMargin,
         !open && "print:hidden",
         className,
       )}
@@ -94,26 +102,28 @@ export function Fold({
           aria-controls={contentId}
           onClick={toggle}
           className={cn(
-            "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors duration-150 hover:bg-slate-50 sm:px-4 print:hidden",
-            focusRing,
+            "flex min-h-12 w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors duration-150 ease-out hover:bg-sunken print:hidden",
+            grouped ? "" : "rounded-panel",
+            "focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus",
           )}
         >
           <span className="min-w-0 flex-1">
-            <span id={titleId} className="block text-[15px] font-semibold leading-snug text-[#1E3A8A]">
+            <span id={titleId} className="block text-sm font-bold text-heading">
               {title}
             </span>
-            {teaser ? <span className="mt-0.5 block text-[13px] leading-snug text-slate-600">{teaser}</span> : null}
+            {teaser ? <span className="mt-0.5 block text-dense text-fg-muted">{teaser}</span> : null}
           </span>
-          {faculty ? <FacultyBadge className="hidden sm:inline-flex" /> : null}
-          <ChevronDown
-            className={cn(
-              "h-4 w-4 shrink-0 text-slate-500 transition-transform duration-150 ease-out motion-reduce:transition-none",
-              open && "rotate-180",
-            )}
-            aria-hidden
-          />
+          <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-50 text-kpi-icon">
+            <ChevronDown
+              className={cn(
+                "size-4 transition-transform duration-150 ease-out motion-reduce:transition-none",
+                open && "rotate-180",
+              )}
+              strokeWidth={1.75}
+            />
+          </span>
         </button>
-        <span className="sair-print-only px-4 pt-3 text-[15px] font-semibold text-[#1E3A8A]">{title}</span>
+        <span className="sair-print-only px-4 pt-3 text-base font-bold text-heading">{title}</span>
       </h3>
       <div
         id={contentId}
@@ -127,9 +137,8 @@ export function Fold({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted ? (
-            <div className="space-y-4 border-t border-slate-200 p-3 sm:p-4">
-              {faculty ? <FacultyBadge className="sm:hidden" /> : null}
-              {children}
+            <div className="space-y-5 border-t border-line-soft p-4">
+              <InFold value={true}>{children}</InFold>
             </div>
           ) : null}
         </div>
@@ -138,17 +147,83 @@ export function Fold({
   );
 }
 
-/** Heading over a group of folds ("Teacher tools — for faculty"). */
-export function FoldGroup({ title, faculty = false, children }: { title?: string; faculty?: boolean; children: ReactNode }) {
+/**
+ * A group of folds under an optional h3 ("Teacher tools") and one line saying who it is for. The
+ * group is one bordered panel; its folds are rows split by hairlines, not a stack of cards.
+ */
+export function FoldGroup({
+  title,
+  description,
+  faculty = false,
+  children,
+}: {
+  title?: string;
+  description?: ReactNode;
+  faculty?: boolean;
+  children: ReactNode;
+}) {
+  const note = description ?? (faculty ? "Shown in the teacher view only." : null);
   return (
     <div role="group" aria-label={title} className="space-y-2">
       {title ? (
-        <p className="flex items-center gap-2 pt-1 text-[13px] font-semibold text-slate-700 print:hidden" aria-hidden>
-          {title}
-          {faculty ? <FacultyBadge /> : null}
-        </p>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 pt-2 print:hidden">
+          <h3 className="text-base font-bold tracking-[-0.02em] text-heading">{title}</h3>
+          {note ? <p className="text-dense text-fg-muted">{note}</p> : null}
+        </div>
       ) : null}
-      <div className="space-y-2">{children}</div>
+      <div className="divide-y divide-line-soft rounded-panel border border-panel-border bg-surface shadow-panel">
+        <InGroup value={true}>{children}</InGroup>
+      </div>
     </div>
+  );
+}
+
+/**
+ * A titled block of report detail. Inside a fold it is flat: an h4 with an optional description and
+ * one action, separated from the block above by a hairline. Anywhere else (the processing and review
+ * views) it is the bordered panel, `SectionCard`. Same props as `SectionCard`.
+ */
+export function FoldSection({
+  id,
+  title,
+  description,
+  icon,
+  action,
+  className,
+  children,
+}: {
+  id: string;
+  title: string;
+  description?: ReactNode;
+  icon?: LucideIcon;
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  const inFold = useContext(InFold);
+  if (!inFold) {
+    return (
+      <SectionCard id={id} title={title} description={description} icon={icon} action={action} className={className}>
+        {children}
+      </SectionCard>
+    );
+  }
+  return (
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className={cn("min-w-0 border-t border-line-soft pt-4 first:border-t-0 first:pt-0", scrollMargin, className)}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h4 id={`${id}-title`} className="text-sm font-bold text-heading">
+            {title}
+          </h4>
+          {description ? <div className="mt-0.5 text-dense text-fg-muted">{description}</div> : null}
+        </div>
+        {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
+      </div>
+      <div className="mt-3 min-w-0">{children}</div>
+    </section>
   );
 }

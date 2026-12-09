@@ -10,6 +10,29 @@ import pytest
 import outcomes
 from database import InterventionRecord, SubmissionStatus, utcnow
 from tests.test_contract import check_interface
+
+
+def test_private_and_incomplete_followups_are_not_measured(client, db_session):
+    from datetime import timedelta
+
+    import outcomes
+    from tests.test_cohort_scope import make_paper, make_sheet
+
+    paper = make_paper(db_session)
+    base = make_sheet(db_session, paper, "Outcome Scope", days_ago=5)
+    private = make_sheet(db_session, paper, "Outcome Scope", origin="student", days_ago=2)
+    make_sheet(db_session, paper, "Outcome Scope", answered=6, right=6)
+    record = outcomes.build_record(base, topic="Genetics", kind="custom", action="Review worked examples",
+                                   applied_by="Teacher", applied_at=base.created_at + timedelta(hours=1))
+    db_session.add(record)
+    db_session.commit()
+    assert outcomes.follow_up(db_session, record) == ("pending", None)
+    assert outcomes.effectiveness(db_session)["measured"] == 0
+    private.shared_with_institute = True
+    db_session.commit()
+    status, outcome = outcomes.follow_up(db_session, record)
+    assert status == "flat" and outcome["follow_up_submission_id"] == private.id
+    assert outcomes.effectiveness(db_session)["measured"] == 1
 from tests.test_whatif import add_result
 
 

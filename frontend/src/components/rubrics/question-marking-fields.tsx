@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Lock, Plus, Trash2 } from "lucide-react";
+import { field, label } from "@/components/ui";
 import type { MarkingPolicy, MarkingStep, PartialCreditMode, QuestionType, RubricQuestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { PARTIAL_CREDIT_LABELS } from "./marking-policy-fields";
@@ -18,11 +19,11 @@ import {
   withKeyTexts,
 } from "./rubric-utils";
 
-const fieldClass =
-  "block w-full min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
-const labelClass = "mb-1 block text-xs font-medium text-slate-500";
+/** The shared field and label (components/ui): 44 px with 16 px text on phones. */
+const fieldClass = field;
+const labelClass = `${label} mb-1 block`;
 const iconBtn =
-  "grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-40";
+  "grid size-11 shrink-0 place-items-center rounded-control text-fg-muted hover:bg-canvas hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-40 sm:size-7";
 
 function num(text: string): number {
   return text.trim() === "" ? Number.NaN : Number(text);
@@ -137,10 +138,10 @@ function McqFields({
   const policyNeg = policy?.negative_marks ?? 0;
   const legend =
     mode === "single"
-      ? "Options · pick the correct one"
+      ? "Options: pick the correct one"
       : mode === "several"
-        ? "Options · tick every accepted option"
-        : "Options · every student scores full marks";
+        ? "Options: tick every accepted option"
+        : "Options: every student scores full marks";
 
   return (
     <div className="space-y-2">
@@ -148,7 +149,7 @@ function McqFields({
         <legend className={labelClass}>Answer key</legend>
         <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:gap-x-4">
           {MCQ_KEY_MODES.map((option) => (
-            <label key={option.value} className="inline-flex items-center gap-1.5 text-sm text-slate-700">
+            <label key={option.value} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-fg-muted sm:min-h-0">
               <input
                 type="radio"
                 name={`${idPrefix}-key-mode`}
@@ -156,7 +157,7 @@ function McqFields({
                 checked={mode === option.value}
                 disabled={disabled}
                 onChange={() => setKey(keyModePatch(q, option.value))}
-                className="h-4 w-4 shrink-0 border-slate-300 text-brand-cyan focus:ring-brand-cyan"
+                className="h-4 w-4 shrink-0 border-border-strong text-primary focus:ring-accent-600"
               />
               {option.label}
             </label>
@@ -180,7 +181,7 @@ function McqFields({
                     checked={isCorrect}
                     disabled={disabled}
                     onChange={() => setKey({ correct_option: letter })}
-                    className="h-4 w-4 shrink-0 border-slate-300 text-brand-cyan focus:ring-brand-cyan"
+                    className="h-4 w-4 shrink-0 border-border-strong text-primary focus:ring-accent-600"
                   />
                 ) : mode === "several" ? (
                   <input
@@ -189,21 +190,21 @@ function McqFields({
                     checked={isAccepted}
                     disabled={disabled}
                     onChange={(e) => toggleAccepted(letter, e.target.checked)}
-                    className="h-4 w-4 shrink-0 rounded-sm border-slate-300 text-brand-cyan focus:ring-brand-cyan"
+                    className="h-4 w-4 shrink-0 rounded-tag border-border-strong text-primary focus:ring-accent-600"
                   />
                 ) : (
                   <span className="h-4 w-4 shrink-0" aria-hidden />
                 )}
                 {mode === "bonus" ? (
-                  <span className="w-[4.5rem] shrink-0 text-sm font-semibold text-slate-700">{letter}</span>
+                  <span className="w-[4.5rem] shrink-0 text-sm font-semibold text-fg-muted">{letter}</span>
                 ) : (
                   <label
                     htmlFor={`${idPrefix}-correct-${letter}`}
-                    className="w-[4.5rem] shrink-0 text-sm font-semibold text-slate-700"
+                    className="inline-flex min-h-11 w-[4.5rem] shrink-0 flex-wrap items-center text-sm font-semibold text-fg-muted sm:min-h-0"
                   >
                     {letter}
-                    {isCorrect ? <span className="ml-1 text-[10px] font-semibold text-lime-700">correct</span> : null}
-                    {isAccepted ? <span className="ml-1 text-[10px] font-semibold text-lime-700">accepted</span> : null}
+                    {isCorrect ? <span className="ml-1 text-xs font-semibold text-success">correct</span> : null}
+                    {isAccepted ? <span className="ml-1 text-xs font-semibold text-success">accepted</span> : null}
                   </label>
                 )}
                 <label htmlFor={`${idPrefix}-opt-${letter}`} className="sr-only">
@@ -237,7 +238,7 @@ function McqFields({
           type="button"
           onClick={() => onChange({ options: [...options, ""] })}
           disabled={disabled || options.length >= OPTION_LETTERS.length}
-          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-brand-navy transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-50"
+          className="inline-flex min-h-11 items-center gap-1 rounded-control sm:min-h-0 border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-heading transition-colors duration-150 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
           Add option
@@ -263,7 +264,7 @@ function McqFields({
         <p
           className={cn(
             "min-w-0 pb-1.5 text-xs",
-            mode === "several" && accepted.length < 2 ? "text-rose-700" : "text-slate-500",
+            mode === "several" && accepted.length < 2 ? "text-danger" : "text-fg-muted",
           )}
         >
           {mcqScoringNote(q, policyNeg)}
@@ -318,7 +319,7 @@ function DescriptiveFields({
             disabled={disabled}
             onChange={(e) => onChange({ partial_credit: (e.target.value || undefined) as PartialCreditMode | undefined })}
           >
-            <option value="">Rubric default: {PARTIAL_CREDIT_LABELS[policy?.partial_credit ?? "steps"]}</option>
+            <option value="">As the marking policy: {PARTIAL_CREDIT_LABELS[policy?.partial_credit ?? "steps"]}</option>
             {(Object.keys(PARTIAL_CREDIT_LABELS) as PartialCreditMode[]).map((m) => (
               <option key={m} value={m}>
                 {PARTIAL_CREDIT_LABELS[m]}
@@ -337,7 +338,7 @@ function DescriptiveFields({
             disabled={disabled}
             onChange={(e) => onChange({ mark_step: e.target.value ? Number(e.target.value) : undefined })}
           >
-            <option value="">Rubric default: {policy?.mark_step ?? 0.5}</option>
+            <option value="">As the marking policy: {policy?.mark_step ?? 0.5}</option>
             {MARK_STEPS.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -352,7 +353,7 @@ function DescriptiveFields({
           <p className={cn(labelClass, "mb-0")}>Marking scheme {steps.length ? "" : "(optional)"}</p>
           {steps.length ? (
             <p
-              className={cn("text-xs font-semibold tabular-nums", balanced ? "text-lime-700" : "text-rose-700")}
+              className={cn("text-xs font-semibold tabular-nums", balanced ? "text-success" : "text-danger")}
               aria-live="polite"
             >
               {total} / {Number.isFinite(q.max_marks) ? q.max_marks : "?"} marks{balanced ? "" : " - must add up to the question marks"}
@@ -363,7 +364,7 @@ function DescriptiveFields({
           <ol className="mt-1 space-y-1.5">
             {steps.map((step, i) => (
               <li key={i} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                <span className="w-5 shrink-0 text-xs font-semibold tabular-nums text-slate-400">{i + 1}</span>
+                <span className="w-5 shrink-0 text-xs font-semibold tabular-nums text-fg-muted">{i + 1}</span>
                 <label htmlFor={`${idPrefix}-step-${i}`} className="sr-only">
                   Step {i + 1} criterion
                 </label>
@@ -389,15 +390,15 @@ function DescriptiveFields({
                   disabled={disabled}
                   onChange={(e) => patchStep(i, { marks: num(e.target.value) })}
                 />
-                <label className="inline-flex shrink-0 items-center gap-1 text-xs text-slate-700" title="Below 50% of this step's marks the whole question scores 0">
+                <label className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs text-fg-muted sm:min-h-0" title="Below 50% of this step's marks the whole question scores 0">
                   <input
                     type="checkbox"
                     checked={!!step.required}
                     disabled={disabled}
                     onChange={(e) => patchStep(i, { required: e.target.checked || undefined })}
-                    className="h-3.5 w-3.5 rounded border-slate-300 text-brand-cyan focus:ring-brand-cyan"
+                    className="h-3.5 w-3.5 rounded-tag border-border-strong text-primary focus:ring-accent-600"
                   />
-                  <Lock className="h-3 w-3 text-slate-500" aria-hidden />
+                  <Lock className="h-3 w-3 text-fg-muted" aria-hidden />
                   required
                 </label>
                 <span className="flex shrink-0">
@@ -427,7 +428,7 @@ function DescriptiveFields({
             ))}
           </ol>
         ) : (
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-fg-muted">
             Without a scheme the grader awards overall marks against the criteria above.
           </p>
         )}
@@ -435,7 +436,7 @@ function DescriptiveFields({
           type="button"
           onClick={() => setSteps([...steps, { criterion: "", marks: steps.length ? 1 : Number.isFinite(q.max_marks) ? q.max_marks : 1 }])}
           disabled={disabled || steps.length >= MAX_SCHEME_STEPS}
-          className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-brand-navy transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-50"
+          className="mt-1.5 inline-flex min-h-11 items-center gap-1 rounded-control sm:min-h-0 border border-border-strong bg-surface px-2.5 py-1 text-xs font-medium text-heading transition-colors duration-150 hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden />
           {steps.length ? "Add step" : "Add marking scheme"}

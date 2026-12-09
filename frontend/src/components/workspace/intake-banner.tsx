@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { getIntakeBatch } from "@/lib/api";
 import type { IntakeBatchStatus, Submission } from "@/lib/types";
+import { iconBtn } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { formatDuration, toUtcIso } from "./format";
 import { QUEUE_POLL_MS } from "./use-submissions";
@@ -72,7 +73,7 @@ export function activeIntakeId(started: string | null, submissions: Submission[]
 }
 
 /**
- * "Batch 7f3c: 38/50 done · 21 min elapsed · ETA 6 min (target 30 min)". Polls
+ * "This upload: 38 of 50 sheets done, 21 min so far, about 6 min to go (target 30 min)". Polls
  * GET /api/intake-batches/{id}; falls back to counting the queue rows.
  */
 export function IntakeBanner({
@@ -127,53 +128,44 @@ export function IntakeBanner({
   const withinTarget = elapsed !== null ? elapsed <= target : null;
   const pct = Math.round((done / Math.max(1, status.total)) * 100);
   const shortId = intakeBatchId.slice(0, 4);
+  const facts = [
+    status.processing > 0 ? `${status.processing} in progress` : null,
+    status.human_review > 0 ? `${status.human_review} ${status.human_review === 1 ? "needs" : "need"} your input` : null,
+    status.failed > 0 ? `${status.failed} failed (retry below)` : null,
+    withinTarget !== null && finished ? `${withinTarget ? "within" : "over"} the ${formatDuration(target)} target for a batch` : null,
+  ].filter(Boolean);
 
   return (
-    <div role="status" aria-live="polite" className="rounded-md border border-slate-200 px-3 py-2.5">
+    <div className="rounded-control border-l-[3px] border-l-notice-info bg-primary-soft px-3 py-3">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold tabular-nums text-brand-navy">
-            Batch <span className="font-mono">{shortId}</span>: {done}/{status.total} done
+          <p className="text-sm tabular-nums text-heading">
+            <span className="font-semibold text-heading">
+              This upload: {status.completed} of {status.total} graded
+            </span>
             {finished ? (
-              <>
-                {" "}
-                in {formatDuration(elapsed)}{" "}
-                <span className="font-normal text-slate-600">(target {formatDuration(target)})</span>
-              </>
+              <> in {formatDuration(elapsed)}</>
             ) : (
               <>
-                {elapsed !== null ? <span className="font-normal"> · {formatDuration(elapsed)} elapsed</span> : null}
-                {status.eta_seconds !== null ? (
-                  <span className="font-normal"> · ETA {formatDuration(status.eta_seconds)}</span>
-                ) : null}{" "}
-                <span className="font-normal text-slate-600">(target {formatDuration(target)})</span>
+                {elapsed !== null ? <>, {formatDuration(elapsed)} so far</> : null}
+                {/* Only from this upload's own measured times: once a sheet of it has been graded. */}
+                {status.eta_seconds !== null && status.completed > 0 ? (
+                  <>, about {formatDuration(status.eta_seconds)} to go</>
+                ) : null}
               </>
             )}
           </p>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums text-slate-600">
-            <span>{status.completed} completed</span>
-            {status.human_review > 0 ? <span className="text-amber-800">{status.human_review} in faculty review</span> : null}
-            {status.failed > 0 ? <span className="text-rose-700">{status.failed} failed (retry below)</span> : null}
-            {status.processing > 0 ? (
-              <span className="text-brand-cyan-600">{status.processing} in the pipeline</span>
-            ) : null}
-            {withinTarget !== null && finished ? (
-              <span className={withinTarget ? "text-lime-700" : "text-rose-700"}>
-                {withinTarget ? "within the 30-min acceptance target" : "over the acceptance target"}
-              </span>
-            ) : null}
-            {!fromApi ? <span className="text-slate-400">counted from the queue</span> : null}
-          </p>
+          {facts.length ? <p className="mt-0.5 text-xs tabular-nums text-fg-muted">{facts.join(", ")}.</p> : null}
           <div
-            className="mt-2 h-1.5 w-full overflow-hidden rounded-sm bg-slate-100"
+            className="mt-2 h-1.5 w-full overflow-hidden rounded-tag bg-line-soft"
             role="progressbar"
-            aria-label={`Intake batch ${shortId} progress`}
+            aria-label="Progress of this upload"
             aria-valuemin={0}
             aria-valuemax={status.total}
             aria-valuenow={done}
           >
             <div
-              className={cn("h-full rounded-sm", finished ? "bg-brand-lime-600" : "bg-brand-cyan")}
+              className={cn("h-full rounded-tag", finished ? "bg-ok-600" : "bg-primary")}
               style={{ width: `${pct}%` }}
             />
           </div>
@@ -181,10 +173,11 @@ export function IntakeBanner({
         <button
           type="button"
           onClick={onDismiss}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
-          aria-label="Hide the intake batch banner"
+          className={cn(iconBtn, "-mt-1")}
+          aria-label="Hide the progress of this upload"
+          title={`Intake batch ${shortId}${fromApi ? "" : ", counted from the list"}`}
         >
-          <X className="h-4 w-4" aria-hidden />
+          <X className="size-4" strokeWidth={1.75} aria-hidden />
         </button>
       </div>
     </div>

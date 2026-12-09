@@ -1,18 +1,25 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import type { staffRoutes } from "@/lib/staff-routes";
 import Link from "next/link";
 import { useState } from "react";
-import { toneFor } from "@/components/cohort/format";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { Tag } from "@/components/ui/tag";
+import { CircleCheck, TriangleAlert } from "lucide-react";
+import { Notice } from "@/components/ui/notice";
 import type { OwnerHiddenTopic, OwnerTopicGap, TopicPoint } from "@/lib/types";
+import { nameLink } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
-import { Disclosure, linkCls, MasteryBar } from "./owner-ui";
-import { EmptyNote, theadCls, thCls } from "./states";
+import { pct } from "./format";
+import { Disclosure, MasteryBar, subjectFill } from "./owner-ui";
+import { EmptyNote } from "./states";
 
-const FIRST = 8;
+const FIRST = 5;
 
-function cohortHref(gap: OwnerTopicGap): string {
+function cohortHref(staff: ReturnType<typeof staffRoutes>, gap: OwnerTopicGap): string {
   const batch = gap.batch_ids.length === 1 ? `&batch_id=${gap.batch_ids[0]}` : "";
-  return `/cohort?topic=${encodeURIComponent(gap.topic)}${batch}`;
+  return `${staff.cohort()}?topic=${encodeURIComponent(gap.topic)}${batch}`;
 }
 
 function hiddenNote(hidden: OwnerHiddenTopic[]): string | null {
@@ -38,15 +45,16 @@ export function TopicsPanel({
   hidden: OwnerHiddenTopic[];
   fallback: TopicPoint[];
 }) {
+  const staff = useStaffRoutes();
   const [all, setAll] = useState(false);
   if (gaps === null) {
     // Older API: only the five weakest topics, without student counts.
     return fallback.length ? (
-      <ul className="space-y-2">
+      <ul className="divide-y divide-line-soft">
         {fallback.map((t) => (
-          <li key={t.topic} className="flex items-center justify-between gap-3 text-sm">
-            <span className="text-slate-800">{t.topic}</span>
-            <MasteryBar value={t.mastery} barClass={toneFor(t.mastery).bar} />
+          <li key={t.topic} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-2 text-dense">
+            <span className="text-fg">{t.topic}</span>
+            <MasteryBar value={t.mastery} barClass={subjectFill(t.subject)} />
           </li>
         ))}
       </ul>
@@ -58,91 +66,43 @@ export function TopicsPanel({
     return (
       <div className="space-y-2">
         <EmptyNote>Topics appear once at least 3 students have been graded on them.</EmptyNote>
-        {hiddenNote(hidden) ? <p className="text-xs text-slate-500">{hiddenNote(hidden)}</p> : null}
+        {hiddenNote(hidden) ? <Notice>{hiddenNote(hidden)}</Notice> : null}
       </div>
     );
   }
   const rows = all ? gaps : gaps.slice(0, FIRST);
   const note = hiddenNote(hidden);
+  const columns: DataTableColumn<OwnerTopicGap>[] = [
+    {
+      key: "topic", header: "Chapter", sortValue: (g) => g.topic,
+      cell: (g) => <div className="min-w-0"><Link href={cohortHref(staff, g)} className={cn(nameLink, "inline-flex min-h-11 items-center sm:min-h-0")}>{g.topic}</Link>{g.subject ? <p className="text-xs font-normal text-fg-muted">{g.subject}</p> : null}</div>,
+    },
+    { key: "mastery", header: "Mastery", sortValue: (g) => g.mastery, cell: (g) => <span title={`${g.mastery.toFixed(1)}% mean mastery · Each student's latest test`}><MasteryBar value={g.mastery} barClass={subjectFill(g.subject)} /></span> },
+    { key: "students", header: "Evidence n", align: "right", sortValue: (g) => g.students, cell: (g) => g.students },
+    { key: "below", header: "Below 40%", align: "right", sortValue: (g) => g.below_40, cell: (g) => <Tag tone={g.below_40 > 0 ? "warn" : "ok"} icon={g.below_40 > 0 ? TriangleAlert : CircleCheck}>{g.below_40} of {g.students}</Tag> },
+    { key: "batches", header: "Batches", cell: (g) => g.batches.join(", ") },
+    { key: "action", header: "Action", hideBelow: "sm", cell: (g) => <Link href={cohortHref(staff, g)} className={cn(nameLink, "inline-flex min-h-11 items-center sm:min-h-0")} aria-label={"Open " + g.topic + " in cohort"}>Open in cohort</Link> },
+  ];
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-slate-600">
-        Mean mastery on each student&apos;s latest test, weakest first. Only topics seen by 3 or more students.
-      </p>
-      <div id="owner-topics-rows" className="space-y-3">
-      <div className="hidden overflow-hidden rounded-md border border-slate-200 md:block">
-        <table className="w-full border-collapse text-sm">
-          <caption className="sr-only">Topics by mean mastery, weakest first</caption>
-          <thead className={theadCls}>
-            <tr>
-              <th scope="col" className={thCls}>Topic</th>
-              <th scope="col" className={thCls}>Mastery</th>
-              <th scope="col" className={cn(thCls, "text-right")}>Students</th>
-              <th scope="col" className={cn(thCls, "text-right")}>Below 40%</th>
-              <th scope="col" className={thCls}>Batches</th>
-              <th scope="col" className={thCls}><span className="sr-only">Cohort</span></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {rows.map((g) => {
-              const tone = toneFor(g.mastery);
-              return (
-                <tr key={g.topic}>
-                  <th scope="row" className="px-3 py-2 text-left font-medium text-slate-900">
-                    {g.topic}
-                    {g.subject ? <span className="ml-1.5 text-xs font-normal text-slate-500">{g.subject}</span> : null}
-                  </th>
-                  <td className="px-3 py-2" title={`${tone.label} (${tone.range}) · ${g.mastery.toFixed(1)}%`}>
-                    <MasteryBar value={g.mastery} barClass={tone.bar} />
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums text-slate-700">{g.students}</td>
-                  <td className={cn("px-3 py-2 text-right tabular-nums", g.below_40 ? "text-slate-900" : "text-slate-500")}>
-                    {g.below_40}
-                  </td>
-                  <td className="px-3 py-2 text-slate-700">{g.batches.join(", ")}</td>
-                  <td className="px-3 py-2 text-right">
-                    <Link href={cohortHref(g)} className={cn(linkCls, "whitespace-nowrap")} aria-label={`Open ${g.topic} in cohort`}>
-                      Open in cohort
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+    <div className="min-w-0 space-y-3">
+      <Notice>
+        Graded institute evidence only, weakest first. Each student contributes their latest test; per-topic counts are
+        shown. Not assessed is not scored as weakness.
+      </Notice>
+      <dl className="grid grid-cols-2 gap-3 rounded-control border border-border bg-kpi p-3">
+        <div className="min-w-0"><dt className="text-xs text-fg-muted">Chapters in scope</dt><dd className="text-figure font-extrabold text-heading">{gaps.length}</dd></div>
+        <div className="min-w-0"><dt className="text-xs text-fg-muted">Lowest mean mastery</dt><dd className="text-figure font-extrabold text-heading">{pct(Math.min(...gaps.map((g) => g.mastery)))}</dd></div>
+      </dl>
+      <div id="owner-topics-rows" className="min-w-0">
+        <DataTable columns={columns} rows={rows} rowKey={(g) => g.topic} caption="Chapters by mean mastery, weakest first, with student evidence counts" />
       </div>
-      <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 md:hidden">
-        {rows.map((g) => {
-          const tone = toneFor(g.mastery);
-          return (
-            <li key={g.topic} className="px-3 py-2">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <Link href={cohortHref(g)} className={cn(linkCls, "inline-flex min-h-10 min-w-0 items-center")}>
-                  {g.topic}
-                </Link>
-                <span className="shrink-0">
-                  <MasteryBar value={g.mastery} barClass={tone.bar} />
-                </span>
-              </div>
-              <p className="text-xs text-slate-600">
-                Students {g.students} · below 40%: {g.below_40} · {g.batches.join(", ")}
-              </p>
-            </li>
-          );
-        })}
-      </ul>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {gaps.length > FIRST ? (
-          <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls="owner-topics-rows">
-            {all ? "Show the weakest 8" : `Show all ${gaps.length}`}
-          </Disclosure>
-        ) : (
-          <span />
-        )}
-        {note ? <p className="text-xs text-slate-500">{note}</p> : null}
-      </div>
+      {gaps.length > FIRST ? (
+        <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls="owner-topics-rows">
+          {all ? "Show the weakest 5" : "View all " + gaps.length + " chapters"}
+        </Disclosure>
+      ) : null}
+      {note ? <Notice>{note}</Notice> : null}
     </div>
   );
 }

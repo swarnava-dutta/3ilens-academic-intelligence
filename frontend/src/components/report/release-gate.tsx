@@ -1,33 +1,38 @@
 "use client";
 
+import { DetailTag } from "./analytics/shared";
 import { BadgeCheck, Undo2 } from "lucide-react";
-import { useState } from "react";
-import { errorMessage, releaseResult, revokeResult } from "@/lib/api";
-import type { ReleaseInfo, RubricRef } from "@/lib/types";
+import { useCallback, useState } from "react";
+import { Checkbox } from "@/components/ui";
+import { useOptionalSession } from "@/components/shell/session-context";
+import { errorMessage } from "@/lib/api";
+import { getReleaseGate, releaseAsStaff, revokeAsStaff } from "@/lib/gated-api";
+import type { ReleaseCheckId, ReleaseInfo, RubricRef } from "@/lib/types";
+import { useAsync } from "@/lib/use-async";
 import { cn } from "@/lib/utils";
 import { Notice, btnAmber, btnPrimary, btnSecondary, inputClass } from "./dialog";
 import { fmtIST } from "./format";
-import { SectionCard } from "./primitives";
-import { rubricLabel } from "./use-rubric";
+import { DetailPanel as FoldSection } from "./analytics/shared";
+import { keyIsDraft, rubricLabel } from "./use-rubric";
 
 /** Small header chip: "Provisional" (amber) or "Released" (lime). */
 function ReleaseChip({ release, className }: { release: ReleaseInfo; className?: string }) {
   const released = release.status === "RELEASED";
   return (
-    <span
+    <DetailTag tone={released ? "ok" : "warn"}
       title={
         released
           ? `Released by ${release.reviewed_by ?? "faculty"}${release.reviewed_at ? ` on ${fmtIST(release.reviewed_at)}` : ""}`
           : "AI first-pass marks; teacher review pending"
       }
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-medium",
-        released ? "bg-brand-lime-50 text-lime-800" : "bg-amber-100 text-amber-900",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-tag px-1.5 py-0.5 text-xs font-medium",
+        released ? "bg-ok-50 text-ok-600" : "bg-warn-50 text-warn-700",
         className,
       )}
     >
       {released ? "Released" : "Provisional"}
-    </span>
+    </DetailTag>
   );
 }
 
@@ -35,7 +40,7 @@ type Step = "idle" | "confirm-release" | "confirm-revoke";
 
 /**
  * Academic release gate (V5 "faculty certification"): marks stay PROVISIONAL until a named
- * reviewer approves them. Approve and revoke both need the reviewer's name and a confirm step.
+ * reviewer approves them. The signed-in teacher confirms each required check before release.
  */
 export function ReleaseGateCard({
   submissionId,
@@ -51,9 +56,11 @@ export function ReleaseGateCard({
   onChange: (release: ReleaseInfo) => void;
 }) {
   const [step, setStep] = useState<Step>("idle");
-  const [reviewer, setReviewer] = useState("");
+  const reviewer = useOptionalSession()?.name ?? "";
+  const gate = useAsync(useCallback(() => getReleaseGate(submissionId), [submissionId]));
   const [note, setNote] = useState("");
   const [checked, setChecked] = useState(false);
+  const [confirmations, setConfirmations] = useState<Set<ReleaseCheckId>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const released = release.status === "RELEASED";
@@ -61,6 +68,7 @@ export function ReleaseGateCard({
   const reset = () => {
     setStep("idle");
     setChecked(false);
+    setConfirmations(new Set());
     setError(null);
     setNote("");
   };
@@ -68,14 +76,14 @@ export function ReleaseGateCard({
   async function submit(kind: "release" | "revoke") {
     const name = reviewer.trim();
     if (!name) {
-      setError("Enter the reviewer's name.");
+      setError("Sign in as institute staff to review this report.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const input = { reviewer_name: name, note: note.trim() ? note.trim() : null };
-      const next = kind === "release" ? await releaseResult(submissionId, input) : await revokeResult(submissionId, input);
+      const input = { note: note.trim() || null, confirmations: [...confirmations] };
+      const next = kind === "release" ? await releaseAsStaff(submissionId, input) : await revokeAsStaff(submissionId, input);
       onChange({
         status: next?.status === "RELEASED" ? "RELEASED" : "PROVISIONAL",
         reviewed_by: next?.reviewed_by ?? (kind === "release" ? name : null),
@@ -91,80 +99,69 @@ export function ReleaseGateCard({
   }
 
   return (
-    <SectionCard
+    <FoldSection
       id="release-gate"
-      title="Academic release gate"
-      description="AI marks are provisional until a named faculty reviewer approves them."
+      title="Review and release"
+      description="Marks stay provisional until a named teacher approves them."
       action={<ReleaseChip release={release} />}
       className="print:break-inside-avoid"
     >
-      <div
-        className={cn(
-          "border-l-[3px] py-1 pl-3 [print-color-adjust:exact]",
-          released ? "border-brand-lime-600" : "border-amber-500",
-        )}
-      >
-        {released ? (
-          <p className="text-sm text-slate-800">
-            <span className="font-semibold">Released by {release.reviewed_by ?? "faculty"}</span>
-            {release.reviewed_at ? ` on ${fmtIST(release.reviewed_at)}` : ""}. Marks against rubric{" "}
-            {rubricLabel(rubric)} ({rubric.status}).
-            {release.note ? <span className="mt-1 block text-xs">Reviewer note: {release.note}</span> : null}
-          </p>
-        ) : (
-          <p className="text-sm text-slate-800">
-            <span className="font-semibold">Pending.</span>{" "}
-            {rubric.status === "AUTHOR_DRAFT"
-              ? "Author-draft rubric: a teacher must review the marks and the answer key before academic release."
-              : "A teacher must review the marks before academic release."}{" "}
-            Model-rubric agreement is not faculty certification.
-            {release.note ? <span className="mt-1 block text-xs">Last note: {release.note}</span> : null}
-          </p>
-        )}
-        {isDemo ? (
-          <p className="mt-1 text-xs text-slate-600">Synthetic demo record: release here only demonstrates the gate.</p>
-        ) : null}
-      </div>
+      <Notice tone={released ? "ok" : "warn"}>
+        <div className="min-w-0">
+          {released ? (
+            <p className="text-sm text-heading">
+              <span className="font-semibold">Released by {release.reviewed_by ?? "faculty"}</span>
+              {release.reviewed_at ? ` on ${fmtIST(release.reviewed_at)}` : ""}. Marks against rubric{" "}
+              {rubricLabel(rubric)} ({rubric.status}).
+              {release.note ? <span className="mt-1 block text-xs">Reviewer note: {release.note}</span> : null}
+            </p>
+          ) : (
+            <p className="text-sm text-heading">
+              <span className="font-semibold">Pending.</span>{" "}
+              {keyIsDraft(rubric)
+                ? "The answer key is still a draft: a teacher must review the marks and the key before release."
+                : "A teacher must review the marks before release."}{" "}
+              Matching the key is not the same as a teacher check.
+              {release.note ? <span className="mt-1 block text-xs">Last note: {release.note}</span> : null}
+            </p>
+          )}
+          {isDemo ? (
+            <p className="mt-1 text-xs text-fg-muted">Synthetic demo record: release here only demonstrates the gate.</p>
+          ) : null}
+        </div>
+      </Notice>
 
       <div className="mt-4 print:hidden">
         {step === "idle" ? (
           released ? (
             <button type="button" className={btnSecondary} onClick={() => setStep("confirm-revoke")}>
-              <Undo2 className="h-4 w-4" aria-hidden />
+              <Undo2 className="size-4" aria-hidden strokeWidth={1.75} />
               Revoke release
             </button>
           ) : (
             <button type="button" className={btnPrimary} onClick={() => setStep("confirm-release")}>
-              <BadgeCheck className="h-4 w-4" aria-hidden />
-              Approve for release
+              <BadgeCheck className="size-4" aria-hidden strokeWidth={1.75} />
+              Review & approve
             </button>
           )
         ) : (
           <form
-            className="space-y-3 rounded-md border border-slate-200 p-4"
+            className="space-y-3 rounded-control border border-line p-4"
             onSubmit={(e) => {
               e.preventDefault();
               void submit(step === "confirm-release" ? "release" : "revoke");
             }}
           >
-            <p className="text-sm font-semibold text-brand-navy">
-              {step === "confirm-release" ? "Confirm academic release" : "Revoke the release"}
+            <p className="text-sm font-semibold text-heading">
+              {step === "confirm-release" ? "Release report" : "Revoke the release"}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <span className="mb-1 block text-xs font-medium text-fg-muted">Reviewer name</span>
+                <p className="text-sm text-heading">{reviewer || "Sign in as institute staff"}</p>
+              </div>
               <label className="block">
-                <span className="mb-1 block text-xs font-medium text-slate-600">Reviewer name</span>
-                <input
-                  className={inputClass}
-                  value={reviewer}
-                  onChange={(e) => setReviewer(e.target.value)}
-                  placeholder="e.g. Dr. S. Rao"
-                  maxLength={120}
-                  required
-                  autoFocus
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-xs font-medium text-slate-600">Note (optional)</span>
+                <span className="mb-1 block text-xs font-medium text-fg-muted">Note (optional)</span>
                 <input
                   className={inputClass}
                   value={note}
@@ -175,24 +172,34 @@ export function ReleaseGateCard({
               </label>
             </div>
             {step === "confirm-release" ? (
-              <label className="flex items-start gap-2 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 h-4 w-4 accent-brand-navy"
-                  checked={checked}
-                  onChange={(e) => setChecked(e.target.checked)}
-                />
-                I have reviewed the question-level marks and evidence against the rubric.
-              </label>
+              <div className="divide-y divide-border-soft [&_label]:min-h-11 [&_label]:py-3">
+                <Checkbox checked={checked} onChange={(e) => setChecked(e.target.checked)} disabled={busy}
+                  label="I have reviewed the question-level marks and evidence against the rubric." />
+                {gate.loading && !gate.data ? <p role="status" className="text-sm text-fg-muted">Checking release requirements...</p> : null}
+                {gate.data?.checks.filter((check) => check.required).map((check) => (
+                  <Checkbox key={check.id} label={check.label} description={check.detail} disabled={busy}
+                    checked={confirmations.has(check.id)} onChange={(e) => {
+                      const ticked = e.target.checked;
+                      setConfirmations((previous) => {
+                        const next = new Set(previous);
+                        if (ticked) next.add(check.id); else next.delete(check.id);
+                        return next;
+                      });
+                    }} />
+                ))}
+                {gate.error ? <Notice tone="error">{errorMessage(gate.error)} <button type="button" className={btnSecondary}
+                  onClick={() => void gate.reload()}>Retry checks</button></Notice> : null}
+              </div>
             ) : null}
             {error ? <Notice tone="error">{error}</Notice> : null}
             <div className="flex flex-wrap gap-2">
               <button
                 type="submit"
                 className={step === "confirm-release" ? btnPrimary : btnAmber}
-                disabled={busy || !reviewer.trim() || (step === "confirm-release" && !checked)}
+                disabled={busy || !reviewer.trim() || (step === "confirm-release" && (!checked || !gate.data ||
+                  gate.data.checks.some((check) => check.required && !check.satisfied && !confirmations.has(check.id))))}
               >
-                {busy ? "Saving…" : step === "confirm-release" ? "Confirm release" : "Confirm revoke"}
+                {busy ? "Saving…" : step === "confirm-release" ? "Release report" : "Confirm revoke"}
               </button>
               <button type="button" className={btnSecondary} onClick={reset} disabled={busy}>
                 Cancel
@@ -201,6 +208,6 @@ export function ReleaseGateCard({
           </form>
         )}
       </div>
-    </SectionCard>
+    </FoldSection>
   );
 }

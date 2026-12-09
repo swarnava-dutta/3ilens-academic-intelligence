@@ -1,15 +1,18 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { RubricVersionsPanel } from "@/components/rubrics/rubric-versions";
 import { plural } from "@/lib/format";
 import type { Cohort } from "@/lib/types";
+import { Database } from "lucide-react";
+import { link, Panel } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import type { ToastMessage } from "./dialog";
-import { CHAPTER_TONES, COHORT_URGENCY_RULE, FOCUS_RING, LINK_TEXT, RETEACH_LINE, RETEACH_RULE, TONES, type ChapterTone, type Tone } from "./format";
+import { COHORT_URGENCY_RULE, RETEACH_LINE, RETEACH_RULE, TONES, type Tone } from "./format";
 
-const H3 = "text-[13px] font-semibold text-slate-800";
+const H3 = "text-sm font-semibold text-heading";
 
 function duration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return "—";
@@ -40,6 +43,7 @@ export function AboutData({
   onRerunQueued: () => Promise<void> | void;
   onToast: (toast: ToastMessage) => void;
 }) {
+  const staff = useStaffRoutes();
   const keyRef = useRef<HTMLElement>(null);
   const scope = cohort.scope;
   // Every sheet in scope (any status, before the one-per-student rule); older APIs: the v1 counts.
@@ -50,6 +54,7 @@ export function AboutData({
   const held = cohort.excluded?.review ?? [];
   const failed = cohort.excluded?.failed ?? [];
   const reading = cohort.excluded?.processing ?? [];
+  const incomplete = cohort.excluded?.incomplete ?? [];
   const r = cohort.reading ?? null;
   const versions = scope?.key_versions ?? [];
   const latest = versions.find((v) => v.latest);
@@ -59,19 +64,11 @@ export function AboutData({
   }, [focusKey]);
 
   return (
-    <details
-      id="about-data"
-      open={open}
-      onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}
-      className="rounded-md border border-slate-200 bg-white"
-    >
-      <summary className={cn("cursor-pointer rounded-md px-4 py-3 text-[15px] font-semibold text-brand-navy hover:bg-slate-50", FOCUS_RING)}>
-        About this data
-        <span className="ml-2 text-[13px] font-normal text-slate-600">
-          sample data, sheets not counted, answer key, reading quality, rules
-        </span>
-      </summary>
-      <div className="space-y-5 border-t border-slate-200 px-4 py-4 text-sm text-slate-700">
+    <Panel id="about-data" icon={Database} title="About This Data" className="scroll-mt-4"
+      description="Sheets not counted · Answer key · Reading quality · Cost · Rules"
+      action={<button type="button" aria-expanded={open} aria-controls="cohort-data-details" onClick={() => onToggle(!open)} className={cn(link, "min-h-11 sm:min-h-0")}>{open ? "Hide Details" : "View Details"}</button>}>
+      <div id="cohort-data-details" hidden={!open}>
+      <div className="space-y-5 border-t border-line-soft px-4 py-4 text-sm text-fg">
         {demo > 0 ? (
           <section className="space-y-1">
             <h3 className={H3}>Sample data</h3>
@@ -88,21 +85,22 @@ export function AboutData({
 
         <section className="space-y-1">
           <h3 className={H3}>Not counted in the class numbers</h3>
-          {held.length || failed.length || reading.length ? (
+          {held.length || failed.length || reading.length || incomplete.length ? (
             <ul className="space-y-0.5">
               {held.length ? <li>Held for your check: {held.join(", ")}</li> : null}
               {failed.length ? <li>Could not be read: {failed.join(", ")}</li> : null}
               {reading.length ? <li>Still being read: {reading.join(", ")}</li> : null}
+              {incomplete.length ? <li>Incomplete attempt left out (under half the questions answered; an earlier complete test is used when there is one): {incomplete.join(", ")}</li> : null}
             </ul>
           ) : (
             <p>Every sheet in this view is counted.</p>
           )}
           {scope && scope.sheets > scope.students ? (
-            <p className="text-slate-700">
+            <p className="text-fg">
               {plural(scope.sheets, "graded sheet")} from {plural(scope.students, "student")}: each student counts once, with
               their latest sheet{scope.mode === "all" ? " (their latest test)" : ""}.
               {superseded.length ? (
-                <span className="mt-1 block text-slate-600">
+                <span className="mt-1 block text-fg-muted">
                   An older sheet was replaced for: {superseded.join(", ")}. Two different students with the same name and no
                   roll number would also show here - check before relying on the count.
                 </span>
@@ -116,9 +114,9 @@ export function AboutData({
             Answer key {scope?.mode === "sitting" ? "for this test" : "used"}
           </h3>
           {versions.length ? (
-            <p className="text-slate-600">
-              {latest ? `Key ${latest.version}` : "Key"} ·{" "}
-              {versions.map((v) => `${plural(v.sheets, "sheet")} on ${v.version}`).join(", ")}
+            <p className="text-fg-muted">
+              {latest ? `Key ${latest.version}: ` : ""}
+              {versions.map((v) => `${plural(v.sheets, "sheet")} on ${v.version}`).join(", ")}.
             </p>
           ) : null}
           <RubricVersionsPanel
@@ -133,11 +131,11 @@ export function AboutData({
           <h3 className={H3}>Reading and cost</h3>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-3">
             <div>
-              <dt className="text-xs text-slate-600">Reading confidence</dt>
+              <dt className="text-xs text-fg-muted">Reading confidence</dt>
               <dd className="font-medium tabular-nums">
                 {live === 0 ? (
                   <>
-                    —<span className="ml-1 text-xs font-normal text-slate-600">(demo sheets are not read)</span>
+                    —<span className="ml-1 text-xs font-normal text-fg-muted">(demo sheets are not read)</span>
                   </>
                 ) : r?.mean_confidence != null ? (
                   `${Math.round(r.mean_confidence * 100)}%`
@@ -147,26 +145,26 @@ export function AboutData({
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-600">Average time per sheet</dt>
+              <dt className="text-xs text-fg-muted">Average time per sheet</dt>
               <dd className="font-medium tabular-nums">
                 {duration(r?.avg_seconds_per_sheet)}
-                {r && r.live_sheets === 0 ? <span className="ml-1 text-xs font-normal text-slate-600">(no uploaded sheets)</span> : null}
+                {r && r.live_sheets === 0 ? <span className="ml-1 text-xs font-normal text-fg-muted">(no uploaded sheets)</span> : null}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-slate-600">AI cost per uploaded sheet</dt>
+              <dt className="text-xs text-fg-muted">Reading cost per uploaded sheet</dt>
               <dd className="font-medium tabular-nums">
                 {r?.cost_per_live_sheet_inr != null ? `Rs ${r.cost_per_live_sheet_inr.toFixed(2)}` : "—"}
                 {r && r.costed_sheets > 0 ? (
-                  <span className="ml-1 text-xs font-normal text-slate-600">({plural(r.costed_sheets, "sheet")})</span>
+                  <span className="ml-1 text-xs font-normal text-fg-muted">({plural(r.costed_sheets, "sheet")})</span>
                 ) : null}
               </dd>
             </div>
           </dl>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-fg-muted">
             Demo sheets are never costed.{" "}
-            <Link href="/owner" className={cn("rounded-sm font-medium hover:underline", LINK_TEXT, FOCUS_RING)}>
-              Full cost breakdown on the Owner page
+            <Link href={staff.owner} className={link}>
+              Full cost breakdown on Owner
             </Link>
           </p>
         </section>
@@ -176,20 +174,16 @@ export function AboutData({
           <p>
             <span className="font-medium">Urgency:</span> {COHORT_URGENCY_RULE}.
           </p>
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-medium">Chapter colours on this page:</span>
-            {(["low", "under", "ok"] as ChapterTone[]).map((t) => (
-              <span key={t} className="inline-flex items-center gap-1.5">
-                <span className={cn("h-2 w-2 rounded-sm", CHAPTER_TONES[t].bar)} aria-hidden />
-                {CHAPTER_TONES[t].label}
-              </span>
-            ))}
+          <p>
+            <span className="font-medium">Colours on this page:</span> a chapter or subject bar takes its subject&apos;s colour
+            (Physics blue, Chemistry teal, Botany or Biology green, Zoology yellow), and its tick marks {RETEACH_LINE}%. Status pills use red,
+            amber and green for at risk, needs attention and on track. Answer charts use teal, peach and lilac for right, wrong and blank.
           </p>
-          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600">
-            <span className="font-medium text-slate-700">Mastery bands on student reports:</span>
+          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fg-muted">
+            <span className="font-medium text-fg">Mastery bands on student reports:</span>
             {(["weak", "ok", "good"] as Tone[]).map((t) => (
               <span key={t} className="inline-flex items-center gap-1.5">
-                <span className={cn("h-2 w-2 rounded-sm", TONES[t].dot)} aria-hidden />
+                <span className={cn("size-2.5 rounded-[2px]", TONES[t].dot)} aria-hidden />
                 {TONES[t].label} {TONES[t].range}
               </span>
             ))}
@@ -206,6 +200,7 @@ export function AboutData({
           </p>
         </section>
       </div>
-    </details>
+      </div>
+    </Panel>
   );
 }

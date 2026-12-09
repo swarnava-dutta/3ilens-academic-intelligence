@@ -27,6 +27,8 @@ import type {
   LlmDrillResult,
   LmsInfo,
   LmsResultRow,
+  MockTest,
+  MockTestInput,
   ModelInvocation,
   OcrReviewData,
   OwnerDashboard,
@@ -56,6 +58,7 @@ import type {
   WhatIfInput,
   WhatIfOptions,
   WhatIfResult,
+  WeightageMatrix,
 } from "./types";
 
 export const API_BASE_URL =
@@ -167,6 +170,7 @@ export async function uploadSubmission(input: {
   file: File;
   studentName: string;
   rollNo?: string;
+  origin?: "student";
   rubricId?: number;
   /**
    * With rubricId: the snapshot's rubric_hash from the upload that created it - after a data reset
@@ -194,8 +198,11 @@ export async function uploadSubmission(input: {
 }): Promise<Submission> {
   const form = new FormData();
   form.append("file", input.file);
-  form.append("student_name", input.studentName);
-  if (input.rollNo) form.append("roll_no", input.rollNo);
+  if (input.origin !== "student") {
+    form.append("student_name", input.studentName);
+    if (input.rollNo) form.append("roll_no", input.rollNo);
+    if (input.batchId !== undefined) form.append("batch_id", String(input.batchId));
+  }
   if (input.rubricId !== undefined) form.append("rubric_id", String(input.rubricId));
   if (input.rubricId !== undefined && input.rubricHash) form.append("rubric_hash", input.rubricHash);
   if (input.rubricJson) {
@@ -209,11 +216,11 @@ export async function uploadSubmission(input: {
   if (input.languageHints && input.languageHints.length) {
     form.append("language_hints", input.languageHints.join(","));
   }
-  if (input.batchId !== undefined) form.append("batch_id", String(input.batchId));
   if (input.intakeBatchId) form.append("intake_batch_id", input.intakeBatchId);
   if (input.voiceQuestion !== undefined) form.append("voice_question", String(input.voiceQuestion));
   try {
-    const res = await api.post<Submission>("/api/upload", form, {
+    const client = input.origin === "student" ? axios : api;
+    const res = await client.post<Submission>(input.origin === "student" ? "/student/api/upload" : "/api/upload", form, {
       timeout: UPLOAD_TIMEOUT_MS,
       onUploadProgress: (e) => {
         if (input.onProgress && e.total) input.onProgress(Math.round((e.loaded / e.total) * 100));
@@ -429,6 +436,11 @@ export async function getStudyPlan(
 ): Promise<StudyPlan> {
   const params = queryParams({ days_to_exam: options.daysToExam, study_hours: options.studyHours });
   return (await api.get<StudyPlan>(`/api/results/${id}/plan`, { params })).data;
+}
+
+/** GET /api/weightage: the measured chapter weightage of an exam (reference data, no student data). */
+export async function getWeightage(exam = "NEET"): Promise<WeightageMatrix> {
+  return (await api.get<WeightageMatrix>("/api/weightage", { params: { exam } })).data;
 }
 
 /** Set the exam / exam date of a batch (exam_date null = back to the assumed default). */
@@ -678,4 +690,17 @@ export async function lmsPreview(secret: string, query?: LmsQuery): Promise<LmsR
 export function lmsUrl(path: string, query?: LmsQuery): string {
   const search = new URLSearchParams(lmsParams(query)).toString();
   return absolute(search ? `${path}?${search}` : path);
+}
+
+// --------------------------------------------------------------------------- //
+// Question bank
+// --------------------------------------------------------------------------- //
+/** POST /api/question-bank/tests: a random test from the stored past-paper MCQs (422 not_enough_questions). */
+export async function createMockTest(input: MockTestInput): Promise<MockTest> {
+  return (await api.post<MockTest>("/api/question-bank/tests", input)).data;
+}
+
+/** Absolute URL of a question-bank image_url / figure_urls entry. */
+export function questionBankUrl(path: string): string {
+  return absolute(path);
 }

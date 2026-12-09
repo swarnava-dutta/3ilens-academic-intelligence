@@ -1,7 +1,8 @@
+import { ChartNoAxesColumn } from "lucide-react";
 import { plural } from "@/lib/format";
 import type { Cohort } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Card, CardHeader } from "./card";
+import { Panel } from "@/components/ui";
 import { formatPct, shareOf } from "./format";
 
 export function ScoreDistribution({
@@ -22,18 +23,14 @@ export function ScoreDistribution({
   const modal = max > 0 ? rows.find((b) => b.count === max) : undefined;
 
   return (
-    <Card aria-labelledby="cohort-dist-title" className={cn("flex flex-col", className)}>
-      <CardHeader
-        id="cohort-dist-title"
-        title="Score distribution"
-        subtitle={`${plural(total, "graded sheet")} by score band`}
-      />
+    <Panel icon={ChartNoAxesColumn} titleId="cohort-dist-title" title="Score Distribution" description={`${plural(total, "graded sheet")} · By score band`} className={className}>
+
 
       {rows.length === 0 ? (
-        <p className="mt-4 text-sm text-slate-500">No score bands to show yet.</p>
+        <p className="text-sm text-fg-muted">No score bands to show yet.</p>
       ) : (
-        <div className="mt-4 flex flex-1 flex-col justify-end">
-          <ol className="flex items-end gap-1 border-b border-slate-300 pt-5 sm:gap-2" aria-label="Submissions per score band">
+        <div className="flex flex-1 flex-col justify-end">
+          <ol className="flex items-end gap-1 border-b border-line-strong pt-5 sm:gap-2" aria-label="Submissions per score band">
             {rows.map((b, i) => {
               const height = max > 0 ? (b.count / max) * 100 : 0;
               const share = formatPct(shareOf(b.count, total));
@@ -48,10 +45,10 @@ export function ScoreDistribution({
                   </span>
                   <div
                     aria-hidden
-                    className={cn("relative w-full max-w-10", b === modal ? "bg-brand-navy" : "bg-slate-400")}
+                    className={cn("relative w-full max-w-10 rounded-t-[2px]", b === modal ? "bg-series-1" : "bg-series-context")}
                     style={{ height: `${b.count > 0 ? Math.max(height, 2) : 0}%` }}
                   >
-                    <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs tabular-nums text-slate-700">
+                    <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-xs tabular-nums text-fg">
                       {b.count}
                     </span>
                   </div>
@@ -63,20 +60,20 @@ export function ScoreDistribution({
             {rows.map((b, i) => (
               <span
                 key={`${i}-${b.label}`}
-                className="min-w-0 flex-1 text-center text-[11px] leading-tight break-words tabular-nums text-slate-500"
+                className="min-w-0 flex-1 text-center text-xs leading-tight break-words tabular-nums text-fg-muted"
               >
                 {b.label}
               </span>
             ))}
           </div>
           {modal ? (
-            <p className="mt-3 text-xs text-slate-500">
-              Most common band: <span className="font-medium text-slate-700">{modal.label}</span> (
-              {plural(modal.count, "student")}), shown dark.
+            <p className="mt-3 text-xs text-fg-muted">
+              Most common band: <span className="font-medium text-fg">{modal.label}</span> (
+              {plural(modal.count, "student")}), shown in blue.
             </p>
           ) : null}
         </div>
       )}
-    </Card>
+    </Panel>
   );
 }

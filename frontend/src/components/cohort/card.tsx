@@ -1,14 +1,16 @@
 import type { ComponentProps, ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import { ChartNoAxesColumn, type LucideIcon } from "lucide-react";
+import { panel, td, th } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 
-/** Table cell classes shared by the cohort tables. */
-export const TH = "whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-slate-500";
-export const TD = "px-3 py-2 align-top text-sm tabular-nums text-slate-700";
+/** Table cell classes shared by the cohort tables (`th` / `td` in components/ui). */
+export const TH = th;
+export const TD = cn(td, "align-top text-fg");
 
+/** White panel with 16 px padding (prefer `Panel` from components/ui in new code). */
 export function Card({ className, children, ...props }: ComponentProps<"section">) {
   return (
-    <section className={cn("min-w-0 rounded-md border border-slate-200 bg-white p-4 sm:p-5", className)} {...props}>
+    <section className={cn(panel, "p-4", className)} {...props}>
       {children}
     </section>
   );
@@ -19,10 +21,10 @@ export function CardHeader({
   title,
   subtitle,
   action,
+  icon: Icon = ChartNoAxesColumn,
   className,
 }: {
   id: string;
-  /** Accepted for older callers; headings no longer carry an icon. */
   icon?: LucideIcon;
   title: string;
   subtitle?: ReactNode;
@@ -30,12 +32,13 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3", className)}>
+    <div className={cn("mb-3 flex flex-wrap items-start justify-between gap-3 border-b border-border-soft pb-1.5", className)}>
       <div className="min-w-0">
-        <h2 id={id} className="text-[15px] font-semibold text-brand-navy">
+        <h2 id={id} className="flex items-center gap-2 text-base font-bold tracking-[-0.02em] text-heading">
+          <Icon aria-hidden className="size-5 shrink-0 text-kpi-icon" />
           {title}
         </h2>
-        {subtitle ? <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p> : null}
+        {subtitle ? <p className="mt-0.5 text-dense text-fg-muted">{subtitle}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </div>

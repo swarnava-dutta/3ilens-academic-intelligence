@@ -6,6 +6,24 @@ from tests.test_contract import check, check_interface
 URGENCIES = ("on_track", "needs_attention", "at_risk")
 
 
+def test_staff_history_excludes_private_practice_and_keeps_incomplete_separate(client, db_session):
+    from tests.test_cohort_scope import make_paper, make_sheet
+
+    paper = make_paper(db_session)
+    complete = make_sheet(db_session, paper, "History Scope", days_ago=3)
+    private = make_sheet(db_session, paper, "History Scope", origin="student", days_ago=2)
+    partial = make_sheet(db_session, paper, "History Scope", answered=6, right=6)
+    response = client.get(f"/api/students/{complete.student_ref}/history", params={"demo": False})
+    assert response.status_code == 200
+    history = response.json()
+    assert [h["submission_id"] for h in history] == [complete.id, partial.id]
+    assert history[-1]["outcome_counts"]["attempted"] == 6
+    assert history[-1]["outcome_counts"]["total_questions"] == 180
+    private.shared_with_institute = True
+    db_session.commit()
+    assert len(client.get(f"/api/students/{complete.student_ref}/history", params={"demo": False}).json()) == 3
+
+
 def test_student_cards_for_every_submission(demo_data, client):
     client.post("/api/demo/seed")
     cards = client.get("/api/students").json()

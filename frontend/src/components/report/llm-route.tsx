@@ -1,4 +1,5 @@
-import { AlertTriangle, Database, ShieldAlert, XCircle } from "lucide-react";
+import { CircleAlert, CircleX, Database, TriangleAlert } from "lucide-react";
+import { DetailTag } from "./analytics/shared";
 import type { LucideIcon } from "lucide-react";
 import type { InvocationPurpose, LlmRoute } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -12,6 +13,7 @@ const STAGE_LABELS: Record<InvocationPurpose, string> = {
   voice_mapping: "Voice mapping",
   bloom_detect: "Bloom detection",
   llm_drill: "Fallback drill",
+  question_tag: "Question tagging",
 };
 
 export function stageLabel(stage: string): string {
@@ -46,44 +48,44 @@ function routeLook(route: LlmRoute): ChipLook {
   const attempts = `attempts ${route.attempts}`;
   if ((route.served_provider ?? "").toLowerCase() === "cache") {
     return {
-      text: `${stage} · cache hit`,
+      text: `${stage}, cache hit`,
       title: `${stage} reused a cached result - no model call (Rs 0.00).`,
       Icon: Database,
-      tone: "bg-slate-100 text-slate-700",
+      tone: "bg-sunken text-fg",
     };
   }
   if (!route.served_provider) {
     return {
-      text: `${stage} · failed`,
+      text: `${stage}, failed`,
       title: `${stage}: no provider served this stage${route.reason ? ` (${route.reason})` : ""}; ${attempts}.`,
-      Icon: XCircle,
-      tone: "bg-rose-50 text-rose-700 ring-rose-200",
+      Icon: CircleX,
+      tone: "bg-bad-50 text-bad-600 ring-bad-600/30",
     };
   }
   if (route.cross_vendor) {
     const primary = providerName(route.primary_provider);
     return {
-      text: `${stage} · ${modelName(route.served_model) || providerName(route.served_provider)} fallback - ${primary} ${route.reason ?? "unavailable"}`,
+      text: `${stage}, ${modelName(route.served_model) || providerName(route.served_provider)} fallback - ${primary} ${route.reason ?? "unavailable"}`,
       title: `${attempts}; fallback is not residency-approved (PoC).`,
-      Icon: ShieldAlert,
-      tone: "bg-amber-50 text-amber-900 ring-amber-300",
+      Icon: CircleAlert,
+      tone: "bg-warn-50 text-warn-700 ring-warn-500/40",
     };
   }
   if (route.fell_back) {
     return {
-      text: `${stage} · ${providerName(route.served_provider)} server-side fallback model`,
+      text: `${stage}, ${providerName(route.served_provider)} server-side fallback model`,
       title: `${route.primary_model} was not used; ${route.served_model ?? "a fallback model"} served it (same vendor)${
         route.reason ? ` - ${route.reason}` : ""
       }; ${attempts}.`,
-      Icon: AlertTriangle,
-      tone: "bg-amber-50 text-amber-900 ring-amber-300",
+      Icon: TriangleAlert,
+      tone: "bg-warn-50 text-warn-700 ring-warn-500/40",
     };
   }
   return {
-    text: `${stage} · ${providerName(route.served_provider)} (${route.served_model ?? route.primary_model})`,
+    text: `${stage}, ${providerName(route.served_provider)} (${route.served_model ?? route.primary_model})`,
     title: `Served by the primary model; ${attempts}.`,
     Icon: null,
-    tone: "bg-slate-100 text-slate-700",
+    tone: "bg-sunken text-fg",
   };
 }
 
@@ -103,16 +105,16 @@ export function LlmRouteChips({
   const list = Array.isArray(routes) ? routes : [];
   if (list.length === 0) {
     return isDemo ? (
-      <span
+      <DetailTag tone="neutral"
         className={cn(
-          "inline-flex items-center gap-1 whitespace-nowrap rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700",
+          "inline-flex items-center gap-1 whitespace-nowrap rounded-tag bg-sunken px-1.5 py-0.5 text-xs text-fg",
           className,
         )}
       >
         Synthetic sample, no AI call
-      </span>
+      </DetailTag>
     ) : (
-      <span className={cn("text-xs text-slate-500", className)}>Route not recorded for this run</span>
+      <span className={cn("text-xs text-fg-muted", className)}>Route not recorded for this run</span>
     );
   }
   return (
@@ -120,18 +122,18 @@ export function LlmRouteChips({
       {list.map((route, i) => {
         const look = routeLook(route);
         return (
-          <span
+          <DetailTag
             key={`${route.stage}-${i}`}
             title={look.title}
             className={cn(
-              "inline-flex max-w-full items-start gap-1 rounded-sm px-1.5 py-0.5 text-xs",
+              "inline-flex max-w-full items-start gap-1 rounded-tag px-1.5 py-0.5 text-xs",
               look.tone,
             )}
           >
-            {look.Icon ? <look.Icon className="mt-0.5 h-3 w-3 shrink-0" aria-hidden /> : null}
+            {look.Icon ? <look.Icon className="mt-0.5 size-3 shrink-0" aria-hidden /> : null}
             <span className="min-w-0 break-words">{look.text}</span>
             <span className="sr-only">. {look.title}</span>
-          </span>
+          </DetailTag>
         );
       })}
     </span>

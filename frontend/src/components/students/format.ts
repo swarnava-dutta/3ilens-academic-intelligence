@@ -1,6 +1,7 @@
+import type { staffRoutes } from "@/lib/staff-routes";
 // Formatting helpers for /students (one place, so cards, tables, the drawer and the CSV agree).
 import { urgencyOf } from "@/components/shared/urgency-badge";
-import { plural } from "@/lib/format";
+import { pct1, plural } from "@/lib/format";
 import type { InterventionKind, OutcomeStatus, RosterRow, Trend, Urgency } from "@/lib/types";
 
 /** Backend roster.py constants (kept in sync by hand; the API does the classifying). */
@@ -36,6 +37,14 @@ export function fmtDay(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat("en-GB", { timeZone: IST, day: "numeric", month: "short" }).format(d);
+}
+
+/** "27 Nov 2026" in India Standard Time. */
+export function fmtDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: IST, day: "numeric", month: "short", year: "numeric" }).format(d);
 }
 
 /** ISO date (YYYY-MM-DD) in IST, for the CSV. */
@@ -113,23 +122,24 @@ export function rowKey(row: Pick<RosterRow, "student_ref" | "is_demo">): string 
   return `${row.is_demo ? "d" : "r"}:${row.student_ref}`;
 }
 
+/** Status colours (state tokens): squares in legends and chart dots, never a dot before a name. */
 export const URGENCY_DOT: Record<Urgency, string> = {
-  at_risk: "bg-red-600",
-  needs_attention: "bg-amber-500",
-  on_track: "bg-brand-lime-600",
+  at_risk: "bg-bad-600",
+  needs_attention: "bg-warn-500",
+  on_track: "bg-ok-600",
 };
 
-/** Hex for SVG marks (sparkline last dot). */
-export const URGENCY_HEX: Record<Urgency, string> = {
-  at_risk: "#dc2626",
-  needs_attention: "#f59e0b",
-  on_track: "#65a30d",
+/** The same state tokens as CSS values, for SVG marks (bad-600, warn-500, ok-600). */
+export const URGENCY_COLOR: Record<Urgency, string> = {
+  at_risk: "var(--color-bad-600)",
+  needs_attention: "var(--color-warn-500)",
+  on_track: "var(--color-ok-600)",
 };
 
 export const TREND_TEXT: Record<Trend, string> = {
-  improving: "text-lime-800",
-  slipping: "text-red-700",
-  steady: "text-slate-600",
+  improving: "text-ok-600",
+  slipping: "text-bad-600",
+  steady: "text-fg-muted",
 };
 
 export const KIND_LABELS: Record<InterventionKind, string> = {
@@ -147,33 +157,89 @@ export const OUTCOME_LABELS: Record<OutcomeStatus, string> = {
   not_assessed: "Not re-tested",
 };
 
+/** Tag tones for an action's outcome (tone-50 background, tone text). */
 export const OUTCOME_STYLES: Record<OutcomeStatus, string> = {
-  pending: "border-slate-300 text-slate-600",
-  improved: "border-lime-300 bg-brand-lime-50 text-lime-800",
-  flat: "border-slate-300 text-slate-700",
-  declined: "border-red-200 bg-red-50 text-red-700",
-  not_assessed: "border-slate-300 text-slate-600",
+  pending: "bg-line-soft text-fg-muted",
+  improved: "bg-ok-50 text-ok-600",
+  flat: "bg-line-soft text-fg-muted",
+  declined: "bg-bad-50 text-bad-600",
+  not_assessed: "bg-line-soft text-fg-muted",
 };
 
-/** Mastery tone square colour, on the page's own cut-offs: below 40% (very weak) rose, below
- * 60% (weak) amber, else lime - so a square's colour always agrees with the "below 60%" counts. */
+/** Mastery state colour on the page's own cut-offs: below 40% (very weak) bad, below 60% (weak)
+ * warn, else ok, so a mark's colour always agrees with the "below 60%" counts. */
 export function masteryFill(mastery: number): string {
-  if (mastery >= WEAK_MASTERY) return "bg-brand-lime";
-  if (mastery >= VERY_WEAK_MASTERY) return "bg-amber-400";
-  return "bg-rose-500";
+  if (mastery >= WEAK_MASTERY) return "bg-ok-600";
+  if (mastery >= VERY_WEAK_MASTERY) return "bg-warn-500";
+  return "bg-bad-600";
 }
 
-/** "2 topics below 40%" only when that rule moved the status (the score alone decides it
+/** The weakest chapter on the latest paper: the lowest score, and of equal scores the one with the
+ * most questions (a 4-question 0% says more than a 1-question 0%); `more` = other chapters below 60%. */
+export function weakestTopic(row: RosterRow): { topic: RosterRow["topics"][number]; more: number } | null {
+  if (row.topics.length === 0) return null;
+  const topic = row.topics.reduce((best, t) => (t.mastery < best.mastery || (t.mastery === best.mastery && t.n > best.n) ? t : best));
+  return { topic, more: row.weak_count - (topic.mastery < WEAK_MASTERY ? 1 : 0) };
+}
+
+/** Whole percentage for scores and mastery on this page: 55.4 -> "55%"; "—" when unknown. */
+export function pct0(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? pct1(value) : "—";
+}
+
+/** A report link for faculty: staff always land in the teacher view (the shared student link has no view). */
+export function reportHref(staff: ReturnType<typeof staffRoutes>, submissionId: number, hash?: string): string {
+  return staff.report(submissionId, { hash });
+}
+
+/** Subject colour (chart series tokens; a colour follows the subject, never its rank). */
+export function subjectColor(subject: string): string {
+  const s = subject.trim().toLocaleLowerCase();
+  if (s.startsWith("phys")) return "var(--color-series-1)";
+  if (s.startsWith("chem")) return "var(--color-series-2)";
+  if (s.startsWith("bot") || s.startsWith("bio")) return "var(--color-series-3)";
+  if (s.startsWith("zoo")) return "var(--color-series-4)";
+  return "var(--color-series-context)";
+}
+
+/** "32 chapters below 40%" only when that rule moved the status (the score alone decides it
  * otherwise, and the score is already in the row); "" when the score band decided. */
 export function shortReason(row: RosterRow): string {
   if (!row.latest) return "";
   if (row.latest.urgency !== urgencyOf(row.latest.pct)) {
-    return `${plural(row.very_weak_count, "topic")} below ${VERY_WEAK_MASTERY}%`;
+    return `${plural(row.very_weak_count, "chapter")} below ${VERY_WEAK_MASTERY}%`;
   }
   return "";
 }
 
-/** "Mock 08 · 12 Qs, 48 marks" for a previous paper of a different kind. */
+/** Why a flagged student is on the "Act on first" list, in plain words (the server's tiers 1-4). */
+export function whyFirst(row: RosterRow): string {
+  const latest = row.latest;
+  if (!latest) return "";
+  const since = row.actions.since_latest;
+  const day = fmtDay(latest.date);
+  const small = latest.questions < SMALL_TEST_QUESTIONS ? `, on a ${latest.questions}-question test` : "";
+  const move =
+    row.trend === "slipping" && row.delta_pct !== null
+      ? `, down ${Math.abs(row.delta_pct).toFixed(1)} points`
+      : row.trend === "improving" && row.delta_pct !== null
+        ? `, up ${row.delta_pct.toFixed(1)} points`
+        : "";
+  if (latest.urgency === "at_risk" && since === 0) return `At risk, no action since the ${day} paper${move}${small}`;
+  if (row.trend === "slipping" && row.delta_pct !== null && row.previous) {
+    return `Down ${Math.abs(row.delta_pct).toFixed(1)} points since ${shortOf(row.previous)}${small}`;
+  }
+  if (latest.urgency === "needs_attention" && row.very_weak_count >= 2 && since === 0) {
+    return `${plural(row.very_weak_count, "chapter")} below ${VERY_WEAK_MASTERY}%, no action since the ${day} paper${small}`;
+  }
+  if (latest.urgency === "at_risk") {
+    const last = row.actions.last;
+    return last ? `At risk, action on ${last.topic} logged ${fmtDay(last.applied_at)}${move}` : `At risk, action logged${move}`;
+  }
+  return row.priority.reason.replaceAll(" · ", ", ");
+}
+
+/** "Mock 08 (12 questions, 48 marks)" for a previous paper of a different kind. */
 export function previousKind(p: { test_name: string; short_name?: string; questions: number; total_marks: number }): string {
-  return `${shortOf(p)} · ${p.questions} Qs, ${fmtMarks(p.total_marks)} marks`;
+  return `${shortOf(p)} (${plural(p.questions, "question")}, ${fmtMarks(p.total_marks)} marks)`;
 }

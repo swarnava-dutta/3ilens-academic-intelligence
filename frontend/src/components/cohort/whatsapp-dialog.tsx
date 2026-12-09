@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { Ban, ExternalLink, Loader2, MessageCircle, ShieldAlert } from "lucide-react";
-import { createDeliveries, downloadUrl, errorCode, errorMessage, errorStatus } from "@/lib/api";
+import { useCallback, useState } from "react";
+import { Ban, CircleX, ExternalLink, LoaderCircle, MessageCircle } from "lucide-react";
+import { label as labelCls, link, Notice, Tag, type Tone } from "@/components/ui";
+import { createDeliveries, downloadUrl, errorCode, errorMessage, errorStatus, getSubmissions } from "@/lib/api";
+import { useAsync } from "@/lib/use-async";
 import { plural } from "@/lib/format";
 import type { Delivery, DeliveryStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -11,19 +13,22 @@ import { btnPrimary, btnSecondary, Dialog, fieldClass } from "./dialog";
 /** The API accepts at most this many submission ids per POST /api/deliveries. */
 const MAX_DELIVERY_IDS = 200;
 
-const STATUS_LOOK: Record<DeliveryStatus, { label: string; className: string }> = {
-  BLOCKED_TEMPLATE_PENDING: {
-    label: "BLOCKED - template pending",
-    className: "bg-red-50 text-red-700",
-  },
-  SIMULATED_NOT_SENT: {
-    label: "Simulated - NOT sent",
-    className: "bg-amber-50 text-amber-800",
-  },
+function useReleaseCheck(open: boolean, idsKey: string) {
+  return useAsync(useCallback(async () => {
+    if (!open) return null;
+    const rows = await getSubmissions();
+    const released = new Set(rows.filter((row) => row.release_status === "RELEASED").map((row) => row.id));
+    return idsKey.split(",").filter(Boolean).map(Number).filter((id) => !released.has(id));
+  }, [open, idsKey]));
+}
+
+const STATUS_LOOK: Record<DeliveryStatus, { label: string; tone: Tone }> = {
+  BLOCKED_TEMPLATE_PENDING: { label: "Blocked, template pending", tone: "bad" },
+  SIMULATED_NOT_SENT: { label: "Simulated, not sent", tone: "warn" },
 };
 
-function statusLook(status: string) {
-  return STATUS_LOOK[status as DeliveryStatus] ?? { label: status, className: "bg-slate-100 text-slate-600" };
+function statusLook(status: string): { label: string; tone: Tone } {
+  return STATUS_LOOK[status as DeliveryStatus] ?? { label: status, tone: "neutral" };
 }
 
 function formatExpiry(iso: string | null): string | null {
@@ -60,6 +65,9 @@ export function WhatsAppDialog({
 
   const ids = submissionIds.slice(0, MAX_DELIVERY_IDS);
   const truncated = submissionIds.length > ids.length;
+  const idsKey = ids.join(",");
+  const releaseCheck = useReleaseCheck(open, idsKey);
+  const canSend = !!releaseCheck.data && releaseCheck.data.length === 0;
 
   function close() {
     onClose();
@@ -68,6 +76,7 @@ export function WhatsAppDialog({
   }
 
   async function simulate() {
+    if (!canSend) return;
     setSending(true);
     setError(null);
     try {
@@ -99,15 +108,19 @@ export function WhatsAppDialog({
       size="lg"
       eyebrow="Simulated delivery"
       title="Send batch via WhatsApp (simulated)"
-      description="No WhatsApp message is ever sent from this PoC."
+      description="No WhatsApp message is ever sent from this proof of concept."
       footer={
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" onClick={close} className={btnSecondary}>
             {results ? "Close" : "Cancel"}
           </button>
           {!results ? (
-            <button type="button" onClick={() => void simulate()} disabled={sending || ids.length === 0} className={btnPrimary}>
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <MessageCircle className="h-4 w-4" aria-hidden />}
+            <button type="button" onClick={() => void simulate()} disabled={sending || ids.length === 0 || !canSend} className={btnPrimary}>
+              {sending ? (
+                <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.75} aria-hidden />
+              ) : (
+                <MessageCircle className="size-4" strokeWidth={1.75} aria-hidden />
+              )}
               Simulate for {plural(ids.length, "student")}
             </button>
           ) : null}
@@ -116,23 +129,23 @@ export function WhatsAppDialog({
     >
       {!results ? (
         <div className="space-y-4 text-sm">
-          <p className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
-            <span>
-              WhatsApp Business delivery needs an approved message template, guardian consent and a data-residency
-              decision - none is approved yet (mode: <span className="font-mono">{whatsappMode || "blocked"}</span>).
-              This records a delivery attempt per student and creates a signed, time-limited PDF link instead.
-            </span>
-          </p>
-          <p className="text-slate-600">
+          {releaseCheck.loading ? <p role="status" className="text-sm text-fg-muted">Checking released reports...</p> : null}
+          {releaseCheck.data?.length ? <Notice tone="warn">Release the report first: {releaseCheck.data.map((id) => names.get(id) ?? String(id)).join(", ")}.</Notice> : null}
+          {releaseCheck.error ? <Notice tone="bad">{errorMessage(releaseCheck.error)}</Notice> : null}
+          <Notice tone="warn">
+            WhatsApp Business delivery needs an approved message template, guardian consent and a data-residency decision;
+            none is approved yet (mode: {whatsappMode || "blocked"}). This records a delivery attempt per student and creates a
+            signed, time-limited PDF link instead.
+          </Notice>
+          <p className="text-fg-muted">
             {ids.length > 0
-              ? `${plural(ids.length, "completed report")} in the current view will be included.`
+              ? `${plural(ids.length, "report")} in the current view must be released before delivery.`
               : "No completed reports in the current view."}
             {truncated ? ` Only the first ${MAX_DELIVERY_IDS} are sent per request.` : ""}
           </p>
           <div className="space-y-1.5">
-            <label htmlFor="wa-recipient" className="block text-[13px] font-medium text-slate-700">
-              Test recipient <span className="font-normal text-slate-500">(optional, stored masked)</span>
+            <label htmlFor="wa-recipient" className={cn(labelCls, "block")}>
+              Test recipient <span className="font-normal">(optional, stored masked)</span>
             </label>
             <input
               id="wa-recipient"
@@ -145,53 +158,49 @@ export function WhatsAppDialog({
             />
           </div>
           {error ? (
-            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">
+            <p role="alert" className="flex items-start gap-2 text-heading">
+              <CircleX className="mt-0.5 size-4 shrink-0 text-bad-600" strokeWidth={1.75} aria-hidden />
               {error}
             </p>
           ) : null}
         </div>
       ) : (
         <div className="space-y-4 text-sm">
-          <p className="flex flex-wrap items-center gap-2 font-medium text-brand-navy">
-            <Ban className="h-4 w-4 text-red-600" aria-hidden />
-            {plural(results.length, "delivery", "deliveries")} recorded - none sent.
+          <p className="flex flex-wrap items-center gap-2 font-medium text-heading">
+            <Ban className="size-4 text-bad-600" strokeWidth={1.75} aria-hidden />
+            {plural(results.length, "delivery", "deliveries")} recorded, none sent.
             {[...counts.entries()].map(([status, n]) => (
-              <span
-                key={status}
-                className={cn("rounded-sm px-1.5 py-0.5 text-xs font-medium", statusLook(status).className)}
-              >
-                {n} {statusLook(status).label}
-              </span>
+              <Tag key={status} tone={statusLook(status).tone}>
+                {n} {statusLook(status).label.toLowerCase()}
+              </Tag>
             ))}
           </p>
-          <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+          <ul className="divide-y divide-line-soft rounded-control border border-line">
             {results.map((d) => {
               const look = statusLook(d.status);
               const expires = formatExpiry(d.link_expires_at);
               return (
                 <li key={d.id} className="space-y-1 px-3 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-slate-800">
+                    <span className="font-medium text-heading">
                       {names.get(d.submission_id) ?? `Submission #${d.submission_id}`}
                     </span>
-                    <span className={cn("rounded-sm px-1.5 py-0.5 text-xs font-medium", look.className)}>
-                      {look.label}
-                    </span>
+                    <Tag tone={look.tone}>{look.label}</Tag>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    {d.detail}
-                    {d.recipient_masked ? ` · to ${d.recipient_masked}` : ""}
-                    {d.template_name ? ` · template ${d.template_name}` : ""}
+                  <p className="text-xs text-fg-muted">
+                    {[d.detail, d.recipient_masked ? `to ${d.recipient_masked}` : "", d.template_name ? `template ${d.template_name}` : ""]
+                      .filter(Boolean)
+                      .join(", ")}
                   </p>
                   {d.download_url ? (
                     <a
                       href={downloadUrl(d.download_url)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-cyan-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700"
+                      className={cn(link, "inline-flex items-center gap-1 text-xs")}
                     >
                       Signed PDF link{expires ? ` (expires ${expires})` : ""}
-                      <ExternalLink className="h-3 w-3" aria-hidden />
+                      <ExternalLink className="size-3.5" strokeWidth={1.75} aria-hidden />
                     </a>
                   ) : null}
                 </li>

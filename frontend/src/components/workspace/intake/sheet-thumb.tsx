@@ -40,8 +40,8 @@ export function SheetThumb({ file, className }: { file: File; className?: string
         <DocPreview label="Answer sheet" source={{ kind: "file", file }} size="sm" className="w-[120px] border-0 p-0" />
       ) : (
         <div aria-hidden className="flex flex-col gap-1.5">
-          <span className="text-[11px] text-slate-500">Answer sheet</span>
-          <span className="block h-[160px] w-[120px] rounded-sm border border-slate-200 bg-slate-50" />
+          <span className="text-xs text-fg-muted">Answer sheet</span>
+          <span className="block h-[160px] w-[120px] rounded-tag border border-border bg-canvas" />
         </div>
       )}
     </div>

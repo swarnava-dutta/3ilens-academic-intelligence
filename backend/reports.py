@@ -33,6 +33,7 @@ from typing import Any
 import pymupdf
 
 import marking
+from attempt_scope import is_partial_counts
 import voice
 from analytics import HIGH_ROI_SHARE, TARGET_MASTERY, WEAK_MASTERY
 from config import get_settings
@@ -52,14 +53,14 @@ SECTION_GAP = 16.0
 PAGE1_GAP = 11.0  # the summary page is denser so the score, insights, subjects and focus fit on page 1
 CELL_PAD = 3.5  # CSS padding of table cells (each side)
 
-NAVY = "#13233f"
-# The design system's navy / blue (design-system/3ilens/MASTER.md), as on the web report.
+NAVY = "#0B2B45"
+# Navy and blue report accents.
 TEAL = "#3b82f6"
-SECTION = "#1e40af"
+SECTION = "#2F78C4"
 INK = "#1f2a37"
 MUTED = "#5b6876"
-RULE = "#d5dde5"
-ALT = "#f3f6f9"
+RULE = "#D6DFE7"
+ALT = "#F3F6F9"
 GOOD = "#3a87ad"
 AMBER = "#b7791f"
 RED = "#c0503f"
@@ -67,14 +68,14 @@ GREEN = "#3f8f3a"
 URGENCY_COLORS = {"on_track": GREEN, "needs_attention": AMBER, "at_risk": RED}
 URGENCY_LABELS = {"on_track": "On track", "needs_attention": "Needs attention", "at_risk": "At risk"}
 PRIORITY_COLORS = {"high": RED, "medium": AMBER, "low": GOOD}
-# Report redesign (design-system MASTER.md): navy measures, amber only for targets / highlights.
-MEASURE = "#1e40af"
+# Report palette: blue measures, amber only for targets and highlights.
+MEASURE = "#2F78C4"
 MEASURE_LIGHT = "#3b82f6"
-AMBER_MARK = "#d97706"
-AMBER_TEXT = "#b45309"
-WRONG = "#dc2626"
-BLANK_EDGE = "#64748b"
-BONUS_FILL = "#bfdbfe"
+AMBER_MARK = "#B87A0C"
+AMBER_TEXT = "#8A5300"
+WRONG = "#B3261E"
+BLANK_EDGE = "#7D8FA0"
+BONUS_FILL = "#B5D0EE"
 BAND_GREYS = ("#eef0f3", "#dfe3e8", "#c9cfd7")  # neutral greys, darker towards On track
 
 ILLUSTRATIVE_LABEL = "Illustrative, unvalidated projection - coefficients not calibrated"
@@ -574,7 +575,8 @@ def _release_text(result: ResultOut) -> str:
         who = release.reviewed_by or "faculty"
         when = f" on {_ist(release.reviewed_at)}" if release.reviewed_at else ""
         return f"RELEASED by {who}{when}"
-    return f"PROVISIONAL - AI-assisted; {result.scoring_controls.rubric_status} rubric; teacher review pending"
+    key = "VERIFIED_BANK_KEY" if result.scoring_controls.key_source == "saved_test" else result.scoring_controls.rubric_status
+    return f"PROVISIONAL - AI-assisted; {key} rubric; teacher review pending"
 
 
 def _footer_status(result: ResultOut, superseded_by: str | None) -> str:
@@ -593,6 +595,7 @@ def _student_meta(result: ResultOut, superseded_by: str | None) -> list[Block]:
     sub = result.submission
     rubric = result.rubric
     extraction = result.extraction
+    key_status = "VERIFIED_BANK_KEY" if result.scoring_controls.key_source == "saved_test" else rubric.status
     student = _e(sub.student_name) + (' <span class="muted">(synthetic demo record)</span>' if meta.is_demo else "")
     is_voice = voice.is_voice(sub)
     if meta.is_demo:
@@ -615,7 +618,7 @@ def _student_meta(result: ResultOut, superseded_by: str | None) -> list[Block]:
         ("Processing run", _e(meta.run_id)),
         (
             "Rubric",
-            _e(f"{rubric.name} {rubric.version} · sha256 {(rubric.rubric_hash or '-')[:12]} · {rubric.status}"),
+            _e(f"{rubric.name} {rubric.version} · sha256 {(rubric.rubric_hash or '-')[:12]} · {key_status}"),
         ),
         ("Evaluated at", _e(f"{_ist(meta.executed_at)} ({meta.timezone})")),
         ("Speech-to-text" if is_voice else "OCR", _e(ocr)),
@@ -642,7 +645,7 @@ def _student_meta(result: ResultOut, superseded_by: str | None) -> list[Block]:
     else:
         blocks.append(Html(
             '<div class="banner">PROVISIONAL - AI-assisted marks against rubric '
-            f"{_e(rubric.version)} ({_e(rubric.status)}). Teacher review is pending; this is not official "
+            f"{_e(rubric.version)} ({_e(key_status)}). Teacher review is pending; this is not official "
             f"{_e(batch.exam or 'NEET')} scoring and model agreement is not faculty certification.</div>"
         ))
     if meta.is_demo:
@@ -896,7 +899,8 @@ def _section_coverage(result: ResultOut, heading: bool = True) -> list[Block]:
         + f" (gate {ex.threshold:.2f}).",
         f"Item marks sum to {_n(sc.item_sum, 2)} = reported total {_n(sc.reported_total, 2)} "
         f"({'parity OK' if sc.parity else 'PARITY MISMATCH'}); marking rule: {_minus(sc.marking_rule)}.",
-        f"Rubric {sc.rubric_version} ({sc.rubric_status}), sha256 {(sc.rubric_hash or '-')[:16]}...",
+        f"Rubric {sc.rubric_version} ({'VERIFIED_BANK_KEY' if sc.key_source == 'saved_test' else sc.rubric_status}), "
+        f"sha256 {(sc.rubric_hash or '-')[:16]}...",
     ]
     if custody is not None:
         established.append(
@@ -1119,9 +1123,19 @@ def _bar_charts(title: str, text: str, rows: Sequence[Bar], top: float, fmt: Cal
     return blocks
 
 
+def _trend_tests(result: ResultOut) -> list[Any]:
+    if result.submission.input_kind == "voice" or is_partial_counts(result.outcome_counts.model_dump()):
+        return []
+    subjects = sorted(t.subject.lower() for t in result.subject_rollup)
+    return sorted([h for h in result.history if h.input_kind != "voice"
+                   and not is_partial_counts(h.outcome_counts.model_dump())
+                   and h.total_marks == result.total_marks and sorted(s.lower() for s in h.subjects) == subjects],
+                  key=lambda h: h.date)
+
+
 def _chart_trend(result: ResultOut) -> list[Block]:
     title = "Score trend"
-    tests = sorted(result.history, key=lambda h: h.date)
+    tests = _trend_tests(result)
     if len(tests) < 2:
         return [_chart(title, "Only this test is on record for the student, so there is no trend yet.")]
     first, last = tests[0], tests[-1]
@@ -1301,12 +1315,20 @@ def _right_marks(result: ResultOut) -> float | None:
 
 
 def _plain_notice(result: ResultOut) -> str:
+    if getattr(getattr(result, "submission", None), "origin", None) == "student":
+        key = (" Marked against the saved test's verified key (the past papers' printed answers)."
+               if result.scoring_controls.key_source == "saved_test" else "")
+        return "Your own practice: marks are shown at once." + key
     release = result.release
     if release.status == "RELEASED":
         when = f" on {fmt_ist(release.reviewed_at)[:10]}" if release.reviewed_at else ""
         return f"Reviewed by {release.reviewed_by or 'your teacher'}{when}."
-    drafted = (" and the answer key was drafted from the paper" if result.scoring_controls.rubric_status != "FACULTY_APPROVED"
+    drafted = (" and the answer key was drafted from the paper" if result.scoring_controls.key_source != "saved_test"
+               and result.scoring_controls.rubric_status != "FACULTY_APPROVED"
                else "")
+    if result.scoring_controls.key_source == "saved_test":
+        return ("Provisional result — your teacher has not reviewed these marks yet. "
+                "Marked against the saved test's verified key (the past papers' printed answers).")
     return f"Provisional result — your teacher has not reviewed these marks yet{drafted}, so marks may change."
 
 
@@ -1334,6 +1356,21 @@ def _student_header(result: ResultOut, superseded_by: str | None) -> list[Block]
         ))
     css = "banner ok" if result.release.status == "RELEASED" else "notice"
     blocks.append(Html(f'<div class="{css}">{_e(_plain_notice(result))}</div>'))
+    counts = result.outcome_counts
+    if is_partial_counts(counts.model_dump()):
+        blocks.append(Html('<div class="notice">' + _e(
+            f"Incomplete attempt: {counts.attempted} of {counts.total_questions - counts.bonus} answered. "
+            "Not used for trends or class figures."
+        ) + '</div>'))
+    started, finished = result.submission.self_reported_started_at, result.submission.self_reported_finished_at
+    if started or finished:
+        def clock_text(value: datetime | None) -> str:
+            if not value:
+                return "not supplied"
+            return to_ist(value).strftime("%H:%M")
+        blocks.append(Html('<p class="cap">' + _e(
+            f"Self-reported: started {clock_text(started)}, finished {clock_text(finished)} (not verified)"
+        ) + '</p>'))
     if meta.is_demo:
         blocks.append(Html('<div class="banner demo">DEMO DATA - a synthetic record; names, answers and marks are '
                            "fictional.</div>"))
@@ -1654,7 +1691,7 @@ def _section_technique(result: ResultOut, num: str) -> list[Block]:
         blocks.append(Table(
             columns=[("Subject", 0.2), ("First half (answered only)", 0.31), ("Second half (answered only)", 0.31),
                      ("Change", 0.18)],
-            rows=rows, head=lead + '<p class="label">Pacing within each subject</p>',
+            rows=rows, head=lead + '<p class="label">Accuracy by position within each subject</p>',
             foot=f'<p class="cap">{_e((fatigue.reasons[0] + ".") if fatigue.reasons else "")}</p>',
         ))
     if patterns_.bloom_informative and patterns_.bloom_profile:
@@ -1711,7 +1748,8 @@ def _section_processing(result: ResultOut, superseded_by: str | None, num: str) 
     """Last page: run metadata (run id, OCR adapter, rubric hash), coverage, cost and sign-off."""
     basis = result.roi_basis
     plan_line = (f'<p class="cap">Study plan: forecast status {_e(basis.forecast_status)} ({_e(basis.reason)}); '
-                 f"calculation {_e(basis.calculation_version)}, weightage matrix {_e(basis.matrix_version)}.</p>")
+                 f"calculation {_e(basis.calculation_version)}, weightage matrix {_e(basis.matrix_version)}; "
+                 f"source: {_e(basis.weightage_source)}.</p>")
     return [PageBreak(), Html(_h2(num, "Processing, coverage and sign-off"), gap=0),
             *_student_meta(result, superseded_by), *_section_coverage(result, heading=False),
             Html(plan_line, gap=BLOCK_GAP)]
@@ -1734,7 +1772,7 @@ def render_student_pdf(result: ResultOut, *, superseded_by: str | None = None) -
         blocks += _section_insights(result, num())
     blocks += _section_subjects(result, num()) if result.subject_rollup else []
     blocks += _section_focus(result, num())
-    if len(result.history) >= 2:  # a trend needs two tests; no empty card otherwise
+    if len(_trend_tests(result)) >= 2:
         blocks += _chart_trend(result)
     if _mcq_paper(result):
         blocks += _chart_question_grid(result, num())
@@ -1786,7 +1824,7 @@ def denominator_line(cohort: CohortOut) -> str:
     )
     if cohort.processing:
         line += f", {cohort.processing} processing"
-    names = [*cohort.excluded.review, *cohort.excluded.failed, *cohort.excluded.processing]
+    names = [*cohort.excluded.review, *cohort.excluded.failed, *cohort.excluded.processing, *cohort.excluded.incomplete]
     line += f" - excluded: {', '.join(names)}" if names else " - excluded: none"
     return line
 
@@ -2017,7 +2055,7 @@ def _cohort_operations(cohort: CohortOut) -> list[Block]:
     ]
     limits = [
         "Marks are AI-assisted and provisional until faculty release each report.",
-        "Preparation ROI and projected gains are illustrative - weightage and effort coefficients are not calibrated.",
+        "Preparation ROI and projected gains are illustrative - chapter weights are measured; effort-response coefficients are not calibrated.",
         "Students in review, failed or still processing are excluded from every average and ranking above.",
     ]
     if cohort.mixed_rubrics:
@@ -2087,6 +2125,8 @@ def _page_excluded(cohort: CohortOut) -> str:
         parts.append(f"could not be read: {', '.join(ex.failed)}")
     if ex.processing:
         parts.append(f"still being read: {', '.join(ex.processing)}")
+    if ex.incomplete:
+        parts.append(f"incomplete attempts: {', '.join(ex.incomplete)}")
     return "; ".join(parts) or "every sheet in scope is counted"
 
 

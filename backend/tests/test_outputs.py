@@ -19,6 +19,15 @@ def _completed(upload, client) -> int:
     return sub["id"]
 
 
+def _released(upload, client) -> int:
+    sid = _completed(upload, client)
+    response = client.post(f"/api/results/{sid}/release", json={
+        "reviewer_name": "Dr Rao", "confirmations": ["key_checked", "hard_to_read_checked", "incomplete_attempt_ok"],
+    })
+    assert response.status_code == 200, response.text
+    return sid
+
+
 # --------------------------------------------------------------------------- #
 # Bundle
 # --------------------------------------------------------------------------- #
@@ -61,7 +70,7 @@ def test_bundle_respects_batch_and_rubric_filters(demo_data, client):
 # --------------------------------------------------------------------------- #
 def test_release_and_revoke_record_the_faculty_sign_off(client, upload, fake_ai):
     sid = _completed(upload, client)
-    released = client.post(f"/api/results/{sid}/release", json={"reviewer_name": "  Dr  Meera Rao ", "note": "Checked"})
+    released = client.post(f"/api/results/{sid}/release", json={"reviewer_name": "  Dr  Meera Rao ", "note": "Checked", "confirmations": ["key_checked"]})
     assert released.status_code == 200, released.text
     body = released.json()
     check_interface(body, "ReleaseInfo")
@@ -104,7 +113,7 @@ def test_release_validation_and_state_guards(client, upload, fake_ai):
 # Simulated WhatsApp delivery
 # --------------------------------------------------------------------------- #
 def test_delivery_is_never_sent_masks_the_recipient_and_issues_a_working_link(client, upload, fake_ai, db_session):
-    sid = _completed(upload, client)
+    sid = _released(upload, client)
     response = client.post("/api/deliveries", json={"submission_ids": [sid], "channel": "whatsapp", "recipient": PHONE})
     assert response.status_code == 200, response.text
     deliveries = response.json()
@@ -152,6 +161,10 @@ def test_simulate_mode_and_bulk_delivery_without_recipient(demo_data, client, mo
     monkeypatch.setenv("WHATSAPP_MODE", "simulate")
     client.post("/api/demo/seed")
     completed = [s["id"] for s in client.get("/api/submissions").json() if s["status"] == "COMPLETED"][:3]
+    for sid in completed:
+        assert client.post(f"/api/results/{sid}/release", json={
+            "reviewer_name": "Dr Rao", "confirmations": ["key_checked", "hard_to_read_checked", "incomplete_attempt_ok"],
+        }).status_code == 200
     response = client.post("/api/deliveries", json={"submission_ids": completed + completed[:1], "channel": "whatsapp"})
     assert response.status_code == 200, response.text
     deliveries = response.json()
@@ -161,7 +174,7 @@ def test_simulate_mode_and_bulk_delivery_without_recipient(demo_data, client, mo
 
 
 def test_delivery_validation(client, upload, fake_ai):
-    sid = _completed(upload, client)
+    sid = _released(upload, client)
     review = upload(filename="rohan_blurry.jpg").json()
 
     not_ready = client.post("/api/deliveries", json={"submission_ids": [sid, review["id"]], "channel": "whatsapp"})
@@ -190,7 +203,7 @@ def _token(url: str) -> str:
 def test_download_link_expires(client, upload, fake_ai, monkeypatch):
     import report_meta
 
-    sid = _completed(upload, client)
+    sid = _released(upload, client)
     url = client.post("/api/deliveries", json={"submission_ids": [sid], "channel": "whatsapp"}).json()[0]["download_url"]
     assert client.get(url).status_code == 200
 
@@ -205,7 +218,7 @@ def test_download_link_expires(client, upload, fake_ai, monkeypatch):
 def test_tampered_download_links_are_rejected(client, upload, fake_ai, monkeypatch, tamper):
     import report_meta
 
-    sid = _completed(upload, client)
+    sid = _released(upload, client)
     url = client.post("/api/deliveries", json={"submission_ids": [sid], "channel": "whatsapp"}).json()[0]["download_url"]
     token = _token(url)
     raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()

@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
-import { AlertTriangle, ChevronDown, Info, Plus, Trash2 } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { AlertTriangle, ChevronDown, ClipboardList, Info, Plus, Settings2, Trash2 } from "lucide-react";
+import { Notice, Panel, Segmented, Tag, buttonClass, field, label as uiLabel } from "@/components/ui";
 import type { MarkingPolicy, RubricContent, RubricQuestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AnswerKeyImport } from "./answer-key-import";
@@ -13,26 +14,30 @@ import {
   ANSWER_KEY_VIEW_THRESHOLD,
   MAX_PAPER_CODE,
   MAX_RUBRIC_QUESTIONS,
+  OPTION_LETTERS,
   STALE_AFTER_KEY,
+  acceptedLetters,
   blankQuestion,
   compareContents,
   isMcq,
+  mcqKeyMode,
   settledKeyWarning,
   totalMarks,
   validateContent,
 } from "./rubric-utils";
 
 /** Warnings shown before "Show all N". */
-const WARNINGS_SHOWN = 6;
+const WARNINGS_SHOWN = 5;
 /** Rows per "Show more" step of the full list on long papers. */
-const FULL_LIST_STEP = 20;
+const FULL_LIST_STEP = 5;
 
 type EditorView = "key" | "full";
 
-const fieldClass =
-  "block w-full min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+/** The shared field (44 px on phones); textareas grow with their rows. */
+const fieldClass = field;
+const areaClass = cn(field, "h-auto resize-y py-2 sm:h-auto");
 
-const labelClass = "mb-1 block text-xs font-medium text-slate-500";
+const labelClass = cn(uiLabel, "mb-1 block");
 
 function numberValue(value: number): number | "" {
   return Number.isFinite(value) ? value : "";
@@ -60,6 +65,17 @@ interface RubricDraftEditorProps {
   keyFile?: File | null;
   /** An answer-key file was applied with "Apply answer key from file" (or its Undo restored the earlier one). */
   onKeyFile?: (file: File | null) => void;
+  /**
+   * Open one question (a jump link from "Check the key"): its editor on the answer-key table, or its
+   * row in the full list. A new serial jumps again to the same question.
+   */
+  jump?: { question: number; serial: number } | null;
+  /**
+   * student: a student checking the key of their own solved paper. Only the answers show (the
+   * answer-key table, with question text and the answer when a row opens); the marking policy,
+   * question types, Bloom levels, mark steps, effort and the key's name stay staff tools.
+   */
+  audience?: "staff" | "student";
 }
 
 /**
@@ -76,21 +92,48 @@ export function RubricDraftEditor({
   baseline,
   keyFile,
   onKeyFile,
+  jump = null,
+  audience = "staff",
 }: RubricDraftEditorProps) {
   const ids = useId();
+  const student = audience === "student";
   const issues = validateContent(value);
   const diff = baseline ? compareContents(baseline, value) : null;
   // Keys set from a separate answer-key file are no longer the AI's draft.
   const [keyedFromFile, setKeyedFromFile] = useState<number[]>([]);
   const drafted = new Set(aiDrafted.filter((n) => !keyedFromFile.includes(n)));
-  // Long papers (a full NEET paper has 180 MCQs) open on the dense answer-key table.
-  const large = value.questions.length > ANSWER_KEY_VIEW_THRESHOLD;
+  // Long papers (a full NEET paper has 180 MCQs) open on the dense answer-key table; a student always
+  // reviews the key there.
+  const large = student || value.questions.length > ANSWER_KEY_VIEW_THRESHOLD;
   const [view, setView] = useState<EditorView>(large ? "key" : "full");
   const [editing, setEditing] = useState<number | null>(null);
   const [fullLimit, setFullLimit] = useState(FULL_LIST_STEP);
   const [allWarnings, setAllWarnings] = useState(false);
+  // A jump link: open that question (adjusted while rendering, not in an effect).
+  const [seenJump, setSeenJump] = useState(0);
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  if (jump && jump.serial !== seenJump) {
+    setSeenJump(jump.serial);
+    const index = value.questions.findIndex((q) => q.question === jump.question);
+    if (index >= 0) {
+      if (large) {
+        setView("key");
+        setEditing(index);
+      } else {
+        setFullLimit((limit) => Math.max(limit, index + 1));
+        setFocusIndex(index);
+      }
+    }
+  }
+  // Full list: bring the question's first field into view and focus it.
+  useEffect(() => {
+    if (focusIndex === null) return;
+    const el = document.getElementById(`${ids}-q${focusIndex}-num`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.focus({ preventScroll: true });
+  }, [focusIndex, seenJump, ids]);
   const showKey = large && view === "key";
-  const shownQuestions = large ? value.questions.slice(0, fullLimit) : value.questions;
+  const shownQuestions = value.questions.slice(0, fullLimit);
   // After a key import the draft's missing-key / validation warnings are stale (the live checks
   // above the table show what is still missing), as the server drops them for a key_file.
   const currentWarnings = keyedFromFile.length ? warnings.filter((w) => !STALE_AFTER_KEY.test(w)) : warnings;
@@ -119,11 +162,23 @@ export function RubricDraftEditor({
     onChange({ ...value, questions: [...value.questions, blankQuestion(value.questions, value.subject)] });
     // On the answer-key table, open the new question's editor; on a long full list, show it.
     if (showKey) setEditing(value.questions.length);
-    else if (large) setFullLimit(value.questions.length + 1);
+    else setFullLimit(value.questions.length + 1);
   }
 
   function questionRow(index: number) {
     const q = value.questions[index];
+    if (student) {
+      return (
+        <StudentQuestionRow
+          key={index}
+          idPrefix={`${ids}-q${index}`}
+          question={q}
+          problems={issues.byIndex[index] ?? []}
+          disabled={disabled}
+          onChange={(patch) => update(index, patch)}
+        />
+      );
+    }
     return (
       <QuestionRow
         key={index}
@@ -141,72 +196,76 @@ export function RubricDraftEditor({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="sm:col-span-2">
-          <label htmlFor={`${ids}-name`} className={labelClass}>
-            Answer key name
-          </label>
-          <input
-            id={`${ids}-name`}
-            className={fieldClass}
-            value={value.name}
-            maxLength={200}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...value, name: e.target.value })}
-            placeholder="e.g. NEET Mock-08 · Genetics"
-          />
+    <Panel title={student ? "Check Answers" : "Answer Key Editor"} icon={ClipboardList} bodyClassName="space-y-4">
+      {student ? null : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="sm:col-span-2">
+            <label htmlFor={`${ids}-name`} className={labelClass}>
+              Answer key name
+            </label>
+            <input
+              id={`${ids}-name`}
+              className={fieldClass}
+              value={value.name}
+              maxLength={200}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, name: e.target.value })}
+              placeholder="e.g. NEET Mock-08, Genetics"
+            />
+          </div>
+          <div>
+            <label htmlFor={`${ids}-subject`} className={labelClass}>
+              Subject <span className="normal-case text-fg-muted">(optional)</span>
+            </label>
+            <input
+              id={`${ids}-subject`}
+              className={fieldClass}
+              value={value.subject}
+              maxLength={100}
+              disabled={disabled}
+              onChange={(e) => onChange({ ...value, subject: e.target.value })}
+              placeholder="Biology / Mixed"
+            />
+          </div>
+          <div>
+            <label htmlFor={`${ids}-paper-code`} className={labelClass}>
+              Paper code / set <span className="normal-case text-fg-muted">(optional)</span>
+            </label>
+            <input
+              id={`${ids}-paper-code`}
+              className={fieldClass}
+              value={value.paper_code ?? ""}
+              maxLength={MAX_PAPER_CODE}
+              disabled={disabled}
+              aria-describedby={`${ids}-paper-code-hint`}
+              onChange={(e) => {
+                const next: RubricContent = { ...value, paper_code: e.target.value };
+                if (!e.target.value) delete next.paper_code;
+                onChange(next);
+              }}
+              placeholder="e.g. Code A, Set 2"
+            />
+            <p id={`${ids}-paper-code-hint`} className="sr-only">
+              Printed papers of another code or set are flagged at intake.
+            </p>
+          </div>
         </div>
-        <div>
-          <label htmlFor={`${ids}-subject`} className={labelClass}>
-            Subject <span className="normal-case text-slate-400">(blank = from questions)</span>
-          </label>
-          <input
-            id={`${ids}-subject`}
-            className={fieldClass}
-            value={value.subject}
-            maxLength={100}
-            disabled={disabled}
-            onChange={(e) => onChange({ ...value, subject: e.target.value })}
-            placeholder="Biology / Mixed"
-          />
-        </div>
-        <div>
-          <label htmlFor={`${ids}-paper-code`} className={labelClass}>
-            Paper code / set <span className="normal-case text-slate-400">(optional)</span>
-          </label>
-          <input
-            id={`${ids}-paper-code`}
-            className={fieldClass}
-            value={value.paper_code ?? ""}
-            maxLength={MAX_PAPER_CODE}
-            disabled={disabled}
-            aria-describedby={`${ids}-paper-code-hint`}
-            onChange={(e) => {
-              const next: RubricContent = { ...value, paper_code: e.target.value };
-              if (!e.target.value) delete next.paper_code;
-              onChange(next);
-            }}
-            placeholder="e.g. Code A, Set 2"
-          />
-          <p id={`${ids}-paper-code-hint`} className="sr-only">
-            Printed papers of another code or set are flagged at intake.
-          </p>
-        </div>
-      </div>
+      )}
 
-      <MarkingPolicyFields
-        value={value.marking_policy}
-        disabled={disabled}
-        onChange={(policy) => {
-          const next: RubricContent = { ...value };
-          if (policy) next.marking_policy = policy;
-          else delete next.marking_policy;
-          onChange(next);
-        }}
-      />
+      {student ? null : (
+        <MarkingPolicyFields
+          value={value.marking_policy}
+          disabled={disabled}
+          onChange={(policy) => {
+            const next: RubricContent = { ...value };
+            if (policy) next.marking_policy = policy;
+            else delete next.marking_policy;
+            onChange(next);
+          }}
+        />
+      )}
 
-      {hasMcqs ? (
+      {hasMcqs && !student ? (
         <AnswerKeyImport
           value={value}
           onChange={onChange}
@@ -219,19 +278,19 @@ export function RubricDraftEditor({
       ) : null}
 
       {currentWarnings.length > 0 ? (
-        <div className={cn("border-l-2 pl-3", openWarnings > 0 ? "border-amber-500" : "border-slate-300")}>
+        <Notice tone={openWarnings > 0 ? "warn" : "info"}>
           <ul className="space-y-1 text-sm">
             {shownWarnings.map((w, i) =>
               w.settled ? (
-                <li key={i} className="flex items-start gap-2 text-slate-600">
-                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                <li key={i} className="flex items-start gap-2 text-fg-muted">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
                   <span className="min-w-0 break-words">
-                    {w.text} <span className="text-xs font-medium text-lime-700">Now set in the draft.</span>
+                    {w.text} <span className="text-xs font-medium text-success">Now set in the draft.</span>
                   </span>
                 </li>
               ) : (
-                <li key={i} className="flex items-start gap-2 text-amber-900">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+                <li key={i} className="flex items-start gap-2 text-warning">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn-500" aria-hidden />
                   <span className="min-w-0 break-words">{w.text}</span>
                 </li>
               ),
@@ -242,56 +301,41 @@ export function RubricDraftEditor({
               type="button"
               onClick={() => setAllWarnings((v) => !v)}
               aria-expanded={allWarnings}
-              className="mt-1 inline-flex items-center gap-1 rounded text-xs font-medium text-amber-900 underline underline-offset-2 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
+              className="mt-1 inline-flex min-h-11 items-center gap-1 rounded-tag sm:min-h-0 text-xs font-medium text-warning underline underline-offset-2 hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               {allWarnings ? "Show fewer" : `Show all ${currentWarnings.length}`}
             </button>
           ) : null}
-        </div>
+        </Notice>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
-        <span>
-          <span className="font-semibold tabular-nums text-slate-700">{value.questions.length}</span> questions ·{" "}
-          <span className="font-semibold tabular-nums text-slate-700">{totalMarks(value)}</span> marks
-        </span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-fg-muted">
+        <div className="flex min-w-0 items-center gap-4">
+          <span><strong className="block text-figure font-extrabold text-heading">{value.questions.length}</strong>Questions</span>
+          <span><strong className="block text-figure font-extrabold text-heading">{totalMarks(value)}</strong>Total Marks</span>
+        </div>
         {drafted.size > 0 ? (
-          <span className="inline-flex items-center gap-1 text-slate-600">
-            {drafted.size} AI-drafted answer {drafted.size === 1 ? "key" : "keys"}: teacher review pending
+          <span className="inline-flex items-center gap-1 text-fg-muted">
+            {drafted.size} drafted {drafted.size === 1 ? "answer" : "answers"}: {student ? "check against your paper" : "needs teacher check"}
           </span>
         ) : null}
         {diff ? (
           <span>
-            {diff.changed.length} changed · {diff.added.length} added · {diff.removed.length} removed
+            {diff.changed.length} changed, {diff.added.length} added, {diff.removed.length} removed
           </span>
         ) : null}
       </div>
 
-      {large ? (
-        <div role="radiogroup" aria-label="Draft view" className="inline-flex rounded-md border border-slate-300 bg-white p-0.5">
-          {VIEW_OPTIONS.map((option) => {
-            const active = view === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => {
-                  setView(option.value);
-                  setEditing(null);
-                }}
-                className={cn(
-                  "inline-flex h-8 items-center rounded-sm px-3 text-xs font-medium transition-colors duration-150",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan",
-                  active ? "bg-brand-navy text-white" : "text-slate-600 hover:bg-slate-50 hover:text-brand-navy",
-                )}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
+      {large && !student ? (
+        <Segmented<EditorView>
+          label="Draft view"
+          value={view}
+          onChange={(next) => {
+            setView(next);
+            setEditing(null);
+          }}
+          options={VIEW_OPTIONS}
+        />
       ) : null}
 
       {showKey ? (
@@ -304,12 +348,13 @@ export function RubricDraftEditor({
           editing={editing !== null && editing < value.questions.length ? editing : null}
           onEdit={setEditing}
           renderEditor={(index) => <ol>{questionRow(index)}</ol>}
+          student={student}
         />
       ) : (
         <>
           {/* Column header (desktop) */}
           <div
-            className="hidden grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_4.5rem_4.5rem_2.25rem] gap-2 px-3 text-xs font-medium text-slate-500 lg:grid"
+            className="hidden grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_4.5rem_4.5rem_2.25rem] gap-2 rounded-t-control bg-table-head px-3 py-2 text-xs font-bold text-table-head-foreground lg:grid"
             aria-hidden
           >
             <span>Q #</span>
@@ -317,17 +362,17 @@ export function RubricDraftEditor({
             <span>Subject</span>
             <span>Chapter</span>
             <span>Marks</span>
-            <span>Effort h</span>
+            <span>Study hours</span>
             <span />
           </div>
 
-          <ol className="space-y-3">{shownQuestions.map((_, index) => questionRow(index))}</ol>
+          <ol className="divide-y divide-border-soft border-y border-border-soft">{shownQuestions.map((_, index) => questionRow(index))}</ol>
 
-          {large && fullLimit < value.questions.length ? (
+          {fullLimit < value.questions.length ? (
             <button
               type="button"
               onClick={() => setFullLimit((n) => n + FULL_LIST_STEP)}
-              className="inline-flex h-8 items-center rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-brand-navy hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
+              className={buttonClass("secondary", "sm")}
             >
               Show {Math.min(FULL_LIST_STEP, value.questions.length - fullLimit)} more (
               {value.questions.length - fullLimit} not shown)
@@ -337,28 +382,32 @@ export function RubricDraftEditor({
       )}
 
       {diff && diff.removed.length > 0 ? (
-        <p className="text-xs text-rose-700">Removed from the previous version: {diff.removed.map((n) => `Q${n}`).join(", ")}</p>
+        <p className="text-xs text-danger">Removed from the previous version: {diff.removed.map((n) => `Q${n}`).join(", ")}</p>
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={add}
-          disabled={disabled || value.questions.length >= MAX_RUBRIC_QUESTIONS}
-          className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-brand-navy transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-50"
-        >
-          <Plus className="h-4 w-4" aria-hidden />
-          Add question
-        </button>
+        {student ? null : (
+          <button
+            type="button"
+            onClick={add}
+            disabled={disabled || value.questions.length >= MAX_RUBRIC_QUESTIONS}
+            className={buttonClass("secondary", "md")}
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            Add question
+          </button>
+        )}
         {issues.count > 0 ? (
-          <p className="text-xs text-rose-700" role="status">
-            {issues.general.join(" ")} {Object.keys(issues.byIndex).length > 0 ? `${Object.keys(issues.byIndex).length} question(s) need fixing.` : ""}
+          <p className="text-xs text-danger" role="status">
+            {issues.general.join(" ")} {Object.keys(issues.byIndex).length === 1 ? "1 question needs fixing." : Object.keys(issues.byIndex).length > 1 ? `${Object.keys(issues.byIndex).length} questions need fixing.` : ""}
           </p>
         ) : (
-          <p className="text-xs text-lime-700">Every question has a topic, marks, criteria and an expected answer.</p>
+          <p className="text-xs text-success">
+            {student ? "Every question has an answer and marks." : "Every question has a topic, marks, criteria and an expected answer."}
+          </p>
         )}
       </div>
-    </div>
+    </Panel>
   );
 }
 
@@ -390,8 +439,8 @@ function QuestionRow({
   return (
     <li
       className={cn(
-        "rounded-md border bg-white p-3",
-        problems.length ? "border-rose-200" : changeTag ? "border-amber-300" : "border-slate-200",
+        "border-l-2 py-3 pl-3",
+        problems.length ? "border-bad-600" : changeTag ? "border-warn-500" : "border-transparent",
       )}
     >
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[4.5rem_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_4.5rem_4.5rem_2.25rem] lg:items-end">
@@ -470,7 +519,7 @@ function QuestionRow({
         </div>
         <div>
           <label htmlFor={`${idPrefix}-effort`} className={cn(labelClass, "lg:sr-only")}>
-            Effort h
+            Study hours
           </label>
           <input
             id={`${idPrefix}-effort`}
@@ -490,7 +539,7 @@ function QuestionRow({
               type="button"
               onClick={onRemove}
               disabled={disabled}
-              className="rounded-md p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan disabled:opacity-50"
+              className="inline-grid size-11 shrink-0 place-items-center rounded-control p-2 text-fg-muted hover:bg-danger-soft hover:text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:opacity-50 sm:size-8"
               aria-label={`Remove question ${Number.isFinite(q.question) ? q.question : ""}`}
             >
               <Trash2 className="h-4 w-4" aria-hidden />
@@ -507,7 +556,7 @@ function QuestionRow({
           <textarea
             id={`${idPrefix}-prompt`}
             rows={2}
-            className={cn(fieldClass, "resize-y")}
+            className={areaClass}
             value={q.prompt ?? ""}
             maxLength={5000}
             disabled={disabled}
@@ -518,14 +567,14 @@ function QuestionRow({
         <div>
           <label htmlFor={`${idPrefix}-criteria`} className={labelClass}>
             Criteria{" "}
-            <span className="normal-case text-slate-400">
+            <span className="normal-case text-fg-muted">
               (one per line{mcq || q.marking_scheme?.length ? "; optional - generated when blank" : ""})
             </span>
           </label>
           <textarea
             id={`${idPrefix}-criteria`}
             rows={2}
-            className={cn(fieldClass, "resize-y")}
+            className={areaClass}
             value={criteriaText}
             disabled={disabled}
             onChange={(e) => onChange({ grading_criteria: e.target.value.split("\n") })}
@@ -534,11 +583,18 @@ function QuestionRow({
         </div>
       </div>
 
-      <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-2.5">
-        <div className="grid gap-2 sm:grid-cols-3">
+      <div className="mt-3 border-t border-border-soft pt-3">
+        <div className="max-w-xs">
           <QuestionTypeField idPrefix={idPrefix} question={q} disabled={disabled} onChange={onChange} />
-          <BloomField idPrefix={idPrefix} question={q} disabled={disabled} onChange={onChange} />
         </div>
+        <details className="mt-2 rounded-control border border-border bg-surface px-3">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-heading">
+            <Settings2 className="size-4 shrink-0 text-kpi-icon" aria-hidden />Advanced Question Options
+          </summary>
+          <div className="grid gap-2 pb-3 sm:grid-cols-2">
+          <BloomField idPrefix={idPrefix} question={q} disabled={disabled} onChange={onChange} />
+          </div>
+        </details>
         <div className="mt-2">
           <QuestionMarkingFields idPrefix={idPrefix} question={q} policy={policy} disabled={disabled} onChange={onChange} />
         </div>
@@ -550,19 +606,19 @@ function QuestionRow({
           onClick={() => setShowAnswer((v) => !v)}
           aria-expanded={showAnswer}
           aria-controls={`${idPrefix}-answer-panel`}
-          className="inline-flex items-center gap-1 rounded text-xs font-medium text-slate-600 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
+          className="inline-flex min-h-11 flex-wrap items-center gap-1 rounded-tag text-xs font-medium text-fg-muted hover:text-heading focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:min-h-0"
         >
           <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", showAnswer && "rotate-180")} aria-hidden />
           Expected answer{mcq ? " (optional for MCQs)" : ""}
           {aiDrafted ? (
-            <span className="ml-1.5 inline-flex items-center gap-1 rounded-sm bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+            <Tag tone="info" className="ml-1.5">
               Draft - teacher review pending
-            </span>
+            </Tag>
           ) : null}
           {changeTag ? (
-            <span className="ml-1.5 rounded-sm bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+            <Tag tone="warn" className="ml-1.5">
               {changeTag}
-            </span>
+            </Tag>
           ) : null}
         </button>
         <div id={`${idPrefix}-answer-panel`} hidden={!showAnswer} className="mt-1.5">
@@ -572,7 +628,7 @@ function QuestionRow({
           <textarea
             id={`${idPrefix}-answer`}
             rows={3}
-            className={cn(fieldClass, "resize-y", aiDrafted && "border-slate-300 bg-slate-50")}
+            className={cn(areaClass, aiDrafted && "border-border-strong bg-canvas")}
             value={q.expected_answer}
             maxLength={10000}
             disabled={disabled}
@@ -583,8 +639,98 @@ function QuestionRow({
       </div>
 
       {problems.length > 0 ? (
-        <p className="mt-2 text-xs text-rose-700">Needs: {problems.join(" · ")}</p>
+        <p className="mt-2 text-xs text-danger">Needs: {problems.join(", ")}</p>
       ) : null}
+    </li>
+  );
+}
+
+/**
+ * A student's view of one question of the key: the question as read, then its answer. An MCQ's
+ * answer is chosen in the table above (a letter, several accepted options or a bonus); several
+ * accepted options are ticked here. A written question shows its marks and model answer.
+ */
+function StudentQuestionRow({
+  idPrefix,
+  question: q,
+  problems,
+  disabled,
+  onChange,
+}: {
+  idPrefix: string;
+  question: RubricQuestion;
+  problems: string[];
+  disabled?: boolean;
+  onChange: (patch: Partial<RubricQuestion>) => void;
+}) {
+  const mcq = isMcq(q);
+  const several = mcq && mcqKeyMode(q) === "several";
+  const accepted = new Set(acceptedLetters(q));
+  const letters = (q.options && q.options.length >= 2 ? OPTION_LETTERS.slice(0, q.options.length) : OPTION_LETTERS.slice(0, 4)) as readonly string[];
+  return (
+    <li className="space-y-3">
+      {q.prompt ? <p className="whitespace-pre-line text-sm text-fg">{q.prompt}</p> : null}
+      {several ? (
+        <fieldset>
+          <legend className={labelClass}>Accepted options (any one earns full marks)</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {letters.map((letter) => (
+              <label key={letter} className="inline-flex min-h-11 items-center gap-2 text-sm text-fg sm:min-h-0">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={accepted.has(letter)}
+                  disabled={disabled}
+                  onChange={(e) => {
+                    const next = new Set(accepted);
+                    if (e.target.checked) next.add(letter);
+                    else next.delete(letter);
+                    onChange({ accepted_options: letters.filter((l) => next.has(l)) });
+                  }}
+                />
+                {letter}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+      {mcq ? null : (
+        <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
+          <div>
+            <label htmlFor={`${idPrefix}-marks`} className={labelClass}>
+              Marks
+            </label>
+            <input
+              id={`${idPrefix}-marks`}
+              type="number"
+              min={0.5}
+              step={0.5}
+              className={fieldClass}
+              value={numberValue(q.max_marks)}
+              disabled={disabled}
+              onChange={(e) => onChange({ max_marks: parseNumber(e.target.value) })}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${idPrefix}-answer`} className={labelClass}>
+              Model answer
+            </label>
+            <textarea
+              id={`${idPrefix}-answer`}
+              rows={3}
+              className={areaClass}
+              value={q.expected_answer}
+              maxLength={10000}
+              disabled={disabled}
+              onChange={(e) => onChange({ expected_answer: e.target.value })}
+            />
+          </div>
+        </div>
+      )}
+      {mcq && !several && !q.prompt ? (
+        <p className="text-sm text-fg-muted">Choose the answer in the table above.</p>
+      ) : null}
+      {problems.length > 0 ? <p className="text-xs text-danger">Needs: {problems.join(", ")}</p> : null}
     </li>
   );
 }

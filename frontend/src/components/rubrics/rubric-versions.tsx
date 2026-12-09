@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { ChevronDown, Loader2 } from "lucide-react";
+import { ChevronDown, History, Loader2 } from "lucide-react";
 import { btnPrimary, btnSecondary, Dialog, fieldClass, type ToastMessage } from "@/components/cohort/dialog";
+import { Notice, Tag } from "@/components/ui";
 import {
   createRubricVersion,
   errorMessage,
@@ -195,41 +196,43 @@ export function RubricVersionsPanel({
   const family = selected && rubrics ? lineage(selected, rubrics) : [];
 
   return (
-    <section aria-labelledby={`${ids}-title`} className="min-w-0 rounded-md border border-slate-200 bg-white">
+    <section aria-labelledby={`${ids}-title`} className="min-w-0 border-y border-line-soft">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={`${ids}-panel`}
-        className="flex w-full items-start justify-between gap-3 rounded-md px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan sm:px-5"
+        className="flex min-h-11 w-full cursor-pointer items-start justify-between gap-3 rounded-control py-3 text-left transition-colors duration-150 hover:text-primary focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
-        <span className="flex min-w-0 items-start gap-3">
+        <span className="flex min-w-0 items-start gap-2">
+          <History className="mt-px size-5 shrink-0 text-kpi-icon" strokeWidth={1.75} aria-hidden />
           <span className="min-w-0">
-            <span id={`${ids}-title`} className="block text-base font-semibold text-brand-navy">
-              Answer keys used · edit &amp; re-grade
+            <span id={`${ids}-title`} className="block text-base font-bold tracking-[-0.02em] text-heading">
+              Answer Keys Used · Edit and Re-grade
             </span>
-            <span className="mt-0.5 block text-xs text-slate-500">
-              Fix the answer key or marks, save it as the next version and re-grade every report from the saved
-              reading of its sheet (no sheet is read again).
+            <span className="mt-0.5 block text-dense text-fg-muted">
+              Fix the key or marks, save the next version and re-grade every report from the saved reading of its
+              sheet · No sheet is read again
             </span>
           </span>
         </span>
-        <ChevronDown className={cn("mt-1 h-4 w-4 shrink-0 text-slate-500", open && "rotate-180")} aria-hidden />
+        <ChevronDown
+          className={cn("mt-1 size-4 shrink-0 text-kpi-icon transition-transform duration-150 motion-reduce:transition-none", open && "rotate-180")}
+          aria-hidden
+        />
       </button>
 
-      <div id={`${ids}-panel`} hidden={!open} className="space-y-5 border-t border-slate-200 p-4 sm:p-5">
+      <div id={`${ids}-panel`} hidden={!open} className="space-y-5 border-t border-line-soft py-4">
         {!rubrics ? (
           loadError ? (
-            <p role="alert" className="text-sm text-rose-700">
-              Could not load the answer keys: {loadError}
-            </p>
+            <Notice tone="bad">Could not load the answer keys: {loadError}</Notice>
           ) : (
-            <p className="flex items-center gap-2 text-sm text-slate-500">
+            <p className="flex items-center gap-2 text-sm text-fg-muted">
               <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden /> Loading answer keys…
             </p>
           )
         ) : rubrics.length === 0 || !selected || !editing ? (
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-fg-muted">
             No answer keys yet. Every intake brings its own: add the question paper or answer key with the sheets on
             the intake page.
           </p>
@@ -237,7 +240,7 @@ export function RubricVersionsPanel({
           <>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <div className="space-y-1.5">
-                <label htmlFor={`${ids}-rubric`} className="text-sm font-medium text-slate-700">
+                <label htmlFor={`${ids}-rubric`} className="text-dense font-bold text-ink-800">
                   Answer key to revise
                 </label>
                 <select
@@ -253,30 +256,31 @@ export function RubricVersionsPanel({
                     </option>
                   ))}
                 </select>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-fg-muted">
                   {rubricStatusLabel(selected.status)}
                   {selected.rubric_hash ? (
                     <span className="font-mono" title={`Answer key fingerprint (SHA-256) ${selected.rubric_hash}`}>
-                      {" "}
-                      · {selected.rubric_hash.slice(0, 10)}…
+                      , {selected.rubric_hash.slice(0, 10)}…
                     </span>
                   ) : null}
                 </p>
               </div>
               {family.length > 0 ? (
                 <div className="space-y-1.5">
-                  <p className="text-sm font-medium text-slate-700">
-                    Version history
-                  </p>
-                  <ol className="space-y-1 text-xs">
+                  <p className="text-dense font-bold text-ink-800">Version History</p>
+                  <ol className="divide-y divide-line-soft rounded-control border border-line-soft bg-surface text-xs">
                     {family.map((r) => (
-                      <li key={r.id} className={cn("flex flex-wrap items-baseline gap-x-2", r.id === selected.id && "font-semibold")}>
-                        <span className="text-brand-navy">{versionLabel(r.version)}</span>
-                        <span className="tabular-nums text-slate-500">{formatDate(r.created_at)}</span>
-                        <span className={r.status === "FACULTY_APPROVED" ? "text-lime-700" : "text-slate-600"}>
+                      <li
+                        key={r.id}
+                        aria-current={r.id === selected.id ? "true" : undefined}
+                        className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5", r.id === selected.id && "bg-accent-50 font-semibold")}
+                      >
+                        <span className="text-heading">{versionLabel(r.version)}</span>
+                        <span className="tabular-nums text-fg-muted">{formatDate(r.created_at)}</span>
+                        <Tag tone={r.status === "FACULTY_APPROVED" ? "ok" : "neutral"}>
                           {r.status === "FACULTY_APPROVED" ? "approved" : "draft"}
-                        </span>
-                        {r.change_note ? <span className="font-normal text-slate-500">- {r.change_note}</span> : null}
+                        </Tag>
+                        {r.change_note ? <span className="font-normal text-fg-muted">- {r.change_note}</span> : null}
                       </li>
                     ))}
                   </ol>
@@ -291,7 +295,7 @@ export function RubricVersionsPanel({
               onApply={(next, mode) => {
                 setContent(next);
                 if (!changeNote.trim()) {
-                  setChangeNote(mode === "ai" ? "Bloom levels (AI-suggested)" : "Bloom levels (heuristic-suggested)");
+                  setChangeNote(mode === "ai" ? "Bloom levels (suggested)" : "Bloom levels (rule-based suggestion)");
                 }
               }}
             />
@@ -305,8 +309,8 @@ export function RubricVersionsPanel({
             />
 
             <div className="space-y-1.5">
-              <label htmlFor={`${ids}-note`} className="text-sm font-medium text-slate-700">
-                Change note <span className="font-normal text-slate-400">(kept with the version for audit)</span>
+              <label htmlFor={`${ids}-note`} className="text-dense font-bold text-ink-800">
+                Change note <span className="font-normal text-fg-muted">(kept with the version for audit)</span>
               </label>
               <input
                 id={`${ids}-note`}
@@ -314,7 +318,7 @@ export function RubricVersionsPanel({
                 maxLength={500}
                 disabled={saving}
                 onChange={(e) => setChangeNote(e.target.value)}
-                placeholder="e.g. Q2: accept 'semi-dominance' as incomplete dominance; Q3 marks 4 → 5"
+                placeholder="e.g. Q2: accept 'semi-dominance' as incomplete dominance; Q3 marks 4 to 5"
                 className={fieldClass}
               />
             </div>
@@ -322,8 +326,8 @@ export function RubricVersionsPanel({
             {/* Preview of what re-grading will do */}
             <div
               className={cn(
-                "rounded-md border border-slate-200 px-4 py-3 text-sm",
-                anyChange ? "text-slate-700" : "text-slate-500",
+                "rounded-control border-l-[3px] px-3 py-2.5 text-sm",
+                anyChange ? "border-l-notice-info bg-panel-info text-fg" : "border-l-line-strong bg-sunken text-fg-muted",
               )}
               aria-live="polite"
             >
@@ -331,40 +335,34 @@ export function RubricVersionsPanel({
                 <p>No changes yet. Edit a question above to see what re-grading will do.</p>
               ) : (
                 <>
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-brand-navy">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-bold text-heading">
                     {students !== null
                       ? `${plural(students, "report")} will be re-graded from the saved reading of each sheet`
                       : "Every completed report on this answer key will be re-graded from the saved reading of its sheet"}
-                    <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">
-                      No sheet read again
-                    </span>
+                    <Tag tone="info">No sheet read again</Tag>
                   </p>
                   {diff ? (
-                    <p className="mt-1 text-xs text-slate-600">
-                      Questions added: {questionList(diff.added)} · removed: {questionList(diff.removed)} · changed:{" "}
+                    <p className="mt-1 text-xs text-fg-muted">
+                      Questions added: {questionList(diff.added)}; removed: {questionList(diff.removed)}; changed:{" "}
                       {questionList(diff.changed)}
-                      {policyChanged ? " · marking policy changed (every question re-graded)" : ""}
-                      {paperCodeChanged ? ` · paper code / set: ${paperCodeOf(baseline) || "none"} → ${paperCodeOf(normalized) || "none"}` : ""}
+                      {policyChanged ? "; marking policy changed (every question re-graded)" : ""}
+                      {paperCodeChanged ? `; paper code or set: ${paperCodeOf(baseline) || "none"} to ${paperCodeOf(normalized) || "none"}` : ""}
                     </p>
                   ) : null}
                   {diff && !diff.reusable ? (
-                    <p className="mt-1 text-xs text-amber-800">
+                    <p className="mt-1 text-xs text-warn-700">
                       Question numbers differ from {versionLabel(selected.version)}: the saved reading of each sheet is
                       matched by question number, so added questions have no answer until the sheet is uploaded again.
                     </p>
                   ) : null}
                   {current?.error ? (
-                    <p className="mt-1 text-xs text-slate-500">Cost estimate unavailable: {current.error}</p>
+                    <p className="mt-1 text-xs text-fg-muted">Cost estimate unavailable: {current.error}</p>
                   ) : null}
                 </>
               )}
             </div>
 
-            {saveError ? (
-              <p role="alert" className="border-l-2 border-rose-600 pl-3 text-sm text-rose-800">
-                {saveError}
-              </p>
-            ) : null}
+            {saveError ? <Notice tone="bad">{saveError}</Notice> : null}
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
               <button
@@ -412,34 +410,34 @@ export function RubricVersionsPanel({
       >
         {est ? (
           <div className="space-y-3 text-sm">
-            <dl className="grid grid-cols-2 divide-slate-200 overflow-hidden rounded-md border border-slate-200 sm:grid-cols-4 sm:divide-x">
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
-                ["Students", String(est.students), `${est.live_students} uploaded · ${est.demo_students} sample`],
-                ["AI grading calls", String(est.evaluation_calls), "one per uploaded sheet"],
+                ["Students", String(est.students), `${est.live_students} uploaded, ${est.demo_students} sample`],
+                ["Grading calls", String(est.evaluation_calls), "one per uploaded sheet"],
                 ["Sheets read again", String(est.ocr_calls), "saved reading reused"],
                 ["Estimated cost", inr(est.estimated_cost_inr), `${inr(est.estimated_cost_per_student_inr)} per student`],
               ].map(([label, value, hint]) => (
-                <div key={label} className="border-b border-slate-200 px-3 py-2 sm:border-b-0">
-                  <dt className="text-xs text-slate-500">{label}</dt>
-                  <dd className="text-base font-semibold tabular-nums text-brand-navy">{value}</dd>
-                  <dd className="text-xs text-slate-500">{hint}</dd>
+                <div key={label} className="rounded-panel border border-accent-50 bg-kpi px-2.5 py-2 text-center">
+                  <dt className="text-xs font-bold text-heading">{label}</dt>
+                  <dd className="my-0.5 text-xl font-extrabold tracking-[-0.04em] tabular-nums text-heading">{value}</dd>
+                  <dd className="text-xs text-fg-muted">{hint}</dd>
                 </div>
               ))}
             </dl>
-            {est.basis ? <p className="text-xs text-slate-500">Basis: {est.basis}</p> : null}
+            {est.basis ? <p className="text-xs text-fg-muted">Basis: {est.basis}</p> : null}
             {est.demo_students > 0 ? (
-              <p className="text-xs text-slate-500">
-                Sample (demo) sheets are re-graded without an AI call, so they add no cost.
+              <p className="text-xs text-fg-muted">
+                Sample sheets are re-graded without a grading call, so they add no cost.
               </p>
             ) : null}
             {est.students === 0 ? (
-              <p className="border-l-2 border-amber-500 pl-3 text-xs text-amber-900">
+              <Notice tone="warn">
                 No completed report uses this answer key yet - the new version is saved and nothing is re-graded.
-              </p>
+              </Notice>
             ) : null}
           </div>
         ) : (
-          <div className="space-y-2 text-sm text-slate-600">
+          <div className="space-y-2 text-sm text-fg-muted">
             <p>
               {current?.error
                 ? `The cost estimate could not be loaded (${current.error}).`
@@ -449,9 +447,9 @@ export function RubricVersionsPanel({
           </div>
         )}
         {saveError ? (
-          <p role="alert" className="mt-3 border-l-2 border-rose-600 pl-3 text-sm text-rose-800">
+          <Notice tone="bad" className="mt-3">
             {saveError}
-          </p>
+          </Notice>
         ) : null}
       </Dialog>
     </section>

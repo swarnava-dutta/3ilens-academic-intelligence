@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { Upload } from "lucide-react";
+import { FolderOpen, Upload } from "lucide-react";
+import { btn } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { ACCEPT_ATTR } from "../format";
 import { collectFromDrop, collectFromInput, type PickedFile } from "./collect";
@@ -75,30 +76,29 @@ export function DropZone({
 
   const prompt = dragActive
     ? batch
-      ? "Drop to stage the files / folder"
+      ? "Drop to stage the files or the folder"
       : "Drop to attach the answer sheet"
     : batch
-      ? "Drag & drop answer sheets or a whole folder"
+      ? "Drop answer sheets or a whole folder here"
       : hasFile
         ? "Drop or click to replace the file"
-        : "Drag & drop the answer sheet here";
+        : "Drop the answer sheet here";
 
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <label
         onDragEnter={(e) => handleDrag(e, true)}
         onDragOver={(e) => handleDrag(e, true)}
         onDragLeave={(e) => handleDrag(e, false)}
         onDrop={handleDrop}
         className={cn(
-          "group relative flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-6 text-center transition-colors duration-150",
-          batch ? "min-h-40" : "min-h-44",
-          "has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand-cyan has-[input:focus-visible]:ring-offset-2",
+          "group relative flex min-h-48 cursor-pointer flex-col items-center justify-center gap-2 rounded-panel border-2 border-dashed px-4 py-6 text-center transition-colors duration-150",
+          "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-focus",
           dragActive
-            ? "border-brand-cyan bg-brand-cyan-50"
+            ? "border-primary bg-primary-soft"
             : error
-              ? "border-rose-400 bg-white hover:border-rose-500"
-              : "border-slate-300 bg-slate-50 hover:border-brand-cyan",
+              ? "border-danger bg-danger-soft"
+              : "border-kpi-icon/45 bg-panel-info hover:border-primary hover:bg-primary-soft",
           (disabled || reading) && "pointer-events-none opacity-60",
         )}
       >
@@ -108,7 +108,7 @@ export function DropZone({
           accept={ACCEPT_ATTR}
           multiple={batch}
           className="sr-only"
-          disabled={disabled}
+          disabled={disabled || reading}
           aria-describedby={hintId}
           onChange={(e) => {
             const files = collectFromInput(e.target.files);
@@ -117,24 +117,21 @@ export function DropZone({
             if (files.length) onFiles(files, { hadFolder: false, fromDrop: false });
           }}
         />
-        <Upload className={cn("h-5 w-5", dragActive ? "text-brand-cyan-600" : "text-slate-400")} aria-hidden />
-        <span className="space-y-1">
-          <span className="block text-[15px] font-medium text-brand-navy">{reading ? "Reading the folder…" : prompt}</span>
-          <span className="block text-sm text-slate-500">
-            or{" "}
-            <span className="font-medium text-brand-cyan-600 underline underline-offset-2">
-              {batch ? "choose files" : "browse your files"}
-            </span>{" "}
-            · PDF, image or Word{voiceEnabled ? " - or a voice answer" : ""}
+        <Upload
+          className={cn("size-8 shrink-0", dragActive ? "text-primary" : "text-kpi-icon")}
+          strokeWidth={1.75}
+          aria-hidden
+        />
+        <span className="mx-auto block max-w-[28ch] text-balance text-sm font-semibold text-heading">{reading ? "Reading the folder…" : prompt}</span>
+        <span className="block text-sm text-fg-muted">
+          or{" "}
+          <span className="inline-flex min-h-11 items-center whitespace-nowrap font-semibold text-primary underline decoration-kpi-icon/45 underline-offset-2">
+            browse your files
           </span>
         </span>
-        <span
-          id={hintId}
-          className="text-xs text-slate-500"
-          title={voiceEnabled ? "Voice answers: transcribed by OpenAI (not residency-approved, PoC only)" : undefined}
-        >
-          PDF{maxPages ? ` (up to ${maxPages} pages)` : ""}, JPG, PNG, WEBP, DOCX{voiceEnabled ? ", MP3, WAV, M4A, OGG" : ""}{" "}
-          · up to {maxMb} MB each
+        <span id={hintId} className="max-w-sm text-xs text-fg-muted">
+          PDF{maxPages ? <> up to <span className="whitespace-nowrap tabular-nums">{maxPages} pages</span></> : null}, JPG, PNG, WEBP or Word
+          {voiceEnabled ? ", or a voice recording (MP3, WAV, M4A, OGG)" : ""}. Up to <span className="whitespace-nowrap tabular-nums">{maxMb} MB</span> each.
         </span>
       </label>
 
@@ -158,11 +155,12 @@ export function DropZone({
             type="button"
             onClick={() => folderInputRef.current?.click()}
             disabled={disabled || reading}
-            className="inline-flex h-9 items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-brand-navy transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1 disabled:opacity-60"
+            className={btn.secondary}
           >
+            <FolderOpen className="size-4 shrink-0" aria-hidden />
             Choose folder
           </button>
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-fg-muted">
             Sub-folders are read too; a file one level down takes its folder&apos;s name as the student name.
           </span>
         </div>

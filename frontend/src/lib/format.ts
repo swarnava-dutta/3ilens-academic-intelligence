@@ -10,10 +10,16 @@ export function clampPct(value: unknown): number {
   return Math.min(100, Math.max(0, numOrNull(value) ?? 0));
 }
 
-/** 62.6 -> "62.6%" (always one decimal); "—" when unknown. */
+/**
+ * The app's one percentage format for scores, accuracy and mastery: a whole percentage, so a fact
+ * reads the same on every page: 62.6 -> "63%", -6.3 -> "−6%"; "—" when unknown. (The name is kept
+ * for its callers; changes in points keep their own one-decimal format.)
+ */
 export function pct1(value: number | null | undefined): string {
   const v = numOrNull(value);
-  return v === null ? "—" : `${v.toFixed(1)}%`;
+  if (v === null) return "—";
+  const r = Math.round(Math.abs(v));
+  return `${v < 0 && r !== 0 ? MINUS : ""}${r}%`;
 }
 
 /** "1 topic" / "3 topics" / "2 entries". */

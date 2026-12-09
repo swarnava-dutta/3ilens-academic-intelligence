@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, X } from "lucide-react";
+import { Tag } from "@/components/ui";
 import type { RubricQuestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -16,7 +17,7 @@ import {
 } from "./rubric-utils";
 
 const selectClass =
-  "block h-8 w-[4.75rem] rounded-md border border-slate-300 bg-white px-1.5 text-sm font-semibold text-slate-800 focus:border-brand-cyan focus:outline-none focus:ring-2 focus:ring-brand-cyan/30 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+  "block h-11 w-[4.75rem] rounded-control border border-line-strong bg-surface px-1.5 text-sm font-semibold text-heading focus:border-primary focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:bg-sunken disabled:text-fg-muted sm:h-8";
 
 /** Option letters an MCQ can take: its option count (2-6), A-D when the options are unknown. */
 function lettersFor(q: RubricQuestion): string[] {
@@ -74,6 +75,8 @@ interface AnswerKeyTableProps {
   onEdit: (index: number | null) => void;
   /** The detailed editor of one question (rendered in a panel under the table). */
   renderEditor: (index: number) => ReactNode;
+  /** A student checks their own key: drafted answers ask them to check, not a teacher. */
+  student?: boolean;
 }
 
 /**
@@ -90,6 +93,7 @@ export function AnswerKeyTable({
   editing,
   onEdit,
   renderEditor,
+  student = false,
 }: AnswerKeyTableProps) {
   const ids = useId();
   const [missingOnly, setMissingOnly] = useState(false);
@@ -111,64 +115,63 @@ export function AnswerKeyTable({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-fg-muted">
         <p>
           Answer key set for{" "}
-          <span className="font-semibold tabular-nums text-slate-800">
+          <span className="font-bold tabular-nums text-heading">
             {mcqs.length - missing}/{mcqs.length}
           </span>{" "}
           MCQs
-          {several > 0 ? <> · {several} with several accepted options</> : null}
-          {bonus > 0 ? <> · {bonus} bonus</> : null}
+          {several > 0 ? <>, {several} with several accepted options</> : null}
+          {bonus > 0 ? <>, {bonus} bonus</> : null}
           {flagged > 0 ? (
             <>
-              {" "}
-              · <span className="font-medium text-rose-700">{flagged} to fix</span>
+              , <span className="font-semibold text-bad-700">{flagged} to fix</span>
             </>
           ) : null}
         </p>
-        <label htmlFor={`${ids}-missing`} className="inline-flex items-center gap-1.5">
+        <label htmlFor={`${ids}-missing`} className="inline-flex min-h-11 items-center gap-1.5 sm:min-h-0">
           <input
             id={`${ids}-missing`}
             type="checkbox"
             checked={missingOnly}
             onChange={(e) => setMissingOnly(e.target.checked)}
-            className="h-3.5 w-3.5 rounded border-slate-300 text-brand-cyan focus:ring-brand-cyan"
+            className="size-4 rounded-tag border-line-strong text-primary"
           />
-          Missing key only <span className="tabular-nums text-slate-500">({missing})</span>
+          Missing key only <span className="tabular-nums text-fg-muted">({missing})</span>
         </label>
       </div>
 
-      <div className="max-h-[36rem] overflow-auto rounded-md border border-slate-200">
+      <div className="max-h-[36rem] overflow-auto rounded-control border border-line-soft">
         {/* Phones: Subject hidden and narrower columns, so Q, Topic, Key, Check and Edit fit ~320 px. */}
         <table className="w-full min-w-[20rem] border-collapse text-sm sm:min-w-[34rem]">
           <caption className="sr-only">Answer key: one row per question</caption>
-          <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs font-medium text-slate-500">
+          <thead className="sticky top-0 z-10 bg-table-head text-left text-xs font-bold text-table-head-foreground">
             <tr>
-              <th scope="col" className="w-9 px-2 py-2 font-medium sm:w-12">
+              <th scope="col" className="w-9 px-2 py-2 sm:w-12">
                 Q
               </th>
-              <th scope="col" className="hidden w-24 px-2 py-2 font-medium sm:table-cell">
+              <th scope="col" className="hidden w-24 px-2 py-2 sm:table-cell">
                 Subject
               </th>
-              <th scope="col" className="px-2 py-2 font-medium">
+              <th scope="col" className="px-2 py-2">
                 Topic
               </th>
-              <th scope="col" className="w-[5.75rem] px-2 py-2 font-medium sm:w-24">
+              <th scope="col" className="w-[5.75rem] px-2 py-2 sm:w-24">
                 Key
               </th>
-              <th scope="col" className="w-24 px-2 py-2 font-medium sm:w-40">
+              <th scope="col" className="w-24 px-2 py-2 sm:w-40">
                 Check
               </th>
-              <th scope="col" className="w-14 px-2 py-2 font-medium sm:w-16">
+              <th scope="col" className="w-14 px-2 py-2 sm:w-16">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-line-soft">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-2 py-4 text-center text-xs text-slate-500">
+                <td colSpan={6} className="px-2 py-4 text-center text-xs text-fg-muted">
                   Every MCQ has a key (a correct option, accepted options or bonus).
                 </td>
               </tr>
@@ -178,19 +181,19 @@ export function AnswerKeyTable({
               const open = editing === index;
               const number = Number.isFinite(q.question) ? q.question : "?";
               return (
-                <tr key={index} className={cn(rowProblems.length ? "bg-rose-50/40" : undefined, open && "bg-brand-cyan-50")}>
-                    <td className="px-2 py-1.5 font-semibold tabular-nums text-slate-700">{number}</td>
-                    <td className="hidden truncate px-2 py-1.5 text-slate-600 sm:table-cell" title={q.subject}>
+                <tr key={index} className={cn("transition-colors duration-150 hover:bg-sunken", rowProblems.length ? "bg-bad-50/40" : undefined, open && "bg-accent-50")}>
+                    <td className="px-2 py-1.5 font-bold tabular-nums text-heading">{number}</td>
+                    <td className="hidden truncate px-2 py-1.5 text-dense text-fg-muted sm:table-cell" title={q.subject}>
                       {q.subject || "—"}
                     </td>
-                    <td className="px-2 py-1.5 text-slate-800">
+                    <td className="px-2 py-1.5 text-dense text-fg">
                       <span className="line-clamp-2 break-words" title={q.prompt || q.topic}>
-                        {q.topic || <span className="text-rose-700">no topic</span>}
+                        {q.topic || <span className="text-bad-700">no topic</span>}
                       </span>
                       {drafted.has(q.question) ? (
-                        <span className="mt-0.5 inline-flex rounded-sm bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                          AI-drafted key
-                        </span>
+                        <Tag tone="warn" className="mt-0.5">
+                          {student ? "Worked out, check it" : "Draft, needs teacher check"}
+                        </Tag>
                       ) : null}
                     </td>
                     <td className="px-2 py-1.5">
@@ -210,7 +213,7 @@ export function AnswerKeyTable({
                               // Several accepted options are ticked in the question's editor.
                               if (value === "several") onEdit(index);
                             }}
-                            className={cn(selectClass, missingKey(q) && "border-rose-300")}
+                            className={cn(selectClass, missingKey(q) && "border-bad-600")}
                           >
                             <option value="">—</option>
                             {lettersFor(q).map((letter) => (
@@ -225,19 +228,18 @@ export function AnswerKeyTable({
                           </select>
                         </>
                       ) : (
-                        <span className="text-xs text-slate-500">Descriptive</span>
+                        <Tag>Descriptive</Tag>
                       )}
                     </td>
                     <td className="px-2 py-1.5 text-xs">
                       {rowProblems.length ? (
-                        <span className="line-clamp-2 text-rose-700" title={rowProblems.join(" · ")}>
-                          Needs: {rowProblems.join(" · ")}
+                        <span className="line-clamp-2 text-bad-700" title={rowProblems.join(", ")}>
+                          Needs: {rowProblems.join(", ")}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-lime-700">
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                        <Tag tone="ok" icon={CheckCircle2}>
                           OK
-                        </span>
+                        </Tag>
                       )}
                     </td>
                     <td className="px-2 py-1.5 text-right">
@@ -245,7 +247,7 @@ export function AnswerKeyTable({
                         type="button"
                         onClick={() => onEdit(open ? null : index)}
                         aria-pressed={open}
-                        className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-brand-navy hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
+                        className="inline-flex h-11 items-center rounded-control border border-line bg-surface px-2 text-xs font-semibold text-heading hover:border-kpi-icon/50 hover:bg-sunken aria-pressed:border-primary aria-pressed:bg-accent-50 sm:h-8 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
                       >
                         {open ? "Editing" : "Edit"}
                       </button>
@@ -258,15 +260,15 @@ export function AnswerKeyTable({
       </div>
 
       {editing !== null && editingQuestion ? (
-        <div ref={panelRef} className="scroll-mt-24 rounded-md border border-slate-200 bg-slate-50 p-2 sm:p-3">
+        <div ref={panelRef} className="border-t border-line-soft pt-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-sm font-semibold text-brand-navy">
+            <p className="text-sm font-bold text-heading">
               Editing Q{Number.isFinite(editingQuestion.question) ? editingQuestion.question : "?"}
             </p>
             <button
               type="button"
               onClick={() => onEdit(null)}
-              className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan"
+              className="inline-flex h-11 items-center gap-1 rounded-control px-2 text-xs font-semibold text-fg-muted sm:h-8 hover:bg-sunken hover:text-heading focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <X className="h-3.5 w-3.5" aria-hidden />
               Close

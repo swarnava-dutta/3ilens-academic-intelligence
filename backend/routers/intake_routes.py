@@ -21,15 +21,25 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
+from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import paper_detect
+import cohort
+import hashing
+import internal_auth
+import pipeline
+import practice_tests
+import result_view
 import rubric_store
+import uploads
+import visibility
 from config import get_settings
-from database import Rubric, get_db
+from database import INPUT_DOCUMENT, INPUT_VOICE, PracticeTest, Rubric, StudentSubmission, SubmissionStatus, TestAssignment, append_log, get_db
 from errors import ApiError
-from schemas import PaperInspection
+from schemas import PaperInspection, SelfReportInput, SubmissionOut
 
 router = APIRouter(tags=["Intake"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -73,3 +83,138 @@ def inspect_intake_file(
         if match is not None:
             inspection = inspection.model_copy(update={"rubric_match": match})
     return inspection
+
+
+def _save_self_report(sub: StudentSubmission, report: SelfReportInput) -> None:
+    sub.self_reported_started_at = report.self_reported_started_at
+    sub.self_reported_finished_at = report.self_reported_finished_at
+    sub.test_conditions = report.test_conditions
+    start = report.self_reported_started_at.isoformat() if report.self_reported_started_at else "not provided"
+    finish = report.self_reported_finished_at.isoformat() if report.self_reported_finished_at else "not provided"
+    conditions = f" Conditions: {report.test_conditions}." if report.test_conditions else ""
+    append_log(sub, "Ingestion", f"Self-reported: started {start}, finished {finish} (not verified).{conditions}")
+
+
+@router.post("/api/tests/{test_id}/sheets", status_code=202, response_model=SubmissionOut)
+def upload_test_sheet(
+    test_id: int,
+    background_tasks: BackgroundTasks,
+    db: DbSession,
+    file: Annotated[UploadFile | None, File()] = None,
+    student_name: Annotated[str | None, Form()] = None,
+    roll_no: Annotated[str | None, Form()] = None,
+    origin: Annotated[str | None, Form()] = None,
+    assignment_id: Annotated[int | None, Form()] = None,
+    batch_id: Annotated[str | None, Form()] = None,
+    self_reported_started_at: Annotated[str | None, Form()] = None,
+    self_reported_finished_at: Annotated[str | None, Form()] = None,
+    test_conditions: Annotated[str | None, Form()] = None,
+    language_hints: Annotated[str | None, Form()] = None,
+    viewer: Annotated[internal_auth.StudentViewer | None, Depends(internal_auth.optional_student_viewer)] = None,
+) -> SubmissionOut:
+    # Use the ordinary upload's identity, batch and language validation rules.
+    from main import _resolve_batch, _validate_language_hints, _validate_roll_no
+
+    test = db.get(PracticeTest, test_id)
+    if test is None:
+        raise ApiError(404, f"Test {test_id} does not exist.", "unknown_test")
+    if viewer is not None:
+        internal_auth.validate_upload_identity(viewer, student_name=student_name, roll_no=roll_no,
+                                              batch_id=batch_id, origin=origin)
+        student_name, origin, roll_no = viewer.name, "student", None
+        batch_id = str(viewer.batch_id) if viewer.batch_id is not None else None
+    origin = origin or "staff"
+    if origin not in ("staff", "student"):
+        raise ApiError(422, "origin must be staff or student.", "invalid_origin")
+    name = uploads.validate_student_name(student_name)
+    roll = _validate_roll_no(roll_no)
+    ref = viewer.student_key if viewer else hashing.student_ref_for(name, roll)
+    if origin == "student" and (test.origin != "student" or test.student_key != ref):
+        raise ApiError(403, "This is not your own practice test.", "not_your_test")
+    if origin == "staff" and (test.status or "approved") != "approved":
+        raise ApiError(409, "Approve this test before grading printed copies of it.", "test_not_approved")
+    assignment = None
+    if assignment_id is not None:
+        assignment = db.get(TestAssignment, assignment_id)
+        if origin != "staff" or assignment is None or assignment.test_id != test.id:
+            raise ApiError(422, "The assignment must belong to this test.", "unknown_assignment")
+    try:
+        report = SelfReportInput.model_validate({
+            "self_reported_started_at": self_reported_started_at,
+            "self_reported_finished_at": self_reported_finished_at,
+            "test_conditions": test_conditions,
+        })
+    except ValidationError as exc:
+        raise ApiError(422, str(exc), "invalid_request") from exc
+    languages = _validate_language_hints(language_hints)
+    chosen_batch = _resolve_batch(db, batch_id) if assignment is None or assignment.batch_id is None else None
+    latest_batch = db.scalar(
+        select(StudentSubmission.batch_id)
+        .where(StudentSubmission.student_ref == ref)
+        .order_by(StudentSubmission.id.desc()).limit(1)
+    )
+    resolved_batch = assignment.batch_id if assignment is not None and assignment.batch_id is not None else (
+        chosen_batch.id if chosen_batch else latest_batch or cohort._context(db, None)[1].id
+    )
+    if file is None or not file.filename:
+        raise ApiError(422, "Attach the answer sheet for this test.", "missing_file")
+    settings = get_settings()
+    filename = uploads.display_filename(file.filename)
+    path, mime, size, digest = uploads.store_upload(file, filename, settings)
+    try:
+        description, pages = uploads.inspect_document(path, mime, settings)
+        rows = practice_tests.questions(db, test)
+        if not rows or len(rows) != len(test.qids):
+            raise ApiError(422, "The saved paper's questions are incomplete; its key cannot be used.", "incomplete_test")
+        rubric = practice_tests._rubric(db, test, rows)
+        sub = StudentSubmission(
+            student_name=name, student_ref=ref, file_path=str(path.resolve()), original_filename=filename,
+            mime_type=mime, status=SubmissionStatus.PENDING, current_step="Queued", processing_log=[],
+            is_demo=False, batch_id=resolved_batch, rubric_id=rubric.id, file_hash=digest, file_size=size,
+            page_count=pages, language_hints=languages, attempts=0, detected_languages=[],
+            origin=origin, test_id=test.id, assignment_id=assignment.id if assignment else None,
+            shared_with_institute=False,
+            input_kind=INPUT_VOICE if uploads.is_audio_mime(mime) else INPUT_DOCUMENT,
+            audio_seconds=uploads.audio_seconds(path, mime) if uploads.is_audio_mime(mime) else None,
+        )
+        append_log(sub, "Ingestion", (
+            f"Received {filename} ({description}, {uploads.human_size(size)}). "
+            f"Original kept; SHA-256 {digest[:12]}... recorded for chain of custody."
+        ))
+        append_log(sub, "Ingestion", (
+            f"Answer sheet for saved test {test.id} (paper code {test.id}), graded against the saved test's key."
+        ))
+        if origin == "student":
+            append_log(sub, "Ingestion", "Uploaded by the student as own practice: private until the student shares it.")
+        if any(value is not None for value in report.model_dump().values()):
+            _save_self_report(sub, report)
+        uploads.duplicate_notice(db, sub)
+        paper_detect.paper_notice(sub, path, mime, settings, rubric=rubric)
+        pipeline.log_queued(sub, rubric)
+        db.add(sub)
+        db.flush()
+        response = result_view.submission_out(sub)
+        background_tasks.add_task(pipeline.process_submission, sub.id)
+        db.commit()
+        return response
+    except BaseException:
+        db.rollback()
+        uploads.discard(path)
+        raise
+
+
+@router.put("/api/me/submissions/{submission_id}/self-report", response_model=SubmissionOut)
+def save_self_report(
+    submission_id: int,
+    report: SelfReportInput,
+    db: DbSession,
+    viewer: Annotated[internal_auth.StudentViewer, Depends(internal_auth.student_viewer)],
+) -> SubmissionOut:
+    sub = db.get(StudentSubmission, submission_id)
+    if sub is None or not visibility.owns(sub, viewer.student_key, viewer.is_demo):
+        raise ApiError(404, "Report not found.", "not_found")
+    if visibility.origin_of(sub) != "student":
+        raise ApiError(409, "Self-reported time is only available for your own practice.", "not_own_practice")
+    _save_self_report(sub, report)
+    db.commit()
+    return result_view.submission_out(sub)

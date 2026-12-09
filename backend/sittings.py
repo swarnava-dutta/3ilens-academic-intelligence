@@ -16,7 +16,9 @@ the same thing on every page.
 - *Progress* pairs a student's sheet with the graded sheet they sat just before it (`pairs`: any
   batch or test, never an oral answer). The pair is *comparable* (`comparable`, the one rule for
   every page) when both are the same test - a retake counts - or both are full papers
-  (FULL_PAPER_QUESTIONS+ questions) over the same subjects. Only comparable pairs count: a
+  (FULL_PAPER_QUESTIONS+ questions) over the same subjects and total marks. Private practice
+  and incomplete attempts never enter institute figures or progress pairs. Practice shared
+  with the institute follows the same complete-attempt rules. Only comparable pairs count: a
   student's change is after - before on the shown 1-dp percentages; mean_before / mean_after are
   exact half-up 1-dp means and mean_change = mean_after - mean_before, so the three shown numbers
   reconcile. A change of +BIG_CHANGE or more is "up 5+", -BIG_CHANGE or less "down 5+", anything
@@ -36,18 +38,20 @@ from sqlalchemy.orm import Session, selectinload
 
 import analytics
 import voice
-from database import Batch, Rubric, StudentSubmission, SubmissionStatus
+from attempt_scope import is_partial_result
+from visibility import is_staff_visible, staff_visible_clause
+from database import Batch, PracticeTest, Rubric, StudentSubmission, SubmissionStatus, TestAttempt
 from hashing import student_key
 
 MIN_CLASS_STUDENTS = 3  # a smaller sitting is never a batch's main test or a progress pair
 BIG_CHANGE = 5.0  # "up 5+" / "down 5+"; a smaller change is "steady"
-FULL_PAPER_QUESTIONS = 10  # two different tests compare only as full papers (this many questions) over the same subjects
+FULL_PAPER_QUESTIONS = 45  # different papers need this many questions, the same subjects and total marks
 
 Pair = tuple[StudentSubmission, StudentSubmission]  # one student's (before, after) sheets
 
 
 def is_completed(sub: StudentSubmission) -> bool:
-    """COMPLETED with a usable result (what every report / PDF / card endpoint requires)."""
+    """COMPLETED with a usable result, including a student's own or incomplete attempt."""
     result = sub.result
     return (
         sub.status == SubmissionStatus.COMPLETED
@@ -55,6 +59,11 @@ def is_completed(sub: StudentSubmission) -> bool:
         and bool(result.total_marks)
         and result.total_marks > 0
     )
+
+
+def is_institute_complete(sub: StudentSubmission) -> bool:
+    """A staff-visible, complete attempt eligible for institute scores and progress."""
+    return is_completed(sub) and is_staff_visible(sub) and not is_partial_result(sub.result)
 
 
 def sat_at(sub: StudentSubmission) -> datetime:
@@ -67,14 +76,16 @@ def order(sub: StudentSubmission) -> tuple[datetime, int]:
     return (sat_at(sub), sub.id)
 
 
-def latest_per_student(subs: Iterable[StudentSubmission]) -> list[StudentSubmission]:
-    """The newest completed sheet per student_key, by `order`. Non-completed rows are ignored.
-    Order: newest first."""
-    latest: dict[str, StudentSubmission] = {}
+def latest_per_student(
+    subs: Iterable[StudentSubmission], practice: frozenset[int] = frozenset(),
+) -> list[StudentSubmission]:
+    """The newest staff-visible complete attempt per student, by `order`, newest first.
+    The legacy `practice` argument is retained; sharing determines visibility."""
+    latest: dict[tuple[str, bool], StudentSubmission] = {}
     for sub in subs:
-        if not is_completed(sub):
+        if not is_institute_complete(sub):
             continue
-        key = student_key(sub)
+        key = person_key(sub)
         current = latest.get(key)
         if current is None or order(sub) > order(current):
             latest[key] = sub
@@ -188,12 +199,15 @@ def urgency_counts(subs: Iterable[StudentSubmission]) -> dict[str, int]:
     """on_track / needs_attention / at_risk over these sheets (pass one sheet per student)."""
     counts = {level: 0 for level in analytics.URGENCY_LEVELS}
     for sub in subs:
+        if not is_institute_complete(sub):
+            continue
         counts[analytics.result_urgency(sub.result)[0]] += 1
     return counts
 
 
 def sitting_stats(subs: list[StudentSubmission]) -> dict[str, Any]:
     """average / median of the rounded percentages and the urgency split of a student set."""
+    subs = [s for s in subs if is_institute_complete(s)]
     pcts = [analytics.percentage(s.result) for s in subs]
     return {
         "average_pct": mean1(pcts),
@@ -218,7 +232,7 @@ def class_sittings(
     families = families or Families(db)
     groups: dict[tuple[int, int], list[StudentSubmission]] = {}
     for sub in subs:
-        if is_completed(sub):
+        if is_institute_complete(sub):
             groups.setdefault((sub.batch_id, families.root(sub.rubric_id)), []).append(sub)
     batches: dict[int, str] = {}
     out = []
@@ -307,11 +321,16 @@ def subject_set(sub: StudentSubmission) -> frozenset[str]:
 
 def not_comparable_reason(a: StudentSubmission, b: StudentSubmission, families: Families) -> str | None:
     """None when a change between two sheets is progress: the same test (answer-key family; a retake
-    counts), or two full papers (FULL_PAPER_QUESTIONS+ questions) over the same subjects. Else why not."""
+    counts), or two full papers (FULL_PAPER_QUESTIONS+ questions) over the same subjects and
+    total marks. Incomplete attempts never compare, including retakes."""
+    if is_partial_result(a.result) or is_partial_result(b.result):
+        return "an incomplete attempt"
     if families.root(a.rubric_id) == families.root(b.rubric_id):
         return None
     if subject_set(a) != subject_set(b):
         return "different subjects"
+    if a.result.total_marks != b.result.total_marks:
+        return "different total marks"
     if min(question_count(a), question_count(b)) < FULL_PAPER_QUESTIONS:
         return f"a short test (under {FULL_PAPER_QUESTIONS} questions)"
     return None
@@ -327,10 +346,19 @@ def person_key(sub: StudentSubmission) -> tuple[str, bool]:
     return student_key(sub), bool(sub.is_demo)
 
 
+def self_practice_ids(db: Session) -> frozenset[int]:
+    """Sheets of the practice tests students generated for themselves (a saved test of origin
+    "student"): their own practice, not an assessment the institute set."""
+    return frozenset(db.scalars(
+        select(TestAttempt.submission_id)
+        .join(PracticeTest, PracticeTest.id == TestAttempt.test_id)
+        .where(PracticeTest.origin == "student", TestAttempt.submission_id.is_not(None))
+    ).all())
+
+
 def history(db: Session, subs: Iterable[StudentSubmission]) -> list[StudentSubmission]:
-    """Every completed sheet of these sheets' students (any batch or test): where `pairs` finds
-    each one's earlier sheet."""
-    people = {person_key(s) for s in subs}
+    """Every staff-visible complete attempt of these students, across batches and tests."""
+    people = {person_key(s) for s in subs if is_staff_visible(s)}
     if not people:
         return []
     rows = db.scalars(
@@ -338,11 +366,12 @@ def history(db: Session, subs: Iterable[StudentSubmission]) -> list[StudentSubmi
         .options(selectinload(StudentSubmission.result), selectinload(StudentSubmission.rubric))
         .where(
             StudentSubmission.status == SubmissionStatus.COMPLETED,
+            staff_visible_clause(),
             or_(StudentSubmission.student_ref.in_(sorted({ref for ref, _demo in people})),
                 StudentSubmission.student_ref.is_(None)),
         )
     ).all()
-    return [s for s in rows if person_key(s) in people]
+    return [s for s in rows if person_key(s) in people and is_institute_complete(s)]
 
 
 def pairs(after: Iterable[StudentSubmission], earlier: Iterable[StudentSubmission]) -> list[Pair]:
@@ -350,10 +379,12 @@ def pairs(after: Iterable[StudentSubmission], earlier: Iterable[StudentSubmissio
     sat before it: the newest such sheet, never an oral answer. In `after` order."""
     by_person: dict[tuple[str, bool], list[StudentSubmission]] = {}
     for sub in earlier:
-        if is_completed(sub) and not voice.is_voice(sub):
+        if is_institute_complete(sub) and not voice.is_voice(sub):
             by_person.setdefault(person_key(sub), []).append(sub)
     out = []
     for sub in after:
+        if not is_institute_complete(sub):
+            continue
         before = max((s for s in by_person.get(person_key(sub), []) if order(s) < order(sub)), key=order, default=None)
         if before is not None:
             out.append((before, sub))
@@ -364,6 +395,7 @@ def progress(paired: Sequence[Pair], families: Families) -> dict[str, Any]:
     """{students, mean_before, mean_after, mean_change, improved (up 5+), declined (down 5+),
     steady} of the comparable pairs, and not_comparable = the number of other pairs (the module
     docstring's rules)."""
+    paired = [(b, a) for b, a in paired if is_institute_complete(b) and is_institute_complete(a)]
     other = sum(1 for b, a in paired if not comparable(b, a, families))
     paired = [(b, a) for b, a in paired if comparable(b, a, families)]
     if not paired:

@@ -1,206 +1,170 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { ClipboardCheck, Crosshair, FileClock, TrendingDown, TriangleAlert } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import type { MouseEvent, ReactNode } from "react";
+import { KpiBand, type KpiItem } from "@/components/ui/kpi-band";
 import { plural } from "@/lib/format";
 import type { RosterSummary } from "@/lib/types";
-import { cn } from "@/lib/utils";
-import { fmtMarks, TREND_PTS } from "./format";
+import { TREND_PTS } from "./format";
 
 export type TileKey = "at_risk" | "moving" | "technique" | "waiting";
 
-const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan";
+type Target = TileKey | "release";
 
-function Tile({
-  label,
-  value,
-  sub,
-  pressed,
-  onClick,
-  tone,
-  footer,
-}: {
-  label: string;
-  value: ReactNode;
-  sub: ReactNode;
-  pressed: boolean;
-  onClick: () => void;
-  tone?: "risk" | "warn";
-  /** A second, smaller action under the tile (a sibling button, never nested). */
-  footer?: ReactNode;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col rounded-md border bg-white transition-colors duration-150",
-        pressed ? "border-brand-cyan ring-1 ring-brand-cyan" : "border-slate-200 hover:border-slate-300",
-      )}
-    >
-      <button
-        type="button"
-        aria-pressed={pressed}
-        onClick={onClick}
-        className={cn(
-          "flex min-h-[6.5rem] flex-1 flex-col items-start rounded-md px-4 py-3 text-left hover:bg-slate-50/60",
-          FOCUS,
-        )}
-      >
-        <span className="text-[13px] text-slate-600">{label}</span>
-        <span
-          className={cn(
-            "mt-1 text-2xl font-semibold tabular-nums text-brand-navy",
-            tone === "risk" && "text-red-700",
-            tone === "warn" && "text-amber-800",
-          )}
-        >
-          {value}
-        </span>
-        <span className="mt-auto pt-1 text-xs leading-snug text-slate-600">{sub}</span>
-      </button>
-      {footer}
-    </div>
-  );
+/** URL params each band item applies to the roster (the same ones the roster's own controls set). */
+const APPLY: Record<Target, Record<string, string | null>> = {
+  at_risk: { urgency: "at_risk", view: null, sort: null },
+  moving: { urgency: null, view: "trend", sort: null },
+  technique: { urgency: null, view: "technique", sort: "marks_lost" },
+  waiting: { urgency: null, view: "waiting", sort: null },
+  release: { release: "unreleased", view: null, urgency: null, sort: null },
+};
+
+function scrollToRoster() {
+  const el = document.getElementById("roster");
+  if (!el) return;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
 }
 
-function sheetParts(summary: RosterSummary): string {
-  const parts = [
-    summary.held ? `${summary.held} held for review` : "",
-    summary.failed ? `${summary.failed} failed` : "",
-    summary.processing ? `${summary.processing} being marked` : "",
-  ].filter(Boolean);
-  return parts.join(" · ");
-}
-
-/** The four things to look at first. Each tile's number is exactly the number of rows its click
- * shows (click again to clear). */
+/**
+ * The navy summary band at the top of /students: students at risk lead, then the four things that
+ * need a teacher (a drop of 5+ points, exam technique, sheets to check, results not released).
+ * Each figure links to the roster filtered to exactly the rows the figure counts, including when
+ * the Interventions tab is open. (Kept as `SummaryTiles` for its callers.)
+ */
 export function SummaryTiles({
   summary,
-  active,
   onSelect,
-  releaseActive,
   onRelease,
+  basis,
+  title = "Student Summary",
 }: {
   summary: RosterSummary;
+  /** The roster filter that matches the URL (kept for callers; the band itself has no pressed state). */
   active: TileKey | null;
   onSelect: (key: TileKey) => void;
   /** The "not released" filter is on. */
   releaseActive: boolean;
   onRelease: () => void;
+  /** One line of provenance under the figures. */
+  basis?: ReactNode;
+  title?: string;
 }) {
+  const searchParams = useSearchParams();
+  const hrefFor = (target: Target) => {
+    const next = new URLSearchParams(searchParams.toString());
+    for (const key of ["topic", "q", "tab", "student"]) next.delete(key);
+    for (const [key, value] of Object.entries(APPLY[target])) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    return `?${next.toString()}#roster`;
+  };
+
   const nm = summary.negative_marking;
+  const graded = summary.graded;
   const atRisk = summary.urgency_counts.at_risk;
-  const moving = summary.improving + summary.slipping;
-  const waiting = summary.waiting_students;
-  const sheets = sheetParts(summary);
+  const sheets = summary.held + summary.failed + summary.processing;
+  const sheetParts = [
+    summary.held ? `${summary.held} held for review` : "",
+    summary.failed ? `${summary.failed} failed` : "",
+    summary.processing ? `${summary.processing} being marked` : "",
+  ].filter(Boolean);
+  const techniqueParts = [
+    nm.under_attempting ? `${nm.under_attempting} skipping too many` : "",
+    nm.guessing_risk ? `${nm.guessing_risk} losing marks to wrong answers` : "",
+  ].filter(Boolean);
 
-  const movingSub =
-    summary.with_trend === 0
-      ? summary.different_test > 0
-        ? summary.different_test === 1
-          ? "The earlier paper is a different kind of test - not compared"
-          : `${summary.different_test} students' earlier papers are a different kind of test - not compared`
-        : "No earlier comparable paper to compare with yet."
-      : [
-          `±${TREND_PTS} pts vs a comparable earlier paper`,
-          `${summary.steady} steady`,
-          summary.different_test ? `${summary.different_test} not comparable` : "",
-        ]
-          .filter(Boolean)
-          .join(" · ");
+  const lead: KpiItem = {
+    label: "Students at Risk",
+    icon: TriangleAlert,
+    value: graded === 0 ? "—" : atRisk,
+    unit: graded === 0 ? undefined : `of ${graded} graded`,
+    // Who has no action yet is the "Act on first" panel just below, so the band does not repeat it.
+    change:
+      graded === 0
+        ? { text: "Nothing graded yet" }
+        : summary.urgency_counts.needs_attention > 0
+          ? { text: `${summary.urgency_counts.needs_attention} more need attention`, tone: "warn" }
+          : undefined,
+    href: hrefFor("at_risk"),
+  };
 
-  const techniqueSub =
-    nm.profiled === 0
-      ? "No negatively marked MCQ paper in scope."
-      : nm.flagged === 0
-        ? `Attempt strategy working on all ${nm.profiled} negatively marked papers`
-        : [
-            nm.guessing_risk ? `${nm.guessing_risk} losing marks to wrong answers` : "",
-            nm.under_attempting ? `${nm.under_attempting} skipping too many` : "",
-            `avg ${fmtMarks(nm.marks_lost_per_paper)} marks lost per paper`,
-          ]
-            .filter(Boolean)
-            .join(" · ");
+  const items: KpiItem[] = [
+    {
+      label: `Dropped ${TREND_PTS}+ Points`,
+      icon: TrendingDown,
+      value: summary.with_trend === 0 ? "—" : summary.slipping,
+      change:
+        summary.with_trend === 0
+          ? { text: "No earlier paper to compare" }
+          : summary.improving > 0
+            ? { text: `${summary.improving} improved ${TREND_PTS}+ points`, tone: "ok" }
+            : { text: `${summary.steady} steady, none improved` },
+      href: summary.with_trend === 0 ? undefined : hrefFor("moving"),
+    },
+    {
+      label: "Technique Flagged",
+      icon: Crosshair,
+      value: nm.profiled === 0 ? "—" : nm.flagged,
+      change:
+        nm.profiled === 0
+          ? { text: "No negatively marked paper" }
+          : nm.flagged === 0
+            ? { text: `Working on all ${plural(nm.profiled, "paper")}`, tone: "ok" }
+            : { text: techniqueParts.join(", "), tone: "warn" },
+      href: nm.flagged > 0 ? hrefFor("technique") : undefined,
+    },
+    {
+      label: "Sheets Waiting",
+      icon: ClipboardCheck,
+      value: sheets,
+      // A note only when it adds the breakdown: "0" needs no "none held or failed" under it.
+      change: sheets === 0 ? undefined : { text: sheetParts.join(", "), tone: "warn" },
+      href: summary.waiting_students > 0 ? hrefFor("waiting") : undefined,
+    },
+    {
+      label: "Results Not Released",
+      icon: FileClock,
+      value: graded === 0 ? "—" : summary.provisional_latest,
+      unit: graded === 0 ? undefined : `of ${graded}`,
+      change:
+        graded === 0
+          ? undefined
+          : summary.provisional_latest === 0
+            ? { text: "All latest results released", tone: "ok" }
+            : undefined,
+      href: summary.provisional_latest > 0 ? hrefFor("release") : undefined,
+    },
+  ];
+
+  // Band links are real URLs (they work in a new tab); a plain click filters in place instead.
+  const onClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const href = (e.target as Element).closest("a")?.getAttribute("href") ?? "";
+    if (!href.startsWith("?")) return;
+    const target = (Object.keys(APPLY) as Target[]).find((t) => hrefFor(t) === href);
+    if (!target) return;
+    e.preventDefault();
+    if (target === "release") onRelease();
+    else onSelect(target);
+    requestAnimationFrame(scrollToRoster);
+  };
 
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Summary - each tile filters the roster">
-      <Tile
-        label="At risk"
-        value={atRisk}
-        tone={atRisk > 0 ? "risk" : undefined}
-        sub={
-          summary.graded === 0
-            ? "Nothing graded yet"
-            : atRisk === 0
-              ? `None of ${summary.graded} graded students`
-              : `${summary.at_risk_without_action} with no action since their latest paper`
-        }
-        pressed={active === "at_risk"}
-        onClick={() => onSelect("at_risk")}
-      />
-      <Tile
-        label="Moved 5+ pts"
-        value={
-          summary.with_trend === 0 ? (
-            "—"
-          ) : (
-            <span className="whitespace-nowrap">
-              <span className={summary.improving ? "text-lime-800" : undefined}>
-                {summary.improving}
-                <span className="ml-1 text-sm font-medium">up</span>
-              </span>
-              <span className="mx-1.5 text-base text-slate-500" aria-hidden>
-                ·
-              </span>
-              <span className={summary.slipping ? "text-red-700" : undefined}>
-                {summary.slipping}
-                <span className="ml-1 text-sm font-medium">down</span>
-              </span>
-              <span className="sr-only"> - {plural(moving, "student")} listed</span>
-            </span>
-          )
-        }
-        sub={movingSub}
-        pressed={active === "moving"}
-        onClick={() => onSelect("moving")}
-      />
-      <Tile
-        label="Exam technique"
-        value={nm.profiled === 0 ? "—" : nm.flagged}
-        tone={nm.flagged > 0 ? "warn" : undefined}
-        sub={techniqueSub}
-        pressed={active === "technique"}
-        onClick={() => onSelect("technique")}
-      />
-      <Tile
-        label="Sheets waiting on you"
-        value={waiting}
-        tone={waiting > 0 ? "warn" : undefined}
-        sub={
-          waiting === 0
-            ? "No sheet held, failed or being marked"
-            : `${plural(waiting, "student")} · ${sheets}`
-        }
-        pressed={active === "waiting"}
-        onClick={() => onSelect("waiting")}
-        footer={
-          summary.graded > 0 && summary.provisional_latest > 0 ? (
-            <button
-              type="button"
-              aria-pressed={releaseActive}
-              onClick={onRelease}
-              className={cn(
-                "flex min-h-10 items-center gap-1 border-t border-slate-100 px-4 py-2 text-left text-xs font-medium tabular-nums hover:bg-slate-50",
-                releaseActive ? "bg-brand-cyan-50 text-brand-navy" : "text-brand-cyan-600 hover:text-brand-navy",
-                FOCUS,
-              )}
-            >
-              <span className="min-w-0">
-                {summary.provisional_latest} of {summary.graded} latest results not released
-              </span>
-              <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            </button>
-          ) : null
-        }
+    <div onClick={onClick}>
+      <KpiBand
+        label={title}
+        intro={{
+          title,
+          description: `${summary.graded} of ${plural(summary.students, "student")} graded`,
+          note: "Latest paper per student",
+        }}
+        lead={lead}
+        items={items}
+        basis={basis}
       />
     </div>
   );

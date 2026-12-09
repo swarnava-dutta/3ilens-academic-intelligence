@@ -27,3 +27,6 @@ docs/plans/
 frontend/AGENTS.md
 frontend/next-env.d.ts
 graphify-out/
+
+# Docker launcher: fingerprint of the last image build
+.docker-build.stamp

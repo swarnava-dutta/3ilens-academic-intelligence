@@ -1,50 +1,37 @@
 "use client";
 
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { FileDown, Loader2, Mic, RotateCcw } from "lucide-react";
+import { CircleX, FileDown, FileText, Loader2, Mic, MoreHorizontal, RotateCcw, TriangleAlert } from "lucide-react";
 import { useOcrThreshold } from "@/components/app-shell";
 import { UrgencyBadge } from "@/components/shared/urgency-badge";
-import { StatusBadge } from "@/components/status-badge";
+import { btn, Menu, nameLink, Tag } from "@/components/ui";
 import { reportPdfUrl } from "@/lib/api";
-import { formatConfidence, formatDateTime, formatScore, inr } from "@/lib/format";
+import { formatConfidence, formatDateTime } from "@/lib/format";
 import type { Submission } from "@/lib/types";
 import { cn, reviewHold } from "@/lib/utils";
 import { codeLabel } from "./intake/codes";
-import { formatClock, formatRelative, PIPELINE_STEP_COUNT, pipelineStepIndex, shortHash, toUtcIso } from "./format";
+import { formatClock, formatUploaded, hasAnswersToConfirm, sheetStage, shortHash, toUtcIso } from "./format";
+import { staffReportHref } from "./review-panel";
+import { SheetStateTag } from "./sheet-state";
 
-export const QUEUE_COLUMNS = ["Student", "File", "Status", "Current step", "OCR", "Score", "Cost", "Uploaded", "Action"];
-/** Columns hidden on phones (the status badge moves under the student name there). */
-export const DESKTOP_ONLY = new Set(["File", "Status", "Current step", "OCR", "Cost", "Uploaded"]);
-/** Columns shown only on wide screens (>= 1536 px); below that their content moves into the
- * Status and File cells so the Action column stays on screen without sideways scrolling. */
-export const WIDE_ONLY = new Set(["Current step", "Uploaded"]);
-/** Shown from 1280 px (cost is also in the report and the cohort operations card). */
-export const XL_ONLY = new Set(["Cost"]);
+/** The last column holds the row's actions; its header is for screen readers only. */
+export const QUEUE_COLUMNS = ["Student", "Paper / evidence", "Status", "Score", "Uploaded", "Actions"];
+/** Columns hidden on phones (the status tag moves under the student name there). */
+export const DESKTOP_ONLY = new Set(["Paper / evidence", "Status", "Uploaded"]);
+/** Kept for callers; no column waits for 1536 px any more. */
+export const WIDE_ONLY = new Set<string>();
+/** Shown from 1280 px; below that the upload time sits under the file name. */
+export const XL_ONLY = new Set(["Uploaded"]);
 /** Right-aligned (numeric) columns. */
-export const NUMERIC_COLUMNS = new Set(["Score", "Cost"]);
-const XL_CELL = "hidden xl:table-cell";
+export const NUMERIC_COLUMNS = new Set(["Score"]);
 const DESKTOP_CELL = "hidden md:table-cell";
-const WIDE_CELL = "hidden 2xl:table-cell";
+const XL_CELL = "hidden xl:table-cell";
 
-const OCR_CACHE_TITLE = "OCR cache hit - no vision call (Rs 0.00)";
-
-function Chip({ className, title, children }: { className?: string; title?: string; children: ReactNode }) {
-  return (
-    <span
-      title={title}
-      className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-px text-[11px] font-medium",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
+const CELL = "px-3 py-2.5 align-top text-dense text-heading";
 
 function pagesLabel(pages: number[]): string {
-  return pages.length === 1 ? `p${pages[0]}` : `p${pages.join(", p")}`;
+  return pages.length === 1 ? `page ${pages[0]}` : `pages ${pages.join(", ")}`;
 }
 
 export interface RowAction {
@@ -57,24 +44,34 @@ export function QueueRow({
   now,
   action,
   onRetry,
+  showStatus = true,
 }: {
   submission: Submission;
   now: number | null;
   action: RowAction | undefined;
   onRetry: (submission: Submission) => void;
+  /**
+   * False when every row in view has the same state: the Status column is left out and the panel
+   * says the state once.
+   */
+  showStatus?: boolean;
 }) {
+  const staff = useStaffRoutes();
   const threshold = useOcrThreshold();
+  const gate = Math.round(threshold * 100);
   const review = s.status === "HUMAN_REVIEW_REQUIRED";
   const failed = s.status === "FAILED";
   const active = s.status === "PENDING" || s.status === "PROCESSING";
   const completed = s.status === "COMPLETED";
+  const released = s.release_status === "RELEASED";
+  const answersToConfirm = hasAnswersToConfirm(s);
+  const reportAction = released ? "Open report" : answersToConfirm ? "Open review" : "Release report";
   const flagged = review || failed;
 
-  const edge = review ? "border-l-amber-500" : failed ? "border-l-rose-600" : "border-l-transparent";
-  const rowBg = flagged ? "" : "hover:bg-slate-50";
-  const relative = formatRelative(s.created_at, now);
+  const uploaded = formatUploaded(s.created_at, now);
   const exact = formatDateTime(toUtcIso(s.created_at));
-  const stepIndex = active ? pipelineStepIndex(s.current_step) : -1;
+  // The plain label of the real stage ("Reading the pages"); no progress bar without a page count.
+  const stage = active ? sheetStage(s).stage : null;
   const pct =
     typeof s.percentage === "number"
       ? Math.round(s.percentage)
@@ -87,348 +84,247 @@ export function QueueRow({
   // Only while a sheet is failing or being retried: a completed re-evaluation also counts as a run.
   const showAttempts = !completed && (attempts > 1 || retrying || (failed && attempts > 0));
   // After an operator Retry the counter keeps going past max_attempts: show "attempt N" then.
-  const attemptsLabel = attempts > maxAttempts ? `attempt ${attempts}` : `attempts ${attempts}/${maxAttempts}`;
+  const attemptsLabel = attempts > maxAttempts ? `Attempt ${attempts}` : `Attempt ${attempts} of ${maxAttempts}`;
   const flaggedPages = s.flagged_pages ?? [];
   const hold = review ? reviewHold(s, threshold) : null;
-  // Held with no answers: 0 means nothing to measure (a voice answer, an older row), not a low reading.
-  const unmeasured = hold === "no_answers" && s.ocr_confidence === 0;
-  const lowConfidence = !unmeasured && s.ocr_confidence !== null && s.ocr_confidence < threshold;
   const languages = (s.language_hints ?? []).filter((l) => l !== "en");
   const isVoice = s.input_kind === "voice";
   const duration = isVoice ? formatClock(s.audio_seconds) : null;
-  const voiceTitle = isVoice
-    ? `Voice answer${duration ? ` (${duration})` : ""}${s.voice_question ? ` for Q${s.voice_question}` : " - whole recording, AI-mapped"}`
-    : undefined;
+  const voiceText = isVoice
+    ? `Voice${duration ? ` ${duration}` : ""}${s.voice_question ? `, Q${s.voice_question}` : ""}`
+    : null;
+  const fileFacts = [
+    voiceText,
+    s.page_count ? `${s.page_count} ${s.page_count === 1 ? "page" : "pages"}` : null,
+    languages.length ? (s.language_hints ?? []).join(" and ").toUpperCase() : null,
+  ].filter(Boolean);
+  const reportHref = staffReportHref(staff, s.id);
+  const studentIdentity = `#${s.id}${s.student_ref && s.student_ref !== s.student_name ? `, ${s.student_ref}` : ""}`;
+  const confirmCount = s.low_confidence_answers ?? 0;
+  const confirmTitle = `${confirmCount} ${confirmCount === 1 ? "answer needs" : "answers need"} confirmation before you release the report.`;
 
   return (
     <>
-      <tr className={cn("border-t border-slate-200 align-middle transition-colors duration-150", rowBg)}>
-        <td className={cn("border-l-4 py-2.5 pl-3 pr-2 sm:pl-4 md:pr-4", edge)}>
-          <div className="flex items-center gap-2">
-            <span className="font-medium text-slate-900 md:max-w-[13rem] 2xl:max-w-none 2xl:whitespace-nowrap">
+      <tr
+        className={cn(
+          "transition-colors duration-150 ease-out",
+          flagged ? "" : "border-b border-border-soft last:border-b-0 hover:bg-canvas max-md:border-b-0",
+        )}
+      >
+        <td className={cn(CELL, "w-full max-w-0 pl-4 md:w-auto md:max-w-[20rem]")}>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <Link href={reportHref} className={cn(nameLink, "line-clamp-2 min-w-0 max-w-full break-words text-sm max-[700px]:min-h-11 max-sm:w-full")} title={s.student_name}>
               {s.student_name}
-            </span>
-            {s.is_demo ? (
-              <span
-                className="text-xs text-slate-500"
-                title="Synthetic demo row - no AI call"
-              >
-                demo
-              </span>
+            </Link>
+            {s.is_demo ? <Tag title="Sample row made for the demo; it was not read or graded">Sample</Tag> : null}
+            {completed && released ? (
+              <Tag tone="ok" title="Faculty signed off; the student can see this result">
+                Released
+              </Tag>
             ) : null}
           </div>
-          <div className="text-xs tabular-nums text-slate-500">
-            #{s.id}
-            {s.student_ref && s.student_ref !== s.student_name ? (
-              <span className="hidden lg:inline" title="Student ref (roll no or name slug)">
-                {" "}
-                · {s.student_ref}
-              </span>
-            ) : null}
+          <div className="mt-0.5 truncate text-xs tabular-nums text-fg-muted" title={studentIdentity}>
+            {studentIdentity}
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1 md:hidden">
-            <StatusBadge status={s.status} />
-            {isVoice ? (
-              <Chip className="bg-slate-50 text-slate-700 ring-slate-200" title={voiceTitle}>
-                <Mic className="h-3 w-3" aria-hidden />
-                Voice{duration ? ` ${duration}` : ""}
-              </Chip>
-            ) : null}
-            {completed ? <UrgencyBadge urgency={s.urgency} size="sm" /> : null}
-          </div>
+          {stage ? <p className="mt-1 text-xs text-fg-muted md:hidden">{stage}</p> : null}
         </td>
 
-        <td className={cn("max-w-[11rem] px-4 py-2.5 xl:max-w-[13rem] 2xl:max-w-[15rem]", DESKTOP_CELL)}>
-          <span className="block truncate text-slate-700" title={s.original_filename}>
+        <td className={cn(CELL, "max-w-[16rem]", DESKTOP_CELL)}>
+          <span
+            className="block truncate text-heading"
+            title={s.file_sha256 ? `${s.original_filename}\nSHA-256 ${shortHash(s.file_sha256, 12)}` : s.original_filename}
+          >
             {s.original_filename}
           </span>
-          <span className="mt-1 flex flex-wrap items-center gap-1">
-            {isVoice ? (
-              <Chip className="bg-slate-50 text-slate-700 ring-slate-200" title={voiceTitle}>
-                <Mic className="h-3 w-3" aria-hidden />
-                Voice{duration ? ` · ${duration}` : ""}
-                {s.voice_question ? ` · Q${s.voice_question}` : ""}
-              </Chip>
-            ) : null}
-            {s.file_sha256 ? (
-              <span className="font-mono text-[11px] text-slate-500" title={`SHA-256 ${s.file_sha256}`}>
-                {shortHash(s.file_sha256)}
-              </span>
-            ) : null}
-            {s.ocr_cache_hit ? (
-              <Chip className="bg-slate-50 text-slate-600 ring-slate-200" title={OCR_CACHE_TITLE}>
-                OCR cached
-              </Chip>
-            ) : null}
-            {languages.length ? (
-              <Chip className="bg-slate-50 text-slate-600 ring-slate-200" title="Answer language hints">
-                {(s.language_hints ?? []).join("+").toUpperCase()}
-              </Chip>
-            ) : null}
-            {s.page_count ? <span className="text-[11px] tabular-nums text-slate-500">{s.page_count} p</span> : null}
-          </span>
-          <span className="mt-0.5 block text-[11px] text-slate-500 2xl:hidden" title={exact}>
-            {relative ?? exact}
+          <span className="mt-0.5 block text-xs text-fg-muted">
+            {fileFacts.join(" · ")}
+            <span className="xl:hidden" title={exact}>
+              {fileFacts.length ? " · " : ""}
+              {uploaded}
+            </span>
           </span>
         </td>
 
-        <td className={cn("px-4 py-2.5", DESKTOP_CELL)}>
-          <div className="flex flex-col items-start gap-1">
-            <StatusBadge status={s.status} />
-            {active && s.current_step ? (
-              <span className="max-w-[11rem] truncate text-[11px] text-slate-500 2xl:hidden" title={s.current_step}>
-                {s.current_step}
-                {stepIndex >= 0 ? ` · step ${stepIndex + 1}/${PIPELINE_STEP_COUNT}` : ""}
-              </span>
-            ) : null}
-            <span className="flex flex-wrap gap-1">
+        {showStatus ? (
+          <td className={cn(CELL, DESKTOP_CELL)}>
+            <div className="flex flex-wrap items-center gap-2">
+              {answersToConfirm
+                ? <Tag tone="warn" icon={TriangleAlert} title={confirmTitle} className="shrink-0 whitespace-nowrap">Needs review</Tag>
+                : <SheetStateTag submission={s} />}
+              {stage ? (
+                <span className="w-full max-w-[12rem] text-xs text-fg-muted" title={s.current_step}>
+                  {stage}
+                </span>
+              ) : null}
               {showAttempts ? (
-                <Chip
-                  className={cn(failed ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800")}
-                  title="Transient failures are retried with exponential backoff, then dead-lettered"
-                >
+                <span className="w-full text-xs text-fg-muted" title="Short failures are retried with a growing wait, then stopped">
                   {attemptsLabel}
-                </Chip>
+                </span>
               ) : null}
-              {completed && s.release_status ? (
-                <Chip
-                  className={
-                    s.release_status === "RELEASED"
-                      ? "bg-brand-lime-50 text-lime-800"
-                      : "bg-slate-100 text-slate-600"
-                  }
-                  title={s.release_status === "RELEASED" ? "Faculty signed off" : "Provisional - teacher review pending"}
-                >
-                  {s.release_status === "RELEASED" ? "Released" : "Provisional"}
-                </Chip>
-              ) : null}
-            </span>
-          </div>
-        </td>
-
-        <td className={cn("px-4 py-2.5", WIDE_CELL)}>
-          <div
-            className={cn("max-w-[13rem] truncate", review ? "font-medium text-amber-900" : "text-slate-600")}
-            title={s.current_step}
-          >
-            {s.current_step || "—"}
-          </div>
-          {stepIndex >= 0 ? (
-            <div className="mt-1.5 flex gap-0.5" aria-label={`Pipeline step ${stepIndex + 1} of ${PIPELINE_STEP_COUNT}`} role="img">
-              {Array.from({ length: PIPELINE_STEP_COUNT }, (_, i) => (
-                <span
-                  key={i}
-                  className={cn(
-                    "h-1 w-4 rounded-sm",
-                    i < stepIndex ? "bg-brand-cyan" : i === stepIndex ? "motion-safe:animate-pulse bg-brand-cyan" : "bg-slate-200",
-                  )}
-                />
-              ))}
             </div>
-          ) : null}
-        </td>
+          </td>
+        ) : null}
 
-        <td className={cn("px-4 py-2.5", DESKTOP_CELL)}>
-          {s.ocr_confidence === null || unmeasured ? (
-            <span className="text-slate-400" title={unmeasured ? "No answers to measure" : undefined}>
-              –
-            </span>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className={cn("tabular-nums", lowConfidence ? "font-semibold text-amber-700" : "text-slate-700")}>
-                {formatConfidence(s.ocr_confidence)}
-              </span>
-              <span className="h-1.5 w-12 overflow-hidden rounded-sm bg-slate-200" aria-hidden>
-                <span
-                  className={cn("block h-full", lowConfidence ? "bg-amber-500" : "bg-brand-lime-600")}
-                  style={{ width: `${Math.min(100, Math.max(0, Math.round(s.ocr_confidence * 100)))}%` }}
-                />
-              </span>
-            </div>
-          )}
-          {flaggedPages.length ? (
-            <span
-              className="mt-1 block text-[11px] font-medium text-amber-800"
-              title={`Page-average confidence below ${Math.round(threshold * 100)}%`}
-            >
-              {pagesLabel(flaggedPages)} flagged
-            </span>
-          ) : null}
-        </td>
-
-        <td className="whitespace-nowrap px-2 py-2.5 text-right md:px-4">
+        <td className={cn(CELL, "w-px whitespace-nowrap text-right")}>
           {completed && s.total_score !== null ? (
             <div className="flex flex-col items-end gap-1">
-              <span>
-                <span className="font-semibold tabular-nums text-brand-navy">{formatScore(s.total_score, s.total_marks)}</span>
-                {pct !== null ? <span className="ml-1.5 hidden text-xs tabular-nums text-slate-500 sm:inline">{pct}%</span> : null}
+              <span className="tabular-nums">
+                <span className="text-sm font-semibold text-heading">
+                  {Number.isInteger(s.total_score) ? s.total_score : s.total_score.toFixed(1)}
+                </span>
+                <span className="text-xs text-fg-muted">/{s.total_marks}</span>
+                {pct !== null ? <span className="ml-1.5 hidden text-xs text-fg-muted sm:inline">{pct}%</span> : null}
               </span>
               <span className="hidden md:inline-flex">
-                <UrgencyBadge urgency={s.urgency} size="sm" />
+                {/* An incomplete attempt (under half answered) gets no risk band: too little was answered. */}
+                {s.partial_attempt ? <Tag>Incomplete attempt</Tag> : <UrgencyBadge urgency={s.urgency} size="sm" />}
               </span>
             </div>
           ) : (
-            <span className="text-slate-400">–</span>
+            <span className="text-fg-muted" aria-label="No score yet">
+              –
+            </span>
           )}
         </td>
 
-        <td className={cn("whitespace-nowrap px-4 py-2.5 text-right text-xs", XL_CELL)}>
-          {s.is_demo ? (
-            <span className="text-slate-500" title="Synthetic demo row - no AI call">
-              synthetic
-            </span>
-          ) : typeof s.llm_cost_inr === "number" ? (
-            <span className="tabular-nums text-slate-700" title={s.ocr_cache_hit ? OCR_CACHE_TITLE : "LLM cost of this sheet"}>
-              {inr(s.llm_cost_inr)}
-            </span>
-          ) : (
-            <span className="text-slate-400">–</span>
-          )}
+        <td className={cn(CELL, "whitespace-nowrap text-fg-muted", XL_CELL)} title={exact}>
+          {uploaded}
         </td>
 
-        <td className={cn("whitespace-nowrap px-4 py-2.5 text-slate-500", WIDE_CELL)} title={exact}>
-          {relative ?? exact}
-        </td>
-
-        <td className="whitespace-nowrap py-2.5 pl-2 pr-3 text-right sm:pr-5 md:pl-4">
-          {/* Stacked on phones so the three visible columns fit 360-390 px screens. */}
-          <div className="inline-flex flex-col items-end justify-end gap-1.5 sm:flex-row sm:items-center">
+        <td className={cn(CELL, "w-px whitespace-nowrap pr-4 text-right")}>
+          <div className="inline-flex flex-col items-end justify-end gap-1 sm:flex-row sm:items-center">
             {completed ? (
               <>
-                <a
-                  href={reportPdfUrl(s.id)}
-                  download
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-brand-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1"
-                  aria-label={`Download the PDF report for ${s.student_name}`}
-                  title="Download PDF report"
-                >
-                  <FileDown className="h-4 w-4" aria-hidden />
-                </a>
-                <Link
-                  href={`/report/${s.id}`}
-                  className="inline-flex h-8 items-center rounded-md bg-brand-navy px-3 text-xs font-medium text-white transition-colors duration-150 hover:bg-brand-navy-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1"
-                  aria-label={`View report for ${s.student_name}`}
-                >
-                  <span className="sm:hidden">Open</span>
-                  <span className="hidden sm:inline md:hidden xl:inline">View report</span>
-                  <span className="hidden md:inline xl:hidden">Report</span>
+                <Link href={reportHref} className={cn(btn.secondary, "px-2 text-xs max-[700px]:h-11!")} aria-label={`${reportAction} for ${s.student_name}`}>
+                  {reportAction}
                 </Link>
+                <Menu
+                  label={null}
+                  icon={MoreHorizontal}
+                  chevron={false}
+                  srLabel={`More actions for ${s.student_name}`}
+                  align="end"
+                  size="sm"
+                  buttonClassName={cn(btn.secondary, "size-11 px-0 sm:size-9 max-[700px]:size-11!")}
+                  items={[
+                    { label: reportAction, icon: FileText, href: reportHref },
+                    { label: "Download PDF", icon: FileDown, href: reportPdfUrl(s.id), download: true },
+                  ]}
+                />
               </>
+            ) : failed ? (
+              <button
+                type="button"
+                onClick={() => onRetry(s)}
+                disabled={action?.busy}
+                className={cn(btn.secondary, "max-[700px]:h-11!")}
+                aria-label={`Retry processing for ${s.student_name}`}
+              >
+                {action?.busy ? (
+                  <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden />
+                ) : (
+                  <RotateCcw className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+                )}
+                Retry
+              </button>
+            ) : review ? (
+              <Link href={reportHref} className={cn(btn.secondary, "px-2 text-xs max-[700px]:h-11!")} aria-label={`Open review for ${s.student_name}`}>
+                Open review
+              </Link>
             ) : (
-              <>
-                {failed ? (
-                  <button
-                    type="button"
-                    onClick={() => onRetry(s)}
-                    disabled={action?.busy}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-rose-700 transition-colors duration-150 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1 disabled:opacity-60"
-                    aria-label={`Retry processing for ${s.student_name}`}
-                  >
-                    {action?.busy ? (
-                      <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden />
-                    ) : (
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden />
-                    )}
-                    <span className="hidden sm:inline">Retry</span>
-                  </button>
-                ) : null}
-                <Link
-                  href={`/report/${s.id}`}
-                  className={cn(
-                    "inline-flex h-8 items-center rounded-md border bg-white px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-cyan focus-visible:ring-offset-1",
-                    review
-                      ? "border-amber-400 text-amber-900 hover:bg-amber-50"
-                      : "border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-brand-navy",
-                  )}
-                  aria-label={review ? `Review the transcript for ${s.student_name}` : `Details for ${s.student_name}`}
-                >
-                  {review ? "Review" : "Details"}
-                </Link>
-              </>
+              <Link href={reportHref} className={cn(btn.quiet, "px-2 max-[700px]:h-11!")} aria-label={`Details for ${s.student_name}`}>
+                Details
+              </Link>
             )}
           </div>
         </td>
       </tr>
 
+      <tr className={cn("md:hidden", !flagged && "border-b border-border-soft last:border-b-0")}>
+        <td colSpan={3} className="px-4 pt-0 pb-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {answersToConfirm
+              ? <Tag tone="warn" icon={TriangleAlert} title={confirmTitle} className="shrink-0 whitespace-nowrap">Needs review</Tag>
+              : showStatus ? <SheetStateTag submission={s} /> : null}
+            {isVoice ? <Tag icon={Mic} title={voiceText ?? undefined} className="max-w-full">{voiceText}</Tag> : null}
+            {completed ? (s.partial_attempt ? <Tag>Incomplete attempt</Tag> : <UrgencyBadge urgency={s.urgency} size="sm" />) : null}
+          </div>
+        </td>
+      </tr>
+
       {flagged ? (
-        <tr className={rowBg}>
-          <td colSpan={QUEUE_COLUMNS.length} className={cn("border-l-4 pb-2.5 pl-3 pr-4 pt-0 sm:pl-4 sm:pr-5", edge)}>
-            {review && hold === "no_answers" ? (
-              <p className="text-sm text-amber-900">
-                <span>
-                  <span className="font-medium">No answers found - check the answer key.</span>{" "}
-                  <span className="text-slate-600">
-                    {isVoice
-                      ? "No part of the recording matched a question of the key"
-                      : "None of the key's questions has an answer although the pages read clearly"}
-                    ; the usual cause is a key for another paper. Open the sheet to re-run it with its own question paper.
-                  </span>
-                </span>
-              </p>
-            ) : review && hold !== "confidence" ? (
-              <p className="text-sm text-amber-900">
-                <span>
-                  <span className="font-medium">
-                    {hold === "paper"
-                      ? s.review_reason === "paper_reordered"
-                        ? "Other code / set: "
-                        : s.review_reason === "paper_mismatch"
-                          ? "Different paper: "
-                          : "Paper check: "
-                      : ""}
-                    {s.error_message}
-                  </span>{" "}
-                  <span className="text-slate-600">
-                    {hold === "paper"
-                      ? "Held for faculty review - not scored. Open the sheet to re-run it with its own question paper or approve it."
-                      : "Open the sheet to check the transcript or upload a rescan."}
-                  </span>
-                </span>
-              </p>
-            ) : review ? (
-              <p className="text-sm text-amber-900">
-                <span>
-                  <span className="font-medium">
-                    Low OCR confidence {formatConfidence(s.ocr_confidence)}
-                    {flaggedPages.length ? ` (${pagesLabel(flaggedPages)} below the gate)` : ""} - faculty review
-                    required, AI evaluation skipped.
-                  </span>{" "}
-                  <span className="text-slate-600">
-                    Safety gate: any page averaging below {Math.round(threshold * 100)}% is never auto-graded. Open the
-                    sheet to correct the transcript or upload a rescan.
-                  </span>
-                </span>
-              </p>
-            ) : (
-              <div className="space-y-1">
-                <p className="text-sm text-rose-700">
-                  <span className="min-w-0">
-                    <span className="mr-2 rounded-sm bg-rose-50 px-1.5 py-0.5 text-xs font-medium text-rose-700">
-                      Dead-letter
+        <tr className="border-b border-border-soft last:border-b-0">
+          <td colSpan={QUEUE_COLUMNS.length - (showStatus ? 0 : 1)} className="px-4 pt-0 pb-3">
+            <div className={cn("flex items-start gap-2 rounded-control border-l-[3px] px-3 py-2 text-dense", review ? "border-l-notice-warn bg-warning-soft/60" : "border-l-danger bg-danger-soft")}>
+              {review ? (
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" strokeWidth={1.75} aria-hidden />
+              ) : (
+                <CircleX className="mt-0.5 size-4 shrink-0 text-danger" strokeWidth={1.75} aria-hidden />
+              )}
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                {review && hold === "no_answers" ? (
+                  <p className="text-heading">
+                    <span className="font-medium">No answer matched the key, so the sheet was not graded.</span>{" "}
+                    <span className="text-fg-muted">
+                      {isVoice
+                        ? "No part of the recording matched a question of the key."
+                        : "The pages read clearly, but none of the key's questions has an answer."}{" "}
+                      The usual cause is a key for another paper: open the sheet to re-run it with its own question
+                      paper.
                     </span>
-                    {s.last_error_code ? (
-                      <span className="mr-2 font-mono text-xs text-rose-600">{s.last_error_code}</span>
-                    ) : null}
-                    <span className="break-words">{s.error_message || "Processing failed - no score was recorded."}</span>
-                    {attempts > 0 ? (
-                      <span className="text-rose-600">
-                        {" "}
-                        · after {attempts > maxAttempts ? `${attempts} attempts` : `${attempts}/${maxAttempts} attempts`}
-                      </span>
-                    ) : null}
-                  </span>
-                </p>
-                {action?.error ? (
-                  <p className="text-xs font-medium text-rose-800" role="alert">
-                    Retry not started: {action.error}
+                  </p>
+                ) : review && hold !== "confidence" ? (
+                  <p className="text-heading">
+                    <span className="font-medium">
+                      {hold === "paper"
+                        ? s.review_reason === "paper_reordered"
+                          ? "Another code or set: "
+                          : s.review_reason === "paper_mismatch"
+                            ? "Different paper: "
+                            : "Paper check: "
+                        : ""}
+                      {s.error_message}
+                    </span>{" "}
+                    <span className="text-fg-muted">
+                      {hold === "paper"
+                        ? "Held for your review and not scored. Open the sheet to re-run it with its own question paper, or approve it."
+                        : "Open the sheet to check the transcript or upload a clearer scan."}
+                    </span>
+                  </p>
+                ) : review ? (
+                  <p className="text-heading">
+                    <span className="font-medium">
+                      Read at {formatConfidence(s.ocr_confidence)}
+                      {flaggedPages.length ? `, with ${pagesLabel(flaggedPages)} below ${gate}%` : `, below ${gate}%`}, so
+                      it was not graded.
+                    </span>{" "}
+                    <span className="text-fg-muted">Open the sheet to correct the transcript or upload a clearer scan.</span>
                   </p>
                 ) : (
-                  <p className="text-xs text-slate-500">
-                    Other students were not affected. Retry re-queues this sheet from the stored upload.
-                  </p>
+                  <>
+                    <p className="text-heading" title={s.last_error_code ?? undefined}>
+                      <span className="font-medium">
+                        Could not be processed
+                        {attempts > 0
+                          ? ` after ${attempts > maxAttempts ? `${attempts} attempts` : `${attempts} of ${maxAttempts} attempts`}`
+                          : ""}
+                        :
+                      </span>{" "}
+                      <span className="break-words">{s.error_message || "no score was recorded."}</span>
+                    </p>
+                    {action?.error ? (
+                      <p className="mt-0.5 font-medium text-danger" role="alert">
+                        Retry not started: {action.error}
+                      </p>
+                    ) : (
+                      <p className="mt-0.5 text-fg-muted">
+                        Other sheets were not affected. Retry runs this sheet again from the stored upload.
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
-            )}
+            </div>
           </td>
         </tr>
       ) : null}
@@ -438,8 +334,8 @@ export function QueueRow({
 
 /** "upload_missing" -> readable reason for a refused retry. */
 export function retryErrorText(code: string | null, message: string): string {
-  if (code === "upload_missing") return "the original upload is no longer stored - upload the sheet again.";
-  if (code === "invalid_state") return "only FAILED sheets can be retried (it may already be running).";
-  if (code) return `${codeLabel(code)} - ${message}`;
+  if (code === "upload_missing") return "the original upload is no longer stored. Upload the sheet again.";
+  if (code === "invalid_state") return "only failed sheets can be retried (it may already be running).";
+  if (code) return `${codeLabel(code)}: ${message}`;
   return message;
 }

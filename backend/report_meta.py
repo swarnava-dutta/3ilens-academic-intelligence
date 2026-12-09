@@ -21,6 +21,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 import analytics
+import visibility
 from config import get_settings
 from database import (
     IST,
@@ -98,6 +99,19 @@ def _subjects(rubric: Rubric | None, result: EvaluationResult) -> list[str]:
     return list(dict.fromkeys(subjects))
 
 
+def _chapters(result: EvaluationResult) -> list[str]:
+    """Chapters of a graded paper, sorted (a subject-level row is not a chapter)."""
+    out = set()
+    for t in result.topic_mastery or []:
+        if not isinstance(t, dict):
+            continue
+        chapter = str(t.get("chapter") or "").strip() or (
+            str(t.get("topic") or "").strip() if t.get("topic") != t.get("subject") else "")
+        if chapter:
+            out.add(chapter)
+    return sorted(out)
+
+
 def history_for(
     db: Session,
     *,
@@ -105,6 +119,7 @@ def history_for(
     institution_id: int | None = None,
     current_id: int | None = None,
     is_demo: bool | None = None,
+    include_private: bool = False,
 ) -> list[dict[str, Any]]:
     """HistoryEntry dicts: every COMPLETED assessment of this student (same student_ref, same
     institution when given), oldest first. Rows from older builds without a stored student_ref
@@ -127,6 +142,8 @@ def history_for(
     )
     if institution_id is not None:
         query = query.join(Batch, StudentSubmission.batch_id == Batch.id).where(Batch.institution_id == institution_id)
+    if not include_private:
+        query = query.where(visibility.staff_visible_clause())
     if is_demo is not None:
         query = query.where(StudentSubmission.is_demo.is_(bool(is_demo)))
     rows = [s for s in db.scalars(query).all() if student_key(s) == ref and s.result is not None and s.result.total_marks]
@@ -154,6 +171,7 @@ def history_for(
                 "current": sub.id == current_id,
                 "input_kind": sub.input_kind or "document",
                 "rubric_id": sub.rubric_id,
+                "chapters": _chapters(result),
             }
         )
     return entries

@@ -144,7 +144,8 @@ def test_release_switches_the_footer_and_regenerates_the_cached_pdf(client, uplo
     cached = list((isolated_env / "artifacts" / str(sid)).glob("report_r*_PROVISIONAL.pdf"))
     assert len(cached) == 1 and cached[0].read_bytes() == first
 
-    released = client.post(f"/api/results/{sid}/release", json={"reviewer_name": "Dr Test", "note": "Checked"})
+    released = client.post(f"/api/results/{sid}/release", json={"reviewer_name": "Dr Test", "note": "Checked",
+                           "confirmations": ["key_checked", "hard_to_read_checked", "incomplete_attempt_ok"]})
     assert released.status_code == 200, released.text
     after = client.get(f"/api/reports/{sid}/pdf").content
     assert after != first
@@ -155,6 +156,46 @@ def test_release_switches_the_footer_and_regenerates_the_cached_pdf(client, uplo
 
     client.post(f"/api/results/{sid}/revoke", json={"reviewer_name": "Dr Test", "note": None})
     assert "PROVISIONAL - teacher review pending" in pdf_text(client.get(f"/api/reports/{sid}/pdf").content)
+
+
+def test_saved_test_pdf_labels_incomplete_attempt_and_self_reported_times(
+    client, upload, fake_ai, ai_ready, db_session, monkeypatch,
+):
+    from datetime import datetime, timezone
+    import ai
+    import rubric_store
+    from database import Rubric, StudentSubmission
+    from schemas import RubricContentIn
+    base = db_session.get(Rubric, client.test_rubric_id).content
+    content = {**base, "name": "NEET practice", "questions": [
+        {**base["questions"][0], "question": n} for n in range(1, 181)
+    ]}
+    rubric = rubric_store.create_rubric(db_session, RubricContentIn.model_validate(content))
+    rubric.source = "saved_test"
+    db_session.commit()
+    read = fake_ai.run_ocr
+    def six_answers(*args, **kwargs):
+        transcript = read(*args, **kwargs)
+        transcript.answers = transcript.answers[:6]
+        return transcript
+    monkeypatch.setattr(ai, "run_ocr", six_answers)
+    sub = upload(rubric_id=str(rubric.id)).json()
+    assert client.post(f"/api/submissions/{sub['id']}/review", json={
+        "action": "approve", "reviewer": "Dr Test",
+    }).status_code == 202
+    sheet = db_session.get(StudentSubmission, sub["id"])
+    sheet.self_reported_started_at = datetime(2026, 12, 8, 4, 35, tzinfo=timezone.utc)
+    sheet.self_reported_finished_at = datetime(2026, 12, 8, 7, 32, tzinfo=timezone.utc)
+    db_session.commit()
+    result = client.get(f"/api/results/{sub['id']}").json()
+    assert result["scoring_controls"]["key_source"] == "saved_test"
+    response = client.get(f"/api/reports/{sub['id']}/pdf")
+    assert response.status_code == 200, response.text
+    text = pdf_text(response.content)
+    assert "saved test's verified key (the past papers' printed answers)" in text
+    assert "Incomplete attempt: 6 of 180 answered. Not used for trends or class figures." in text
+    assert "Self-reported: started 10:05, finished 13:02 (not verified)" in text
+    assert "VERIFIED_BANK_KEY" in text and "AUTHOR_DRAFT" not in text and "drafted" not in text.lower()
 
 
 def test_demo_row_pdf_is_watermarked_demo_data(demo_data, client, rich_analytics):
@@ -439,4 +480,4 @@ def test_report1_pdf_draws_the_bullet_and_the_question_grid(client, upload, fake
     assert "Target 504 (70%)" in pages[0]
     assert "All 180 \u00b7 Right 105 \u00b7 Wrong 26 \u00b7 Blank 47 \u00b7 Bonus 2" in text
     assert "Chart data: score 402 of 720" in pages[0]
-    assert reports.MEASURE == "#1e40af" and reports.AMBER_MARK == "#d97706"
+    assert reports.MEASURE == "#2F78C4" and reports.AMBER_MARK == "#B87A0C"

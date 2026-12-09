@@ -1,57 +1,60 @@
 import { AlertOctagon, AlertTriangle, CheckCircle2, CircleDot, Shuffle, Waypoints } from "lucide-react";
+import { DetailTag } from "../analytics/shared";
+import { DetailItems } from "../analytics/shared";
 import type { LucideIcon } from "lucide-react";
 import type { ConceptTransfer, TransferClass, TransferProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmtNumber } from "../format";
-import { MeterBar, SectionCard } from "../primitives";
+import { MeterBar } from "../primitives";
+import { DetailPanel as FoldSection } from "../analytics/shared";
 import { NullProfile } from "./shared";
 
 const TRANSFER_LOOK: Record<TransferClass, { label: string; Icon: LucideIcon; chip: string; fill: string }> = {
   memorisation: {
     label: "Memorisation",
     Icon: AlertTriangle,
-    chip: "bg-amber-50 text-amber-900",
-    fill: "bg-amber-400",
+    chip: "bg-warn-50 text-warn-700",
+    fill: "bg-warn-500",
   },
   transferable: {
     label: "Transferable",
     Icon: CheckCircle2,
-    chip: "bg-brand-lime-50 text-lime-800",
-    fill: "bg-brand-lime",
+    chip: "bg-ok-50 text-ok-600",
+    fill: "bg-ok-600",
   },
   foundational_gap: {
     label: "Foundational gap",
     Icon: AlertOctagon,
-    chip: "bg-red-50 text-red-700",
-    fill: "bg-rose-500",
+    chip: "bg-bad-50 text-bad-600",
+    fill: "bg-bad-600",
   },
   inconsistent: {
     label: "Inconsistent",
     Icon: Shuffle,
-    chip: "bg-slate-100 text-slate-700",
-    fill: "bg-slate-500",
+    chip: "bg-sunken text-fg",
+    fill: "bg-canvas0",
   },
   developing: {
     label: "Developing",
     Icon: CircleDot,
-    chip: "bg-slate-100 text-slate-700",
-    fill: "bg-slate-400",
+    chip: "bg-sunken text-fg",
+    fill: "bg-line-strong",
   },
 };
 
 function TransferChip({ value, className }: { value: TransferClass; className?: string }) {
   const look = TRANSFER_LOOK[value] ?? TRANSFER_LOOK.developing;
   return (
-    <span
+    <DetailTag
       className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-tag px-1.5 py-0.5 text-xs font-medium",
         look.chip,
         className,
       )}
     >
-      <look.Icon className="h-3 w-3" aria-hidden />
+      <look.Icon className="size-3" aria-hidden />
       {look.label}
-    </span>
+    </DetailTag>
   );
 }
 
@@ -59,10 +62,10 @@ function SideBar({ label, questions, value }: { label: string; questions: number
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-medium text-slate-700">
-          {label} <span className="font-normal text-slate-500">{questions.length ? `Q${questions.join(", Q")}` : "—"}</span>
+        <span className="font-medium text-fg">
+          {label} <span className="font-normal text-fg-muted">{questions.length ? `Q${questions.join(", Q")}` : "—"}</span>
         </span>
-        <span className="font-semibold tabular-nums text-brand-navy">{fmtNumber(value)}%</span>
+        <span className="font-semibold tabular-nums text-heading">{fmtNumber(value)}%</span>
       </div>
       <MeterBar
         className="mt-1"
@@ -70,8 +73,8 @@ function SideBar({ label, questions, value }: { label: string; questions: number
         percent={value}
         label={`${label} accuracy`}
         valueText={`${fmtNumber(value)}% on ${questions.length} question${questions.length === 1 ? "" : "s"}`}
-        fillClass="bg-brand-navy"
-        trackClass="bg-slate-100"
+        fillClass="bg-series-1"
+        trackClass="bg-sunken"
       />
     </div>
   );
@@ -79,16 +82,16 @@ function SideBar({ label, questions, value }: { label: string; questions: number
 
 function ConceptRow({ c }: { c: ConceptTransfer }) {
   return (
-    <li className="rounded-md border border-slate-200 p-3">
+    <li className="border-t border-line-soft pt-3 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-semibold text-brand-navy">{c.concept}</p>
+        <p className="font-semibold text-heading">{c.concept}</p>
         <TransferChip value={c.classification} />
       </div>
       <div className="mt-2 space-y-2">
         <SideBar label="Recall (K1-K2)" questions={c.recall_questions} value={c.recall_accuracy} />
         <SideBar label="Application (K3-K5)" questions={c.transfer_questions} value={c.transfer_accuracy} />
       </div>
-      <p className="mt-2 text-xs text-slate-600">
+      <p className="mt-2 text-xs text-fg-muted">
         Gap {fmtNumber(c.gap_pts)} pts (recall minus application). {c.advice}
       </p>
     </li>
@@ -98,9 +101,9 @@ function ConceptRow({ c }: { c: ConceptTransfer }) {
 /** FR-4.11: per concept, recall (K1-K2) vs application (K3-K5) accuracy. */
 export function TransferCard({ profile, note, className }: { profile: TransferProfile | null; note: string; className?: string }) {
   return (
-    <SectionCard
+    <FoldSection
       id="pattern-transfer"
-      title="Memorisation vs transfer"
+      title="Concept Transfer"
       description="Does recall of a concept carry over to applying it?"
       icon={Waypoints}
       className={className}
@@ -109,14 +112,14 @@ export function TransferCard({ profile, note, className }: { profile: TransferPr
         <NullProfile text={note} />
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-slate-700">{profile.summary}</p>
+          <p className="text-sm text-fg">{profile.summary}</p>
           <ul className="space-y-2">
-            {profile.concepts.map((c) => (
+            <DetailItems>{profile.concepts.map((c) => (
               <ConceptRow key={c.concept} c={c} />
             ))}
-          </ul>
+          </DetailItems></ul>
         </div>
       )}
-    </SectionCard>
+    </FoldSection>
   );
 }

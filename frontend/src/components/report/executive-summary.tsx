@@ -2,7 +2,7 @@ import { URGENCY_LABELS } from "@/components/shared/urgency-badge";
 import { formatConfidence } from "@/lib/format";
 import type { Result, TopicMastery } from "@/lib/types";
 import { fmtNumber, fmtPct1, fraction, safeNumber } from "./format";
-import { SectionCard } from "./primitives";
+import { FoldSection } from "./fold";
 
 /** Strongest and weakest topic by observed percentage (ties: more marks at stake first). */
 function topicExtremes(topics: TopicMastery[]): { strongest: TopicMastery | null; weakest: TopicMastery | null } {
@@ -69,39 +69,39 @@ export function ExecutiveSummaryCard({ result, className }: { result: Result; cl
   const paragraphs = stored.length > 0 ? stored : fallbackParagraphs(result);
   const narrative = narrativeOrSummary(result);
   return (
-    <SectionCard
+    <FoldSection
       id="executive-summary"
-      title="Executive teaching summary"
+      title="Summary for the teacher"
       description="Built only from the computed numbers."
       className={className}
     >
-      <div className="max-w-[70ch] space-y-3 text-[15px] leading-relaxed text-slate-800">
+      <div className="max-w-[70ch] space-y-3 text-base leading-relaxed text-fg">
         {paragraphs.map((p, i) => (
           <p key={i}>{p}</p>
         ))}
       </div>
       {stored.length === 0 ? (
-        <p className="mt-3 text-xs text-slate-500">No stored summary for this row: composed in the browser from the marks shown.</p>
+        <p className="mt-3 text-xs text-fg-muted">No stored summary for this row: composed in the browser from the marks shown.</p>
       ) : null}
 
-      <div className="mt-5 max-w-[70ch] border-t border-slate-200 pt-4">
-        <p className="text-xs text-slate-500">
+      <div className="mt-5 max-w-[70ch] border-t border-line pt-4">
+        <p className="text-xs text-fg-muted">
           {narrative.computed ? (
             <>
-              <span className="font-medium text-slate-700">Summary line (computed)</span> ·{" "}
+              <span className="font-medium text-fg">Summary line (computed)</span>,{" "}
               {result.submission.is_demo
                 ? "synthetic record, no AI call, so no AI narrative; built from the marks shown."
                 : "no AI narrative was stored for this evaluation; built from the marks shown."}
             </>
           ) : (
             <>
-              <span className="font-medium text-slate-700">AI narrative</span> · evaluator&apos;s reading, not
+              <span className="font-medium text-fg">AI narrative</span>, evaluator&apos;s reading, not
               educator-validated
             </>
           )}
         </p>
-        <p className="mt-1 text-sm leading-relaxed text-slate-700">{narrative.text}</p>
+        <p className="mt-1 text-sm leading-relaxed text-fg">{narrative.text}</p>
       </div>
-    </SectionCard>
+    </FoldSection>
   );
 }

@@ -2,8 +2,12 @@
 
 /* eslint-disable @next/next/no-img-element -- page scans come from the FastAPI backend (another origin); next/image adds nothing here. */
 
-import { Camera, CheckCircle2, Loader2, Save } from "lucide-react";
+import { DetailDisclosure, DetailItems, DetailPanel } from "./analytics/shared";
+import { Camera, CheckCircle2, ClipboardCheck, FileImage, History, Loader2, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useOptionalSession } from "@/components/shell/session-context";
+import { MathText } from "@/components/tests/math-text";
+import { selfReview } from "@/lib/review-api";
 import {
   errorCode,
   errorMessage,
@@ -18,7 +22,7 @@ import type { OcrReviewData, PageRef, Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Notice, btnAmber, btnPrimary, btnSecondary, inputClass } from "./dialog";
 import { fmtIST } from "./format";
-import { Pill } from "./primitives";
+import { DetailTag as Pill } from "./analytics/shared";
 import { UncertainText } from "./uncertain-text";
 import { VoiceAnswerPanel, voiceInfoFromSubmission } from "./voice-answer";
 
@@ -46,7 +50,7 @@ function PagePanel({ id, data }: { id: number; data: OcrReviewData }) {
 
   if (!page) {
     return (
-      <div className="grid h-full min-h-48 place-items-center p-6 text-center text-sm text-slate-600">
+      <div className="grid h-full min-h-48 place-items-center p-6 text-center text-sm text-fg-muted">
         No page images were stored for this sheet.
       </div>
     );
@@ -65,17 +69,17 @@ function PagePanel({ id, data }: { id: number; data: OcrReviewData }) {
                 aria-current={p.page_number === page.page_number ? "page" : undefined}
                 onClick={() => setCurrent(p.page_number)}
                 className={cn(
-                  "min-h-8 rounded-sm border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
+                  "min-h-11 sm:min-h-8 rounded-tag border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
                   p.page_number === page.page_number
-                    ? "border-brand-navy bg-brand-navy text-white"
+                    ? "border-accent-600 bg-accent-50 text-accent-800"
                     : isFlagged
-                      ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50",
+                      ? "border-warn-500/40 bg-warn-50 text-warn-700 hover:bg-warn-50"
+                      : "border-line-strong bg-surface text-fg hover:bg-canvas",
                 )}
               >
                 p. {p.page_number}
-                {pc !== undefined ? ` · ${formatConfidence(pc)}` : ""}
-                {isFlagged ? " · flagged" : ""}
+                {pc !== undefined ? `, ${formatConfidence(pc)}` : ""}
+                {isFlagged ? ", flagged" : ""}
               </button>
             </li>
           );
@@ -83,18 +87,18 @@ function PagePanel({ id, data }: { id: number; data: OcrReviewData }) {
       </ol>
       <div
         className={cn(
-          "mt-2 overflow-hidden rounded-md border bg-white",
-          flagged.has(page.page_number) ? "border-amber-400" : "border-slate-200",
+          "mt-2 overflow-hidden rounded-control border bg-surface",
+          flagged.has(page.page_number) ? "border-warn-500" : "border-line",
         )}
       >
         <img
           key={page.page_number}
-          src={pageImageUrl(id, page.page_number)}
+          src={pageImageUrl(id, page.page_number, "original")}
           alt={`Answer sheet page ${page.page_number}`}
           className="mx-auto max-h-[70vh] w-full object-contain"
         />
       </div>
-      <p className={cn("mt-1 text-xs tabular-nums", flagged.has(page.page_number) ? "text-amber-800" : "text-slate-500")}>
+      <p className={cn("mt-1 text-xs tabular-nums", flagged.has(page.page_number) ? "text-warn-700" : "text-fg-muted")}>
         Page {page.page_number}: legibility {c === undefined ? "not recorded" : formatConfidence(c)} (threshold{" "}
         {Math.round(data.threshold * 100)}%){flagged.has(page.page_number) ? " - below the threshold" : ""}.
       </p>
@@ -111,17 +115,20 @@ export function ReviewEditor({
   onChanged,
   reviewer: sharedReviewer,
   onReviewerChange,
+  self = false,
 }: {
   submission: Submission;
   onChanged: () => void;
   /** Reviewer name shared with the panel's other actions (re-run); kept here when absent. */
   reviewer?: string;
   onReviewerChange?: (value: string) => void;
+  self?: boolean;
 }) {
+  const session = useOptionalSession();
   const id = submission.id;
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [edits, setEdits] = useState<Record<number, string>>({});
-  const [ownReviewer, setOwnReviewer] = useState("");
+  const [ownReviewer, setOwnReviewer] = useState(session?.name ?? "");
   const reviewer = sharedReviewer ?? ownReviewer;
   const setReviewer = onReviewerChange ?? setOwnReviewer;
   const [note, setNote] = useState("");
@@ -153,32 +160,36 @@ export function ReviewEditor({
 
   if (state.kind === "loading") {
     return (
-      <p className="flex items-center gap-2 py-2 text-sm text-slate-600">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading the transcript and page images…
-      </p>
+      <DetailPanel title="Review Editor" icon={ClipboardCheck}><p role="status" className="flex items-center gap-2 py-2 text-sm text-fg-muted">
+        <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> Loading the transcript and page images…
+      </p></DetailPanel>
     );
   }
-  if (state.kind === "error") return <Notice tone="warn">{state.message}</Notice>;
+  if (state.kind === "error") return <DetailPanel title="Review Editor" icon={ClipboardCheck}><Notice tone="warn">{state.message}</Notice></DetailPanel>;
 
   const data = state.data;
-  const answers = [...data.answers].sort((a, b) => a.question - b.question);
+  const answers = [...data.answers].sort((a, b) =>
+    Number(b.confidence !== null && b.confidence < data.threshold)
+      - Number(a.confidence !== null && a.confidence < data.threshold) || a.question - b.question);
   const changed = answers.filter((a) => edits[a.question] !== undefined && edits[a.question] !== a.answer);
   const name = reviewer.trim();
 
   async function submit(action: "approve" | "correct") {
-    if (!name) {
+    if (!self && !name) {
       setError("Enter the reviewer's name.");
       return;
     }
     setBusy(action);
     setError(null);
     try {
-      await submitOcrReview(id, {
+      const input = {
         reviewer: name,
         action,
         answers: action === "correct" ? changed.map((a) => ({ question: a.question, answer: edits[a.question] ?? "" })) : [],
         note: note.trim() ? note.trim() : null,
-      });
+      };
+      if (self) await selfReview(id, input);
+      else await submitOcrReview(id, input);
       onChanged();
     } catch (err) {
       setError(reviewError(err));
@@ -203,60 +214,59 @@ export function ReviewEditor({
   }
 
   return (
-    <div className="space-y-4">
+    <DetailPanel title={self ? "Check Your Answers" : "Review Editor"} icon={ClipboardCheck} description="Compare the original source with the reading · Confirm or save corrections" bodyClassName="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-        <h3 className="text-[15px] font-semibold text-brand-navy">Faculty transcript review</h3>
-        <span className="text-xs tabular-nums text-slate-500">Threshold {Math.round(data.threshold * 100)}% (any page below it)</span>
+        <span className="text-xs tabular-nums text-fg-muted">Threshold {Math.round(data.threshold * 100)}% (any page below it)</span>
         {data.flagged_pages.length ? (
-          <Pill className="bg-amber-50 text-amber-900">Flagged page(s) {data.flagged_pages.join(", ")}</Pill>
+          <Pill className="bg-warn-50 text-warn-700">Flagged page(s) {data.flagged_pages.join(", ")}</Pill>
         ) : null}
         {!data.has_transcript ? (
-          <Pill className="bg-rose-50 text-rose-700">No OCR transcript (vision call skipped)</Pill>
+          <Pill className="bg-bad-50 text-bad-600">No OCR transcript (vision call skipped)</Pill>
         ) : null}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-md border border-slate-200 bg-white p-3">
+      <div className="grid gap-3 min-[701px]:grid-cols-2">
+        <DetailPanel title="Original Source" icon={FileImage} className="[&>div:first-child_h3]:text-base">
           {submission.input_kind === "voice" ? (
             <VoiceAnswerPanel submissionId={id} voice={voiceInfoFromSubmission(submission)} isDemo={submission.is_demo} />
           ) : (
             <PagePanel id={id} data={data} />
           )}
-        </div>
+        </DetailPanel>
 
-        <div className="min-w-0 space-y-3 rounded-md border border-slate-200 bg-white p-3">
+        <DetailPanel title="Answer Corrections" icon={ClipboardCheck} className="[&>div:first-child_h3]:text-base" bodyClassName="space-y-3">
           {answers.length === 0 ? (
-            <p className="text-sm text-slate-600">No rubric questions were returned for this sheet.</p>
+            <p className="text-sm text-fg-muted">No rubric questions were returned for this sheet.</p>
           ) : (
-            <ol className="max-h-[70vh] divide-y divide-slate-200 overflow-y-auto pr-1">
-              {answers.map((a) => {
+            <ol className="max-h-[70vh] divide-y divide-line-soft overflow-y-auto pr-1">
+              <DetailItems>{answers.map((a) => {
                 const value = edits[a.question] ?? a.answer;
                 const low = a.confidence !== null && a.confidence < data.threshold;
                 return (
                   <li key={a.question} className="py-3 first:pt-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-semibold tabular-nums text-slate-500">Q{a.question}</span>
-                      <span className="text-sm font-medium text-slate-800">{a.topic}</span>
-                      <span
+                      <span className="text-sm font-semibold tabular-nums text-fg-muted">Q{a.question}</span>
+                      <span className="text-sm font-medium text-heading">{a.topic}</span>
+                      <Pill tone={low ? "warn" : "neutral"}
                         className={cn(
-                          "ml-auto rounded-sm px-1.5 py-0.5 text-xs font-medium tabular-nums",
-                          low ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600",
+                          "ml-auto rounded-tag px-1.5 py-0.5 text-xs font-medium tabular-nums",
+                          low ? "bg-warn-50 text-warn-700" : "bg-sunken text-fg-muted",
                         )}
                       >
                         OCR {formatConfidence(a.confidence)}
-                      </span>
-                      {a.source_pages.length ? <span className="text-xs tabular-nums text-slate-500">p. {a.source_pages.join(", ")}</span> : null}
+                      </Pill>
+                      {a.source_pages.length ? <span className="text-xs tabular-nums text-fg-muted">p. {a.source_pages.join(", ")}</span> : null}
                     </div>
-                    {a.prompt ? <p className="mt-1 text-xs text-slate-500">{a.prompt}</p> : null}
+                    {a.prompt ? <p className="mt-1 text-xs text-fg-muted"><MathText text={a.prompt} /></p> : null}
                     {a.uncertain_words.length && a.answer ? (
-                      <p className="mt-2 whitespace-pre-wrap rounded-sm bg-slate-50 px-2 py-1.5 text-sm leading-normal text-slate-700">
+                      <p className="mt-2 whitespace-pre-wrap rounded-tag bg-canvas px-2 py-1.5 text-sm leading-normal text-fg">
                         <UncertainText text={a.answer} words={a.uncertain_words} />
                       </p>
                     ) : null}
                     <label className="mt-2 block">
                       <span className="sr-only">Answer to question {a.question}</span>
                       <textarea
-                        className={cn(inputClass, "min-h-20", value !== a.answer && "border-brand-cyan-600 bg-brand-cyan-50")}
+                        className={cn(inputClass, "min-h-20", value !== a.answer && "border-accent-700 bg-accent-50")}
                         value={value}
                         onChange={(e) => setEdits((prev) => ({ ...prev, [a.question]: e.target.value }))}
                         placeholder={data.has_transcript ? "Blank (not attempted)" : "Type the student's answer from the page"}
@@ -265,7 +275,7 @@ export function ReviewEditor({
                     {value !== a.answer ? (
                       <button
                         type="button"
-                        className="mt-1 rounded-sm text-xs font-medium text-brand-cyan-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+                        className="mt-1 inline-flex min-h-11 sm:min-h-0 items-center rounded-tag text-xs font-medium text-accent-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                         onClick={() =>
                           setEdits((prev) => {
                             const next = { ...prev };
@@ -280,16 +290,16 @@ export function ReviewEditor({
                   </li>
                 );
               })}
-            </ol>
+            </DetailItems></ol>
           )}
 
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">Reviewer name</span>
+            {self ? null : <label className="block">
+              <span className="mb-1 block text-xs font-medium text-fg-muted">Reviewer name</span>
               <input className={inputClass} value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={120} placeholder="e.g. Ms. Kavya" />
-            </label>
+            </label>}
             <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-600">Note (optional)</span>
+              <span className="mb-1 block text-xs font-medium text-fg-muted">Note (optional)</span>
               <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
             </label>
           </div>
@@ -300,7 +310,7 @@ export function ReviewEditor({
             <button
               type="button"
               className={btnPrimary}
-              disabled={busy !== null || !data.has_transcript || !name || changed.length > 0}
+              disabled={busy !== null || !data.has_transcript || (!self && !name) || changed.length > 0}
               title={
                 !data.has_transcript
                   ? "No OCR transcript to approve"
@@ -310,22 +320,22 @@ export function ReviewEditor({
               }
               onClick={() => void submit("approve")}
             >
-              {busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
-              Approve &amp; grade
+              {busy === "approve" ? <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> : <CheckCircle2 className="size-4" aria-hidden strokeWidth={1.75} />}
+              {submission.status === "COMPLETED" ? "Confirm answers" : "Confirm and grade"}
             </button>
             <button
               type="button"
               className={btnAmber}
-              disabled={busy !== null || changed.length === 0 || !name}
+              disabled={busy !== null || changed.length === 0 || (!self && !name)}
               onClick={() => void submit("correct")}
             >
-              {busy === "correct" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
+              {busy === "correct" ? <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> : <Save className="size-4" aria-hidden strokeWidth={1.75} />}
               Save corrections &amp; grade{changed.length ? ` (${changed.length})` : ""}
             </button>
-            <button type="button" className={btnSecondary} disabled={busy !== null} onClick={() => fileRef.current?.click()}>
-              {busy === "rescan" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Camera className="h-4 w-4" aria-hidden />}
+            {self ? null : <button type="button" className={btnSecondary} disabled={busy !== null} onClick={() => fileRef.current?.click()}>
+              {busy === "rescan" ? <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> : <Camera className="size-4" aria-hidden strokeWidth={1.75} />}
               {busy === "rescan" && progress !== null ? `Uploading ${progress}%` : "Request rescan"}
-            </button>
+            </button>}
             <input
               ref={fileRef}
               type="file"
@@ -344,37 +354,38 @@ export function ReviewEditor({
               }}
             />
           </div>
-          <p className="text-xs text-slate-500">
-            Approve or correct sends the transcript to rubric grading (one model call). A rescan replaces the file and runs OCR again.
+          <p className="text-xs text-fg-muted">
+            {submission.status === "COMPLETED"
+              ? "Confirmation keeps the marks. Corrections create a new report version; the previous marks stay in the history."
+              : "Confirm or correct the answers against the original pages to continue grading."}
           </p>
-        </div>
+        </DetailPanel>
       </div>
 
-      <div className="rounded-md border border-slate-200 bg-white p-3">
-        <h3 className="text-sm font-semibold text-brand-navy">Review history</h3>
+      <DetailPanel title="Review History" icon={History} className="[&>div:first-child_h3]:text-base">
         {data.reviews.length === 0 ? (
-          <p className="mt-1 text-sm text-slate-500">No review actions yet.</p>
+          <p className="mt-1 text-sm text-fg-muted">No review actions yet.</p>
         ) : (
-          <ul className="mt-1.5 space-y-1 text-sm text-slate-700">
-            {[...data.reviews]
+          <ul className="mt-1.5 divide-y divide-border-soft text-sm text-fg">
+            <DetailItems>{[...data.reviews]
               .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
               .map((r) => (
                 <li key={r.id} className="flex flex-wrap gap-x-2">
-                  <span className="font-medium text-slate-900">{r.reviewer}</span>
-                  <span>{r.action}</span>
+                  <span className="font-medium text-heading">{r.reviewer}</span>
+                  <Pill tone={r.action === "approve" ? "ok" : "info"}>{r.action}</Pill>
                   {r.changed_questions.length ? <span>Q{r.changed_questions.join(", Q")}</span> : null}
-                  <span className="text-xs tabular-nums text-slate-500">{fmtIST(r.created_at)}</span>
-                  {r.note ? <span className="w-full text-xs text-slate-500">{r.note}</span> : null}
+                  <span className="text-xs tabular-nums text-fg-muted">{fmtIST(r.created_at)}</span>
+                  {r.note ? <DetailDisclosure summary="Reviewer Note">{r.note}</DetailDisclosure> : null}
                 </li>
               ))}
-          </ul>
+          </DetailItems></ul>
         )}
-      </div>
+      </DetailPanel>
       {!data.has_transcript ? (
-        <p className="text-xs text-amber-900">
+        <Notice tone="warn">
           The sheet was routed to review before any vision call, so there is no OCR transcript to approve.
-        </p>
+        </Notice>
       ) : null}
-    </div>
+    </DetailPanel>
   );
 }

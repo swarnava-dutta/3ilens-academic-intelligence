@@ -7,10 +7,10 @@ import { sourceLabel } from "@/components/rubrics/rubric-utils";
 import { errorMessage, errorStatus, getPages, getRubricSources, pageImageUrl, rubricSourcePreviewUrl } from "@/lib/api";
 import type { PageRef, RubricSourceFile, Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { SectionCard } from "./primitives";
+import { DetailPanel as FoldSection } from "./analytics/shared";
 
 const NO_KEY_FILES =
-  "The key for this sheet was not uploaded as a file (pasted or JSON), or it was drafted on this page for a re-run or re-grade.";
+  "No source file is stored for this key. It may come from a saved test, pasted text, JSON, or a replacement key used for re-grading.";
 
 const ORDER = { paper: 0, key: 1 } as const;
 /** A failed page list is asked for once more after this long (the pages may still be being drawn). */
@@ -157,18 +157,18 @@ export function SourcesPanel({
   const docs: DocPreviewProps[] = voice ? keyDocs : [sheetDoc(submission, sheet), ...keyDocs];
 
   return (
-    <SectionCard
+    <FoldSection
       id="sources"
       title="Sources"
       description={
         voice
-          ? "The files this answer's key was drafted from. Click a page for full size."
-          : "The answer sheet next to the files its key was drafted from. Click a page for full size."
+          ? "The source files stored with this answer's key. Click a page for full size."
+          : "The answer sheet next to the source files stored with its key. Click a page for full size."
       }
       className={cn("print:hidden", className)}
     >
       {voice ? (
-        <p className="mb-3 text-sm text-slate-600">
+        <p className="mb-3 text-sm text-fg-muted">
           Voice answer: a recording, so there is no answer-sheet page to preview.
         </p>
       ) : null}
@@ -186,6 +186,6 @@ export function SourcesPanel({
           ))}
         </div>
       )}
-    </SectionCard>
+    </FoldSection>
   );
 }

@@ -1,45 +1,62 @@
 "use client";
 
-import { ChevronRight, FileDown, Loader2, MessageCircle, MoreHorizontal, PenLine } from "lucide-react";
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import {
+  BookOpen,
+  ChartLine,
+  ChevronRight,
+  FileDown,
+  FileText,
+  Info,
+  Lightbulb,
+  ListChecks,
+  ListTodo,
+  Loader2,
+  MessageCircle,
+  MoreHorizontal,
+  PenLine,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { BarList, LineChart } from "@/components/charts";
-import { Modal, Notice, btnPrimary, btnSecondary } from "@/components/report/dialog";
+import { Modal, Notice } from "@/components/report/dialog";
+import { PendingActions } from "@/components/report/pending-actions";
 import { WhatsAppDialog } from "@/components/report/whatsapp-dialog";
-import { IllustrativePill } from "@/components/shared/illustrative-pill";
 import { menuItem, Popover } from "@/components/shared/popover";
 import { UrgencyBadge } from "@/components/shared/urgency-badge";
+import { ErrorState } from "@/components/ui/states";
+import { btn, focusRing, iconBtn, link, tag, type Tone } from "@/components/ui/styles";
 import { errorMessage, getInterventions, getStudentHistory, reportPdfUrl } from "@/lib/api";
-import { pct1, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
+import { isPartialCounts } from "@/lib/attempt-scope";
 import type { HistoryEntry, InterventionRecord, RosterRow } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { OutcomeChip, UrgencyDot } from "./bits";
+import { OutcomeChip } from "./bits";
 import {
   fmtDay,
+  fmtDelta,
   fmtMarks,
   KIND_LABELS,
   looksLikeFileName,
   marksWord,
-  masteryFill,
+  pct0,
   previousKind,
+  reportHref,
   shortOf,
   shortTest,
   SMALL_TEST_QUESTIONS,
+  subjectColor,
   testLabel,
   WEAK_MASTERY,
 } from "./format";
 import type { LogTarget } from "./log-action-dialog";
 
 const EFFECT_CAVEAT =
-  "Observational: students and topics were not randomised, so a change after an action is indicative, not proof that the action caused it.";
-const PRIORITY_PILL: Record<string, string> = {
-  high: "bg-red-50 text-red-700",
-  medium: "bg-amber-50 text-amber-800",
-  low: "bg-slate-100 text-slate-600",
-};
-const LINK =
-  "rounded-sm font-medium text-brand-cyan-600 hover:text-brand-navy hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan";
-/** Weak topics listed before "Show all". */
+  "Observational: students and chapters were not randomised, so a change after an action is a sign, not proof that the action caused it.";
+const PRIORITY_TONE: Record<string, Tone> = { high: "bad", medium: "warn", low: "neutral" };
+const PRIORITY_WORD: Record<string, string> = { high: "High", medium: "Medium", low: "Low" };
+/** Weak chapters listed before "Show all". */
 const WEAK_SHOWN = 5;
 const VERDICT_TEXT = {
   guessing: "Wrong answers are costing marks",
@@ -49,11 +66,15 @@ const VERDICT_TEXT = {
 
 type Load<T> = { key: string; data: T } | { key: string; error: string };
 
-function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+/** A drawer block titled like a panel: an icon, a short Title Case heading and a hairline above. */
+function Section({ title, icon: Icon, aside, children }: { title: string; icon?: LucideIcon; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="border-t border-slate-200 pt-4">
+    <section className="border-t border-border-soft pt-4">
       <div className="mb-2 flex items-baseline justify-between gap-3">
-        <h3 className="text-sm font-semibold text-brand-navy">{title}</h3>
+        <h3 className="flex items-center gap-2 text-base font-bold tracking-[-0.02em] text-heading">
+          {Icon ? <Icon className="size-[18px] shrink-0 self-center text-kpi-icon" strokeWidth={1.75} aria-hidden /> : null}
+          {title}
+        </h3>
         {aside}
       </div>
       {children}
@@ -61,36 +82,50 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
   );
 }
 
-function InlineError({ what, onRetry }: { what: string; onRetry: () => void }) {
+function Loading({ what }: { what: string }) {
   return (
-    <p className="flex flex-wrap items-center gap-2 text-sm text-rose-800" role="alert">
-      Could not load {what}
-      <button type="button" onClick={onRetry} className={LINK}>
-        Retry
-      </button>
+    <p className="flex items-center gap-2 text-sm text-fg-muted" role="status">
+      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.75} aria-hidden /> Loading {what}
     </p>
   );
 }
 
+/** A small KPI card (the summary band's card look): label, figure and an optional caption. */
 function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
-    <div className="min-w-0 rounded-md bg-slate-50 px-2.5 py-2">
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="text-base font-semibold tabular-nums text-brand-navy">{value}</dd>
-      {sub ? <dd className="text-xs tabular-nums text-slate-500">{sub}</dd> : null}
+    <div className="min-w-0 rounded-panel border border-accent-50 bg-kpi px-2 py-1.5 text-center">
+      <dt className="text-xs font-bold text-heading">{label}</dt>
+      <dd className="text-lg font-extrabold tracking-[-0.03em] tabular-nums text-heading">{value}</dd>
+      {sub ? <dd className="text-xs tabular-nums text-fg-muted">{sub}</dd> : null}
     </div>
   );
 }
 
-/** Unique x labels for the trend chart: "Mock 09 · 3 Nov" (a repeat on the same day gets "#2"). */
+/** Unique, short x labels for the trend chart: the upload day ("3 Nov"), a second paper on the same
+ * day "3 Nov (2)". The paper names are in the list under the chart. */
 function chartLabels(papers: HistoryEntry[]): string[] {
   const seen = new Map<string, number>();
   return papers.map((p) => {
-    const base = `${shortTest(p.rubric_name)} · ${fmtDay(p.date)}`;
+    const base = fmtDay(p.date);
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
-    return n > 1 ? `${base} #${n}` : base;
+    return n > 1 ? `${base} (${n})` : base;
   });
+}
+
+/** A status reason that lists every chapter ("32 topics below 40%: A (0%), B (37.5%), ...") is cut to
+ * the first three plus a count; the full sentence stays in the tooltip. */
+function clipReason(text: string): string {
+  const colon = text.indexOf(": ");
+  if (colon < 0 || text.length < 180) return text;
+  const head = text.slice(0, colon + 2);
+  const rest = text.slice(colon + 2);
+  const dash = rest.lastIndexOf(" - ");
+  const list = dash >= 0 ? rest.slice(0, dash) : rest.replace(/\.$/, "");
+  const tail = dash >= 0 ? `; ${rest.slice(dash + 3)}` : ".";
+  const items = list.split("), ").map((item, i, all) => (i < all.length - 1 ? `${item})` : item));
+  if (items.length <= 4) return text;
+  return `${head}${items.slice(0, 3).join(", ")} and ${items.length - 3} more${tail}`;
 }
 
 function ScoreTrend({
@@ -104,24 +139,26 @@ function ScoreTrend({
   scoped: boolean;
   onRetry: () => void;
 }) {
-  if (!history) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Loading the trend…
-      </p>
-    );
-  }
-  if ("error" in history) return <InlineError what="the trend" onRetry={onRetry} />;
-  const all = history.data.filter((h) => h.input_kind !== "voice");
+  const staff = useStaffRoutes();
+  if (!history) return <Loading what="the trend" />;
+  if ("error" in history) return <ErrorState what="Could not load the score trend." onRetry={onRetry} detail={history.error} />;
+  const incomplete = history.data.filter((h) => isPartialCounts(h.outcome_counts));
+  const all = history.data.filter((h) => h.input_kind !== "voice" && !isPartialCounts(h.outcome_counts));
   // The chart ends at the row's latest paper, so it never disagrees with the row; papers after it
   // (outside a batch / test filter) are named below instead of plotted.
   // A graded oral answer can be the latest sheet (an oral test filter): the papers sat before it.
   const latestAt = row.latest?.date ?? null;
   const found = all.findIndex((h) => h.submission_id === row.latest?.submission_id);
   const end = found >= 0 ? found + 1 : latestAt !== null ? all.filter((h) => h.date < latestAt).length : all.length;
-  const papers = all.slice(0, end);
+  const listed = all.slice(0, end);
+  const anchor = listed.find((h) => h.submission_id === row.latest?.submission_id) ?? listed.at(-1);
+  const subjects = (h: HistoryEntry) => [...h.subjects].map((s) => s.trim().toLowerCase()).sort().join("|");
+  const papers = anchor ? listed.filter((h) => h.total_marks === anchor.total_marks && subjects(h) === subjects(anchor) && (
+    h.submission_id === anchor.submission_id || (h.rubric_id != null && h.rubric_id === anchor.rubric_id) ||
+    Math.min(h.outcome_counts.total_questions, anchor.outcome_counts.total_questions) >= 45
+  )) : [];
   const later = all.slice(end);
-  const oral = history.data.filter((h) => h.input_kind === "voice");
+  const oral = history.data.filter((h) => h.input_kind === "voice" && !isPartialCounts(h.outcome_counts));
   const labels = chartLabels(papers);
   const prev = row.previous;
   return (
@@ -134,27 +171,27 @@ function ScoreTrend({
             unit="%"
             band={papers.map((_, i) => ({ x: labels[i], lo: 55, hi: 70 }))}
           />
-          <p className="text-xs text-slate-500">
-            Shaded: the 55–70% needs-attention band. Each point is one paper
+          <p className="text-xs text-fg-muted">
+            Shaded: the 55 to 70% needs-attention band. Each point is a comparable complete paper with the same subjects and total marks
             {scoped && later.length ? ", up to the latest in this filter" : ""}.
           </p>
           {prev && !prev.comparable && row.latest ? (
-            <p className="text-xs text-slate-600">
-              Not counted as a trend: the paper before ({previousKind(prev)}) is a different kind of test from{" "}
-              {shortOf(row.latest)} ({row.latest.questions} Qs, {fmtMarks(row.latest.total_marks)} marks).
+            <p className="text-xs text-fg-muted">
+              Not counted as a trend: the paper before, {previousKind(prev)}, is a different kind of test from{" "}
+              {shortOf(row.latest)} ({plural(row.latest.questions, "question")}, {fmtMarks(row.latest.total_marks)} marks).
             </p>
           ) : null}
         </>
       ) : papers.length === 1 ? (
-        <p className="text-sm text-slate-700">
-          <Link href={`/report/${papers[0].submission_id}`} className={cn(LINK, "text-lg font-semibold tabular-nums")}>
-            {pct1(papers[0].pct)}
+        <p className="text-sm text-fg">
+          <Link href={reportHref(staff, papers[0].submission_id)} className={cn(link, "text-base font-semibold tabular-nums")}>
+            {pct0(papers[0].pct)}
           </Link>{" "}
           on {papers[0].rubric_name} ({fmtMarks(papers[0].score)}/{fmtMarks(papers[0].total_marks)}, uploaded{" "}
-          {fmtDay(papers[0].date)}). <span className="text-slate-500">The trend appears after the next paper.</span>
+          {fmtDay(papers[0].date)}). <span className="text-fg-muted">The trend appears after the next paper.</span>
         </p>
       ) : (
-        <p className="text-sm text-slate-500">No graded paper yet.</p>
+        <p className="text-sm text-fg-muted">No complete test yet.</p>
       )}
       {later.length > 0 ? (
         <Notice tone="info">
@@ -162,8 +199,8 @@ function ScoreTrend({
           {later.map((p, i) => (
             <span key={p.submission_id}>
               {i ? ", " : ""}
-              <Link href={`/report/${p.submission_id}`} className={LINK}>
-                {shortTest(p.rubric_name)} {pct1(p.pct)}
+              <Link href={reportHref(staff, p.submission_id)} className={link}>
+                {shortTest(p.rubric_name)} {pct0(p.pct)}
               </Link>{" "}
               (uploaded {fmtDay(p.date)})
             </span>
@@ -171,43 +208,55 @@ function ScoreTrend({
           .
         </Notice>
       ) : null}
-      {papers.length > 1 ? (
-        <ol className="divide-y divide-slate-100 rounded-md border border-slate-200 text-[13px]" aria-label="Papers, newest first">
-          {[...papers].reverse().map((p) => (
-            <li key={p.submission_id}>
+      {listed.length > 1 ? (
+        <ol className="border-y border-border-soft text-dense" aria-label="Papers, newest first">
+          {[...listed].reverse().map((p) => (
+            <li key={p.submission_id} className="border-b border-border-soft last:border-b-0">
               <Link
-                href={`/report/${p.submission_id}`}
-                className="flex min-h-10 items-center gap-2 px-3 py-1.5 hover:bg-slate-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-cyan"
+                href={reportHref(staff, p.submission_id)}
+                className="flex min-h-11 items-center gap-3 px-1 py-1.5 transition-colors duration-150 ease-out hover:bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
               >
-                <UrgencyDot urgency={p.urgency} />
-                <span className="w-14 shrink-0 tabular-nums text-slate-500">{fmtDay(p.date)}</span>
-                <span className="min-w-0 flex-1 truncate text-slate-800" title={`${p.rubric_name} ${p.rubric_version}`}>
+                <span className="w-14 shrink-0 tabular-nums text-fg-muted">{fmtDay(p.date)}</span>
+                <span className="min-w-0 flex-1 truncate text-fg" title={`${p.rubric_name} ${p.rubric_version}`}>
                   {shortTest(p.rubric_name)}
+                  {!papers.includes(p) ? <span className="block text-xs text-fg-muted">Different paper, left out of the trend</span> : null}
                 </span>
-                <span className="shrink-0 tabular-nums text-slate-600">
+                <span className="shrink-0 tabular-nums text-fg-muted">
                   {fmtMarks(p.score)}/{fmtMarks(p.total_marks)}
                 </span>
-                <span className="w-12 shrink-0 text-right font-medium tabular-nums text-slate-800">{pct1(p.pct)}</span>
+                <span className="w-10 shrink-0 text-right font-medium tabular-nums text-heading">{pct0(p.pct)}</span>
                 {p.submission_id === row.latest?.submission_id ? <span className="sr-only">(latest in scope)</span> : null}
-                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
+                <ChevronRight className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} aria-hidden />
               </Link>
             </li>
           ))}
         </ol>
       ) : null}
+      {incomplete.length > 0 ? (
+        <ul className="border-y border-border-soft text-dense" aria-label="Incomplete attempts">
+          {[...incomplete].reverse().map((p) => (
+            <li key={p.submission_id} className="border-b border-border-soft py-2 last:border-b-0">
+              <Link href={reportHref(staff, p.submission_id)} className={link}>
+                Incomplete attempt ({p.outcome_counts.attempted ?? 0}/{p.outcome_counts.total_questions - (p.outcome_counts.bonus ?? 0)})
+              </Link>
+              <span className="ml-2 text-xs text-fg-muted">{shortTest(p.rubric_name)}, {fmtDay(p.date)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {oral.length > 0 ? (
-        <details className="rounded-md border border-slate-200 text-[13px]">
-          <summary className="cursor-pointer px-3 py-2 font-medium text-slate-700 hover:text-brand-navy">
-            Oral checks ({oral.length}) - not counted in the trend
+        <details className="border-y border-border-soft text-dense">
+          <summary className={cn("flex min-h-11 cursor-pointer items-center font-medium text-fg hover:text-heading", focusRing)}>
+            Oral checks ({oral.length}), not counted in the trend
           </summary>
-          <ul className="divide-y divide-slate-100 border-t border-slate-200">
+          <ul className="border-t border-border-soft">
             {oral.map((p) => (
-              <li key={p.submission_id} className="flex items-center gap-2 px-3 py-1.5">
-                <span className="w-14 shrink-0 tabular-nums text-slate-500">{fmtDay(p.date)}</span>
-                <Link href={`/report/${p.submission_id}`} className={cn(LINK, "min-w-0 flex-1 truncate font-normal")}>
+              <li key={p.submission_id} className="flex min-h-11 items-center gap-3 border-b border-border-soft px-1 py-1.5 last:border-b-0">
+                <span className="w-14 shrink-0 tabular-nums text-fg-muted">{fmtDay(p.date)}</span>
+                <Link href={reportHref(staff, p.submission_id)} className={cn(link, "min-w-0 flex-1 truncate font-normal")}>
                   {p.rubric_name}
                 </Link>
-                <span className="shrink-0 tabular-nums text-slate-600">
+                <span className="shrink-0 tabular-nums text-fg-muted">
                   {fmtMarks(p.score)}/{fmtMarks(p.total_marks)}
                 </span>
               </li>
@@ -226,49 +275,45 @@ function ActionsLogged({
   actions: Load<InterventionRecord[]> | null;
   onRetry: () => void;
 }) {
-  if (!actions) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden /> Loading actions…
-      </p>
-    );
-  }
-  if ("error" in actions) return <InlineError what="the actions" onRetry={onRetry} />;
-  if (actions.data.length === 0) return <p className="text-sm text-slate-500">No action logged for this student yet.</p>;
+  const [allActionsFor, setAllActionsFor] = useState<string | null>(null);
+  if (!actions) return <Loading what="actions" />;
+  if ("error" in actions) return <ErrorState what="Could not load the actions." onRetry={onRetry} detail={actions.error} />;
+  if (actions.data.length === 0) return <p className="text-sm text-fg-muted">No action logged for this student yet.</p>;
+  const showAll = allActionsFor === actions.key;
   return (
     <>
-      <ul className="space-y-2">
-        {actions.data.map((a) => (
-          <li key={a.id} className="rounded-md border border-slate-200 px-3 py-2 text-[13px]">
+      <ul className="border-y border-border-soft">
+        {(showAll ? actions.data : actions.data.slice(0, 5)).map((a) => (
+          <li key={a.id} className="border-b border-border-soft py-2 text-dense last:border-b-0">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-medium text-slate-800">{a.topic}</span>
-              <span className="text-slate-500">{KIND_LABELS[a.kind]}</span>
+              <span className="font-medium text-heading">{a.topic}</span>
+              <span className="text-fg-muted">{KIND_LABELS[a.kind]}</span>
               <OutcomeChip status={a.outcome_status} change={a.outcome?.mastery_change ?? null} className="ml-auto" />
             </p>
-            <p className="mt-0.5 text-slate-600">{a.action}</p>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {fmtDay(a.applied_at)} · by {a.applied_by}
-              {a.hours ? ` · ${fmtMarks(a.hours)} h` : ""}
+            <p className="mt-0.5 text-fg">{a.action}</p>
+            <p className="mt-0.5 text-xs text-fg-muted">
+              {fmtDay(a.applied_at)}, by {a.applied_by}
+              {a.hours ? `, ${fmtMarks(a.hours)} h` : ""}
             </p>
             {a.outcome ? (
-              <p className="mt-0.5 text-xs tabular-nums text-slate-600">
-                Mastery {pct1(a.outcome.baseline_mastery)} → {pct1(a.outcome.follow_up_mastery)} on{" "}
-                {shortTest(a.outcome.follow_up_test)} ({a.outcome.mastery_change > 0 ? "+" : ""}
-                {a.outcome.mastery_change.toFixed(1)})
+              <p className="mt-0.5 text-xs tabular-nums text-fg-muted">
+                Mastery {pct0(a.outcome.baseline_mastery)} to {pct0(a.outcome.follow_up_mastery)} on{" "}
+                {shortTest(a.outcome.follow_up_test)} ({fmtDelta(a.outcome.mastery_change)} points)
               </p>
             ) : a.outcome_status === "pending" ? (
-              <p className="mt-0.5 text-xs text-slate-500">Measured on the next paper that covers {a.topic}.</p>
+              <p className="mt-0.5 text-xs text-fg-muted">Measured on the next paper that covers {a.topic}.</p>
             ) : null}
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-slate-500">{EFFECT_CAVEAT}</p>
+      {actions.data.length > 5 ? <button type="button" className={cn(btn.secondary, "mt-2")} aria-expanded={showAll} onClick={() => setAllActionsFor(showAll ? null : actions.key)}>{showAll ? "Show first 5" : `View all ${actions.data.length} actions`}</button> : null}
+      <p className="mt-2 text-xs text-fg-muted">{EFFECT_CAVEAT}</p>
     </>
   );
 }
 
 /** Everything about one student, one click from the roster: why the status, trend, latest paper,
- * weakest topics, nudges, logged actions and the illustrative study focus. */
+ * weakest chapters, nudges, logged actions and the estimated study focus. */
 export function StudentDrawer({
   row,
   scoped,
@@ -287,6 +332,7 @@ export function StudentDrawer({
   /** Changes after an action is logged, so the actions list reloads. */
   refreshKey: number;
 }) {
+  const staff = useStaffRoutes();
   const ref = row?.student_ref ?? "";
   const demo = row?.is_demo ?? false;
   const key = `${demo ? "d" : "r"}:${ref}`;
@@ -328,7 +374,8 @@ export function StudentDrawer({
   const latest = row?.latest ?? null;
   const currentHistory = history?.key === historyKey ? history : null;
   const currentActions = actions?.key === actionsKey ? actions : null;
-  const weakAll = (row?.topics ?? []).filter((t) => t.mastery < WEAK_MASTERY);
+  // Lowest first; of equal scores the chapter with more questions first (a 4-question 0% before a 1-question 0%).
+  const weakAll = (row?.topics ?? []).filter((t) => t.mastery < WEAK_MASTERY).sort((a, b) => a.mastery - b.mastery || b.n - a.n);
   const allWeak = allWeakFor === key;
   const weak = allWeak ? weakAll : weakAll.slice(0, WEAK_SHOWN);
   const nm = row?.negative_marking ?? null;
@@ -340,19 +387,15 @@ export function StudentDrawer({
       onClose={onClose}
       variant="drawer"
       className="max-w-full sm:max-w-[480px]"
-      eyebrow={row ? `${row.batch.name}${row.batch.faculty_lead ? ` · lead ${row.batch.faculty_lead}` : ""}` : undefined}
+      eyebrow={row ? `${row.batch.name}${row.batch.faculty_lead ? `, lead ${row.batch.faculty_lead}` : ""}` : undefined}
       title={row?.student_name ?? "Student"}
       description={
         row ? (
           <>
-            <span className="font-mono text-xs">
-              {row.student_ref}
-              {row.is_demo ? <span className="ml-2 font-sans text-slate-500">synthetic demo record</span> : null}
-            </span>
+            <span className="font-mono text-xs">{row.student_ref}</span>
+            {row.is_demo ? <span className="ml-2 text-xs text-fg-muted">Synthetic demo record</span> : null}
             {looksLikeFileName(row.student_name) ? (
-              <span className="mt-0.5 block text-xs text-amber-800">
-                Name taken from the uploaded file - fix it on the report.
-              </span>
+              <span className="mt-0.5 block text-xs text-warning">Name taken from the uploaded file. Fix it on the report.</span>
             ) : null}
           </>
         ) : undefined
@@ -364,32 +407,32 @@ export function StudentDrawer({
             {latest ? <UrgencyBadge urgency={latest.urgency} reasons={latest.urgency_reasons} /> : null}
             <div className="ml-auto flex flex-wrap items-center gap-2">
               {latest ? (
-                <Link href={`/report/${latest.submission_id}`} className={btnPrimary}>
-                  Open report
-                  <ChevronRight className="h-4 w-4" aria-hidden />
-                </Link>
-              ) : row.pending ? (
-                <Link href={`/report/${row.pending.submission_id}`} className={btnPrimary}>
-                  Open the sheet
-                </Link>
-              ) : null}
-              {latest ? (
-                <button type="button" className={btnSecondary} onClick={() => onLog({ row })}>
-                  <PenLine className="h-4 w-4" aria-hidden />
+                <button type="button" className={btn.secondary} onClick={() => onLog({ row })}>
+                  <PenLine className="size-4" strokeWidth={1.75} aria-hidden />
                   Log action
                 </button>
+              ) : null}
+              {latest ? (
+                <Link href={reportHref(staff, latest.submission_id)} className={btn.primary}>
+                  Open report
+                </Link>
+              ) : row.pending ? (
+                <Link href={reportHref(staff, row.pending.submission_id)} className={btn.primary}>
+                  Open the sheet
+                </Link>
               ) : null}
               {latest ? (
                 <Popover
                   label={<span className="sr-only">More</span>}
                   srLabel="More actions"
-                  icon={<MoreHorizontal className="h-4 w-4" aria-hidden />}
-                  buttonClassName={cn(btnSecondary, "px-2.5")}
+                  icon={<MoreHorizontal className="size-4" strokeWidth={1.75} aria-hidden />}
+                  buttonClassName={cn(btn.secondary, "px-2.5")}
+                  chevron={false}
                 >
                   {(close) => (
                     <>
                       <a href={reportPdfUrl(latest.submission_id)} className={menuItem} onClick={close}>
-                        <FileDown className="h-4 w-4 text-slate-500" aria-hidden />
+                        <FileDown className="size-4 text-fg-muted" strokeWidth={1.75} aria-hidden />
                         Report PDF
                       </a>
                       <button
@@ -400,7 +443,7 @@ export function StudentDrawer({
                           setWhatsApp(true);
                         }}
                       >
-                        <MessageCircle className="h-4 w-4 text-slate-500" aria-hidden />
+                        <MessageCircle className="size-4 text-fg-muted" strokeWidth={1.75} aria-hidden />
                         Send on WhatsApp (simulated)
                       </button>
                     </>
@@ -415,43 +458,46 @@ export function StudentDrawer({
               {latest ? "A newer sheet" : "A sheet"} (uploaded {fmtDay(row.pending.date)}) is{" "}
               {row.pending.status === "HUMAN_REVIEW_REQUIRED" ? "held for review" : row.pending.status === "FAILED" ? "failed" : "being marked"}
               .{" "}
-              <Link href={`/report/${row.pending.submission_id}`} className={LINK}>
+              <Link href={reportHref(staff, row.pending.submission_id)} className={link}>
                 Open it
               </Link>
             </Notice>
           ) : null}
 
           {latest ? (
-            <Section title="Why this status">
-              <ul className="list-disc space-y-1 pl-5 text-[13px] text-slate-700">
+            <Section title="Why This Status" icon={Info}>
+              <ul className="list-disc space-y-1 pl-5 text-dense text-fg">
                 {latest.urgency_reasons.slice(0, 3).map((r) => (
-                  <li key={r}>{r}</li>
+                  <li key={r} title={r.length >= 180 ? r : undefined}>
+                    {clipReason(r)}
+                  </li>
                 ))}
               </ul>
               {latest.questions < SMALL_TEST_QUESTIONS ? (
-                <p className="mt-1 text-xs text-amber-800">
-                  Based on a small test ({latest.questions} questions) - read the status with care.
+                <p className="mt-1 text-xs text-warning">
+                  Based on a small test ({plural(latest.questions, "question")}), so read the status with care.
                 </p>
               ) : null}
             </Section>
           ) : null}
 
-          <Section title="Score trend">
+          <Section title="Score Trend" icon={ChartLine}>
             <ScoreTrend row={row} history={currentHistory} scoped={scoped} onRetry={() => setHistoryNonce((n) => n + 1)} />
           </Section>
 
           {latest ? (
             <Section
-              title={scoped ? "Latest paper in this filter" : "Latest paper"}
+              icon={FileText}
+              title={scoped ? "Latest Paper in This Filter" : "Latest Paper"}
               aside={
-                <span className="text-xs tabular-nums text-slate-500">
-                  {fmtMarks(latest.score)}/{fmtMarks(latest.total_marks)} · {pct1(latest.pct)}
+                <span className="text-xs tabular-nums text-fg-muted">
+                  {fmtMarks(latest.score)}/{fmtMarks(latest.total_marks)}, {pct0(latest.pct)}
                 </span>
               }
             >
-              <p className="mb-2 text-[13px] text-slate-600">
-                {testLabel(latest.test_name, latest.test_version, versioned)} · uploaded {fmtDay(latest.date)} ·{" "}
-                {latest.questions} questions · {latest.release_status === "RELEASED" ? "released" : "provisional (not released)"}
+              <p className="mb-2 text-dense text-fg-muted">
+                {testLabel(latest.test_name, latest.test_version, versioned)}, uploaded {fmtDay(latest.date)},{" "}
+                {plural(latest.questions, "question")}. {latest.release_status === "RELEASED" ? "Released." : "Provisional, not released."}
               </p>
               {row.subjects.length > 0 ? (
                 <BarList
@@ -460,34 +506,35 @@ export function StudentDrawer({
                     label: `${s.subject} ${fmtMarks(s.score)}/${fmtMarks(s.max_marks)}`,
                     value: s.pct,
                     max: 100,
+                    valueLabel: pct0(s.pct),
                   }))}
                 />
               ) : null}
               {nm ? (
-                <div className="mt-3 space-y-2">
+                <div className="mt-4 space-y-2 border-t border-border-soft pt-3">
                   <p
                     className={cn(
-                      "text-[13px] font-medium",
-                      nm.verdict !== "ok"
-                        ? "text-amber-800"
-                        : nm.risky_topics.length
-                          ? "text-slate-800"
-                          : "text-lime-800",
+                      "text-dense font-medium",
+                      nm.verdict !== "ok" ? "text-warning" : nm.risky_topics.length ? "text-fg" : "text-success",
                     )}
                   >
                     Exam technique: {nm.headline || VERDICT_TEXT[nm.verdict]}
                   </p>
-                  <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <dl className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-4">
                     <Stat label="Attempted" value={`${nm.attempted}/${nm.items}`} />
-                    <Stat label="Accuracy" value={nm.accuracy === null ? "—" : pct1(nm.accuracy * 100)} />
+                    <Stat label="Accuracy" value={nm.accuracy === null ? "—" : pct0(nm.accuracy * 100)} />
                     <Stat label="Wrong" value={nm.wrong} sub={`−${marksWord(nm.marks_lost)}`} />
-                    <Stat label="Blank" value={nm.blank} sub={nm.verdict === "skipping" ? "too many skipped" : undefined} />
+                    <Stat label="Blank" value={nm.blank} sub={nm.verdict === "skipping" ? "Too many skipped" : undefined} />
                   </dl>
-                  <p className="text-[13px] text-slate-700">{nm.recommendation}</p>
-                  <p className="text-xs text-slate-500">
-                    Scheme {nm.scheme}, break-even accuracy {Math.round(nm.break_even * 100)}%
+                  <p className="line-clamp-3 text-dense text-fg" title={nm.recommendation}>
+                    {nm.recommendation}
+                  </p>
+                  <p className="text-xs text-fg-muted">
+                    Marking {nm.scheme.replace(/-/g, "−").replace(/\s+/g, "")}, break-even accuracy {Math.round(nm.break_even * 100)}%.
                     {nm.risky_topics.length
-                      ? ` · risky guessing in ${plural(nm.risky_topics.length, "topic")}: ${nm.risky_topics.join(", ")}`
+                      ? ` Risky guessing in ${plural(nm.risky_topics.length, "chapter")}: ${nm.risky_topics.slice(0, 3).join(", ")}${
+                          nm.risky_topics.length > 3 ? ` and ${nm.risky_topics.length - 3} more` : ""
+                        }.`
                       : ""}
                   </p>
                 </div>
@@ -497,40 +544,45 @@ export function StudentDrawer({
 
           {latest ? (
             <Section
-              title="Weakest topics"
+              icon={BookOpen}
+              title="Weakest Chapters"
               aside={
-                <span className="text-xs tabular-nums text-slate-500">
-                  {weakAll.length > weak.length ? `${weak.length} of ${weakAll.length} ` : `${weakAll.length} `}
-                  below {WEAK_MASTERY}%
+                <span className="text-xs tabular-nums text-fg-muted">
+                  {weakAll.length > weak.length ? `${weak.length} of ${weakAll.length}` : weakAll.length} below {WEAK_MASTERY}%
                 </span>
               }
             >
               {weak.length === 0 ? (
-                <p className="text-sm text-slate-500">No topic below {WEAK_MASTERY}% on the latest paper.</p>
+                <p className="text-sm text-fg-muted">No chapter below {WEAK_MASTERY}% on the latest paper.</p>
               ) : (
-                <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+                <ul className="border-y border-border-soft">
                   {weak.map((t) => (
-                    <li key={t.topic} className="flex items-center gap-2 px-3 py-1.5 text-[13px]">
-                      <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-sm", masteryFill(t.mastery))} />
+                    <li key={t.topic} className="flex items-center gap-3 border-b border-border-soft py-1 pl-1 text-dense last:border-b-0">
                       <span
-                        className="min-w-0 flex-1 truncate text-slate-800"
-                        title={t.subject_level ? `${t.subject} - whole-subject score (the paper had no topic tags)` : t.subject}
+                        className="min-w-0 flex-1 truncate text-fg"
+                        title={t.subject_level ? `${t.subject}: whole-subject score (the paper had no chapter tags)` : t.subject}
                       >
                         {t.topic}
-                        {t.subject_level ? <span className="ml-1 text-xs text-slate-500">(whole subject)</span> : null}
+                        {t.subject_level ? <span className="ml-1 text-xs text-fg-muted">(whole subject)</span> : null}
                       </span>
-                      <span className="shrink-0 text-xs tabular-nums text-slate-500">{t.n} Qs</span>
-                      <span className="w-12 shrink-0 text-right font-medium tabular-nums text-slate-800">
-                        {pct1(t.mastery)}
+                      <span className="shrink-0 text-xs tabular-nums text-fg-muted">{plural(t.n, "Q", "Qs")}</span>
+                      <span aria-hidden className="relative hidden h-1.5 w-14 shrink-0 rounded-tag bg-border-soft sm:block">
+                        {t.mastery > 0 ? (
+                          <span
+                            className="absolute inset-y-0 left-0 rounded-tag"
+                            style={{ width: `${Math.min(100, t.mastery)}%`, background: subjectColor(t.subject) }}
+                          />
+                        ) : null}
                       </span>
+                      <span className="w-9 shrink-0 text-right font-medium tabular-nums text-heading">{pct0(t.mastery)}</span>
                       <button
                         type="button"
                         onClick={() => onLog({ row, topic: t.topic })}
-                        className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-brand-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+                        className={iconBtn}
                         aria-label={`Log an action on ${t.topic}`}
                         title={`Log an action on ${t.topic}`}
                       >
-                        <PenLine className="h-4 w-4" aria-hidden />
+                        <PenLine className="size-4" strokeWidth={1.75} aria-hidden />
                       </button>
                     </li>
                   ))}
@@ -540,7 +592,7 @@ export function StudentDrawer({
                 <button
                   type="button"
                   onClick={() => setAllWeakFor(allWeak ? null : key)}
-                  className={cn(LINK, "mt-1 inline-flex min-h-10 items-center text-[13px]")}
+                  className={cn(link, "mt-1 inline-flex min-h-11 items-center text-dense")}
                   aria-expanded={allWeak}
                 >
                   {allWeak ? `Show the weakest ${WEAK_SHOWN}` : `Show all ${weakAll.length}`}
@@ -550,20 +602,18 @@ export function StudentDrawer({
           ) : null}
 
           {latest && row.nudges.length > 0 ? (
-            <Section title="Teaching nudges">
-              <ul className="space-y-2">
+            <Section title="Teaching Nudges" icon={Lightbulb}>
+              <ul className="border-y border-border-soft">
                 {row.nudges.slice(0, 3).map((n, i) => (
-                  <li key={`${n.label}-${i}`} className="rounded-md border border-slate-200 px-3 py-2 text-[13px]">
+                  <li key={`${n.label}-${i}`} className="border-b border-border-soft py-2 text-dense last:border-b-0">
                     <p className="flex flex-wrap items-center gap-2">
-                      <span className={cn("rounded-sm px-1 text-[11px] font-medium", PRIORITY_PILL[n.priority])}>
-                        {n.priority}
-                      </span>
-                      <span className="font-medium text-slate-800">{n.label}</span>
+                      <span className={tag(PRIORITY_TONE[n.priority] ?? "neutral")}>{PRIORITY_WORD[n.priority] ?? n.priority}</span>
+                      <span className="font-medium text-heading">{n.label}</span>
                     </p>
-                    <p className="mt-0.5 text-slate-600">{n.text}</p>
+                    <p className="mt-0.5 text-fg">{n.text}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                       {n.question_refs.slice(0, 4).map((q) => (
-                        <Link key={q} href={`/report/${latest.submission_id}#q-${q}`} className={cn(LINK, "text-xs")}>
+                        <Link key={q} href={reportHref(staff, latest.submission_id, `q-${q}`)} className={cn(link, "text-xs")}>
                           Q{q}
                         </Link>
                       ))}
@@ -571,7 +621,7 @@ export function StudentDrawer({
                         <button
                           type="button"
                           onClick={() => onLog({ row, topic: n.topic, nudge: n })}
-                          className={cn(LINK, "ml-auto text-xs")}
+                          className={cn(link, "ml-auto inline-flex min-h-11 items-center text-xs sm:min-h-0")}
                         >
                           Log as action
                         </button>
@@ -583,32 +633,42 @@ export function StudentDrawer({
             </Section>
           ) : null}
 
-          <Section title={`Actions logged (${actionCount})`}>
+          <Section title={`Actions Logged (${actionCount})`} icon={ListChecks}>
             <ActionsLogged actions={currentActions} onRetry={() => setActionsNonce((n) => n + 1)} />
           </Section>
 
+          <Section title="Pending Actions" icon={ListTodo}>
+            {/* What the student kept for later from their reports (and what staff added to their plan), by date. */}
+            <PendingActions studentKey={row.student_ref} panel={false} readOnly />
+          </Section>
+
           {latest && row.focus.length > 0 ? (
-            <section className="border-t border-slate-200 pt-4">
+            <section className="border-t border-border-soft pt-4">
               <details className="group">
-                <summary className="flex min-h-10 cursor-pointer list-none flex-wrap items-center gap-2 rounded-sm text-sm font-semibold text-brand-navy hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan [&::-webkit-details-marker]:hidden">
+                <summary
+                  className={cn(
+                    "flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 text-sm font-semibold text-heading hover:underline [&::-webkit-details-marker]:hidden",
+                    focusRing,
+                  )}
+                >
                   <ChevronRight
-                    className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+                    className="size-4 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none"
+                    strokeWidth={1.75}
                     aria-hidden
                   />
-                  Study focus · top {row.focus.length}
-                  <IllustrativePill />
+                  Study focus, top {row.focus.length}
                 </summary>
-                <p className="mt-1 text-xs text-slate-500">
-                  Gains are projected on the full 720-mark NEET exam, not on this test.
+                <p className="mt-1 text-xs text-fg-muted">
+                  Estimated, not measured: the possible gain is on the full 720-mark NEET exam, not on this test.
                 </p>
-                <ol className="mt-2 space-y-1 text-[13px] text-slate-700">
+                <ol className="mt-2 space-y-1 text-dense text-fg">
                   {row.focus.map((f) => (
                     <li key={f.topic} className="flex items-center gap-2">
-                      <span className="w-5 shrink-0 tabular-nums text-slate-500">#{f.rank}</span>
+                      <span className="w-5 shrink-0 tabular-nums text-fg-muted">{f.rank}.</span>
                       <span className="min-w-0 flex-1 truncate">{f.topic}</span>
                       {f.projected_gain_marks !== null ? (
-                        <span className="shrink-0 text-xs tabular-nums text-slate-500">
-                          up to +{fmtMarks(f.projected_gain_marks)} of 720 NEET marks
+                        <span className="shrink-0 text-xs tabular-nums text-fg-muted">
+                          up to +{fmtMarks(f.projected_gain_marks)} of 720
                         </span>
                       ) : null}
                     </li>

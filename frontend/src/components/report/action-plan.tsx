@@ -5,7 +5,7 @@ import type { Confusion, Intervention, Priority, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SOURCE_LABEL, fmtNumber, fraction, uniqueSorted } from "./format";
 import { QRefChip, observedPriorities, topicRow } from "./immediate-reading";
-import { SectionCard } from "./primitives";
+import { FoldSection } from "./fold";
 import { openSourcePage } from "./report-events";
 
 /** Stored intervention, or a rule-template one built from the topic (older rows have none). */
@@ -39,16 +39,16 @@ function firstSourcePage(result: Result, questions: number[]): number | null {
 function OpenSourcePage({ result, questions }: { result: Result; questions: number[] }) {
   const page = firstSourcePage(result, questions);
   if (result.submission.is_demo) {
-    return <span className="text-xs text-slate-500">Synthetic record - no source scan</span>;
+    return <span className="text-xs text-fg-muted">Synthetic record - no source scan</span>;
   }
   if (page === null) {
-    return <span className="text-xs text-slate-500">No page reference recorded</span>;
+    return <span className="text-xs text-fg-muted">No page reference recorded</span>;
   }
   return (
     <button
       type="button"
       onClick={() => openSourcePage(page)}
-      className="rounded-sm text-sm font-medium text-brand-cyan-600 underline-offset-2 transition-colors duration-150 hover:text-brand-navy hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan"
+      className="rounded-tag text-sm font-medium text-accent-700 underline-offset-2 transition-colors duration-150 hover:text-accent-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
     >
       Open source page {page}
     </button>
@@ -70,11 +70,11 @@ export function InterventionChooser({
 
   if (!current) {
     return (
-      <SectionCard id="intervention-chooser" title="Choose an intervention">
-        <p className="text-sm text-slate-600">
+      <FoldSection id="intervention-chooser" title="Choose an intervention">
+        <p className="text-sm text-fg-muted">
           No topic needs an intervention on this assessment: every assessed topic is at or near full marks.
         </p>
-      </SectionCard>
+      </FoldSection>
     );
   }
 
@@ -97,13 +97,13 @@ export function InterventionChooser({
   ];
 
   return (
-    <SectionCard
+    <FoldSection
       id="intervention-chooser"
       title="Choose an intervention"
-      description="Qualitative priority order (observed gaps), not numeric ROI. Evidence-linked and educator-reviewable."
+      description="Priorities in the order of marks lost on this paper. Check each one before acting on it."
       className="print:hidden"
     >
-      <div role="tablist" aria-label="Priority topics" className="flex flex-wrap border-b border-slate-200">
+      <div role="tablist" aria-label="Priority topics" className="flex flex-wrap border-b border-line">
         {priorities.map((p, i) => {
           const active = p === current;
           return (
@@ -116,11 +116,11 @@ export function InterventionChooser({
               onClick={() => setIndex(i)}
               title={p.topic}
               className={cn(
-                "-mb-px min-h-10 border-b-2 px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cyan",
-                active ? "border-brand-cyan text-brand-navy" : "border-transparent text-slate-600 hover:text-slate-900",
+                "-mb-px min-h-10 border-b-2 px-3 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+                active ? "border-accent-600 text-heading" : "border-transparent text-fg-muted hover:text-heading",
               )}
             >
-              <span className={cn("text-xs font-semibold tabular-nums", active ? "text-brand-cyan-600" : "text-slate-500")}>P{i + 1}</span>
+              <span className={cn("text-xs font-semibold tabular-nums", active ? "text-accent-700" : "text-fg-muted")}>P{i + 1}</span>
               <span className="ml-1.5 hidden max-w-[10rem] truncate align-bottom sm:inline-block">{p.topic}</span>
             </button>
           );
@@ -130,26 +130,26 @@ export function InterventionChooser({
       <div id="intervention-panel" role="tabpanel" className="pt-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs text-slate-500">
-              P{Math.min(index, priorities.length - 1) + 1} · {current.subject}
+            <p className="text-xs text-fg-muted">
+              P{Math.min(index, priorities.length - 1) + 1}, {current.subject}
             </p>
-            <p className="text-base font-semibold text-brand-navy">{current.topic}</p>
-            <p className="text-sm text-slate-600">
+            <p className="text-base font-semibold text-heading">{current.topic}</p>
+            <p className="text-sm text-fg-muted">
               Observed{" "}
               <span className="font-semibold tabular-nums">
                 {row ? fraction(row.score, row.max_marks) : `${fmtNumber(current.mastery, 0)}%`}
               </span>
-              {counts.length ? ` · ${counts.filter(Boolean).join(" · ")}` : ""}
+              {counts.length ? `, ${counts.filter(Boolean).join(", ")}` : ""}
             </p>
           </div>
-          <span className="text-xs text-slate-500">{SOURCE_LABEL[iv.source]}</span>
+          <span className="text-xs text-fg-muted">{SOURCE_LABEL[iv.source]}</span>
         </div>
 
-        <dl className="mt-3 divide-y divide-slate-100 border-y border-slate-200">
+        <dl className="mt-3 divide-y divide-line-soft border-y border-line">
           {steps.map(({ key, text }) => (
             <div key={key} className="grid gap-1 py-2.5 sm:grid-cols-[6rem_1fr] sm:gap-3">
-              <dt className="text-xs font-medium leading-5 text-slate-500">{key}</dt>
-              <dd className="text-sm leading-normal text-slate-700">{text || "—"}</dd>
+              <dt className="text-xs font-medium leading-5 text-fg-muted">{key}</dt>
+              <dd className="text-sm leading-normal text-fg">{text || "—"}</dd>
             </div>
           ))}
         </dl>
@@ -157,11 +157,11 @@ export function InterventionChooser({
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {showTriggers ? (
             <>
-              <span className="text-xs font-medium text-slate-500">Trigger questions</span>
-              {qs.length ? qs.map((q) => <QRefChip key={q} q={q} />) : <span className="text-xs text-slate-500">—</span>}
+              <span className="text-xs font-medium text-fg-muted">Trigger questions</span>
+              {qs.length ? qs.map((q) => <QRefChip key={q} q={q} />) : <span className="text-xs text-fg-muted">—</span>}
             </>
           ) : (
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-fg-muted">
               {qs.length} trigger {qs.length === 1 ? "question" : "questions"}, listed in the table below.
             </span>
           )}
@@ -169,9 +169,9 @@ export function InterventionChooser({
             <OpenSourcePage result={result} questions={qs} />
           </span>
         </div>
-        <p className="mt-3 text-xs text-slate-500">Root cause not proven: the evaluator&apos;s reading, pending teacher review.</p>
+        <p className="mt-3 text-xs text-fg-muted">Root cause not proven: the evaluator&apos;s reading, pending teacher review.</p>
       </div>
-    </SectionCard>
+    </FoldSection>
   );
 }
 
@@ -179,13 +179,13 @@ export function InterventionChooser({
 export function ActionPlanTable({ result }: { result: Result }) {
   const priorities = observedPriorities(result);
   return (
-    <SectionCard
+    <FoldSection
       id="action-plan-table"
-      title="Evidence-linked teacher interventions"
+      title="Teacher actions by priority"
       description="Teacher action and a measurable retest per priority. Provisional until teacher review."
     >
       {priorities.length === 0 ? (
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-fg-muted">
           No priority topics on this assessment.
         </p>
       ) : (
@@ -193,7 +193,7 @@ export function ActionPlanTable({ result }: { result: Result }) {
           <table className="w-full min-w-[40rem] border-collapse text-sm print:min-w-0">
             <caption className="sr-only">Teacher action plan</caption>
             <thead>
-              <tr className="border-b border-slate-300 text-left text-xs text-slate-500">
+              <tr className="border-b border-line-strong text-left text-xs text-fg-muted">
                 <th scope="col" className="w-[24%] px-3 py-2 font-medium">Priority / topic</th>
                 <th scope="col" className="w-[16%] px-3 py-2 font-medium">Trigger questions</th>
                 <th scope="col" className="px-3 py-2 font-medium">Teacher action and suggested measurable retest</th>
@@ -204,27 +204,27 @@ export function ActionPlanTable({ result }: { result: Result }) {
                 const iv = interventionFor(p);
                 const qs = triggerQuestions(result, p);
                 return (
-                  <tr key={p.topic} className="border-b border-slate-200 align-top print:break-inside-avoid">
-                    <th scope="row" className="px-3 py-2.5 text-left font-medium text-slate-800">
+                  <tr key={p.topic} className="border-b border-line align-top print:break-inside-avoid">
+                    <th scope="row" className="px-3 py-2.5 text-left font-medium text-fg">
                       P{i + 1} | {p.topic}
-                      <span className="block text-xs font-normal text-slate-500">{p.subject}</span>
+                      <span className="block text-xs font-normal text-fg-muted">{p.subject}</span>
                     </th>
                     <td className="px-3 py-2.5">
                       <span className="flex flex-wrap gap-1">
                         {qs.length ? qs.map((q) => <QRefChip key={q} q={q} />) : "—"}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-slate-700">
+                    <td className="px-3 py-2.5 text-fg">
                       <p>
-                        <span className="font-medium text-slate-900">Teach:</span> {iv.teach}
+                        <span className="font-medium text-heading">Teach:</span> {iv.teach}
                       </p>
                       <p className="mt-0.5">
-                        <span className="font-medium text-slate-900">Practice:</span> {iv.practice}
+                        <span className="font-medium text-heading">Practice:</span> {iv.practice}
                       </p>
                       <p className="mt-0.5">
-                        <span className="font-medium text-slate-900">Criterion:</span> {iv.check_criterion}
+                        <span className="font-medium text-heading">Criterion:</span> {iv.check_criterion}
                       </p>
-                      <p className="mt-0.5 text-xs text-slate-500">{SOURCE_LABEL[iv.source]}</p>
+                      <p className="mt-0.5 text-xs text-fg-muted">{SOURCE_LABEL[iv.source]}</p>
                     </td>
                   </tr>
                 );
@@ -233,7 +233,7 @@ export function ActionPlanTable({ result }: { result: Result }) {
           </table>
         </div>
       )}
-    </SectionCard>
+    </FoldSection>
   );
 }
 
@@ -243,26 +243,26 @@ function ConfusionItem({ c }: { c: Confusion }) {
   return (
     <li className="py-4 first:pt-0 print:break-inside-avoid">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-[15px] font-semibold text-brand-navy">
-          {c.concept_a} <span className="px-1 text-brand-cyan-600" aria-label="versus">↔</span> {c.concept_b}
+        <p className="text-base font-semibold text-heading">
+          {c.concept_a} <span className="px-1 text-accent-700" aria-label="versus">↔</span> {c.concept_b}
         </p>
         {c.question !== null ? <QRefChip q={c.question} /> : null}
       </div>
-      {c.evidence ? <p className="mt-1.5 text-sm leading-normal text-slate-700">{c.evidence}</p> : null}
+      {c.evidence ? <p className="mt-1.5 text-sm leading-normal text-fg">{c.evidence}</p> : null}
 
       <div className="mt-3">
-        <h4 className="text-xs font-medium text-slate-500">Disambiguation drill (suggested)</h4>
+        <h4 className="text-xs font-medium text-fg-muted">Disambiguation drill (suggested)</h4>
         <div className="relative mt-2 overflow-x-auto print:overflow-visible">
           <table className="w-full min-w-[24rem] border-collapse text-xs print:min-w-0">
             <thead>
               <tr>
-                <th scope="col" className="border border-slate-200 bg-white px-2 py-1 text-left font-medium text-slate-500">
+                <th scope="col" className="border border-line bg-surface px-2 py-1 text-left font-medium text-fg-muted">
                   Contrast table
                 </th>
-                <th scope="col" className="border border-slate-200 bg-white px-2 py-1 text-left font-semibold text-brand-navy">
+                <th scope="col" className="border border-line bg-surface px-2 py-1 text-left font-semibold text-heading">
                   {c.concept_a}
                 </th>
-                <th scope="col" className="border border-slate-200 bg-white px-2 py-1 text-left font-semibold text-brand-navy">
+                <th scope="col" className="border border-line bg-surface px-2 py-1 text-left font-semibold text-heading">
                   {c.concept_b}
                 </th>
               </tr>
@@ -270,17 +270,17 @@ function ConfusionItem({ c }: { c: Confusion }) {
             <tbody>
               {CONTRAST_ROWS.map((r) => (
                 <tr key={r}>
-                  <th scope="row" className="border border-slate-200 bg-white px-2 py-1.5 text-left font-normal text-slate-600">
+                  <th scope="row" className="border border-line bg-surface px-2 py-1.5 text-left font-normal text-fg-muted">
                     {r}
                   </th>
-                  <td className="border border-slate-200 bg-white px-2 py-1.5 text-slate-400">student completes</td>
-                  <td className="border border-slate-200 bg-white px-2 py-1.5 text-slate-400">student completes</td>
+                  <td className="border border-line bg-surface px-2 py-1.5 text-fg-muted">student completes</td>
+                  <td className="border border-line bg-surface px-2 py-1.5 text-fg-muted">student completes</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs text-slate-700">
+        <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs text-fg">
           <li>Define {c.concept_a} and {c.concept_b} in one line each.</li>
           <li>Give one example that is {c.concept_a} but not {c.concept_b}.</li>
           <li>Give one example that is {c.concept_b} but not {c.concept_a}.</li>
@@ -297,25 +297,25 @@ function ConfusionItem({ c }: { c: Confusion }) {
 export function ConfusionsCard({ result }: { result: Result }) {
   const items = result.confusions;
   return (
-    <SectionCard
+    <FoldSection
       id="confusions"
       title="Concept confusions"
       description="Pairs of concepts the evaluator saw mixed up in the answers (the evaluator's reading, not proven)."
-      action={items.length ? <span className="text-sm tabular-nums text-slate-500">{items.length}</span> : null}
+      action={items.length ? <span className="text-sm tabular-nums text-fg-muted">{items.length}</span> : null}
     >
       {items.length === 0 ? (
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-fg-muted">
           {result.submission.is_demo
             ? "Synthetic record - no AI call, so no concept confusions were analysed."
             : "No concept confusions were flagged on this answer sheet."}
         </p>
       ) : (
-        <ul className="divide-y divide-slate-200">
+        <ul className="divide-y divide-line-soft">
           {items.map((c, i) => (
             <ConfusionItem key={`${c.concept_a}-${c.concept_b}-${i}`} c={c} />
           ))}
         </ul>
       )}
-    </SectionCard>
+    </FoldSection>
   );
 }

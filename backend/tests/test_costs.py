@@ -123,7 +123,7 @@ def test_stage_durations_ignore_entries_logged_after_completion(upload, fake_ai,
     from database import StudentSubmission, utc_iso
 
     sid = completed(client, upload)["submission"]["id"]
-    assert client.post(f"/api/results/{sid}/release", json={"reviewer_name": "Dr. Rao"}).status_code == 200
+    assert client.post(f"/api/results/{sid}/release", json={"reviewer_name": "Dr. Rao", "confirmations": ["key_checked"]}).status_code == 200
     row = db_session.get(StudentSubmission, sid)
     later = utc_iso(row.completed_at + timedelta(hours=3))
     row.processing_log = [*row.processing_log, {"step": "Delivery", "message": "Simulated.", "timestamp": later},

@@ -24,15 +24,20 @@ import { answerKeyErrorMessage } from "./answer-key-import";
 import { applyAnswerKey, keyApplySummary } from "./answer-key-apply";
 import { cloneContent, normalizeContent, paperRole, STALE_AFTER_KEY, totalMarks, validateContent } from "./rubric-utils";
 
+function snapshotContent(content: RubricContent): RubricContent {
+  return { ...normalizeContent(content), ...(content.exam_meta ? { exam_meta: content.exam_meta } : {}) };
+}
+
 /** Where this intake's answer key comes from: dropped files (the key, the question paper or both) or pasted text. */
 export type RubricMode = "file" | "paste";
 
 /**
- * none: no source yet (uploads are disabled) · source: a source without a draft (pasted text, or a
- * failed draft) · drafting · fix: drafted, but the API would reject it (e.g. an MCQ without a
- * key) · ready: uploads are graded with it.
+ * none: no source yet (uploads are disabled); source: a source without a draft (pasted text, or a
+ * failed draft); drafting; fix: drafted, but the API would reject it (e.g. an MCQ without a
+ * key); check: drafted and valid, waiting for faculty to check it and choose "Use this key"
+ * (sheets wait until then); ready: uploads are graded with it.
  */
-type KeyStatus = "none" | "source" | "drafting" | "fix" | "ready";
+type KeyStatus = "none" | "source" | "drafting" | "fix" | "check" | "ready";
 
 /** How a staged intake file became the rubric source. */
 export type KeyOrigin = "key" | "paper" | "ticks";
@@ -273,7 +278,7 @@ function parseErrorMessage(err: unknown): string {
   const code = errorCode(err);
   const status = errorStatus(err);
   if (code === "ai_not_configured" || status === 503) {
-    return "AI drafting needs the Anthropic key in .env (ANTHROPIC_API_KEY). Until then add the answer key as a JSON rubric file (the Template link shows the shape).";
+    return "Drafting a key from a paper is switched off on this server. Until it is set up, add the answer key as a JSON file (the JSON key template shows the shape).";
   }
   if (code === "unsupported_signature" || status === 415) {
     return "That file is not a PDF, Word (.docx), image, JSON or text file. Add the answer key or the question paper in one of those formats.";
@@ -341,6 +346,13 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
   const [content, setContentState] = useState<RubricContent | null>(null);
   /** Hand edits of the key (sheets queued before one wait for a click, not the keystroke). */
   const [edits, setEdits] = useState(0);
+  /**
+   * Bumped whenever the key comes from a file again (a new draft, an answer-key file applied):
+   * faculty check that version and choose "Use this key" before any sheet is graded with it.
+   * Hand edits do not bump it (the teacher made them).
+   */
+  const [keyRev, setKeyRev] = useState(0);
+  const [checkedRev, setCheckedRev] = useState(0);
   const [notice, setNotice] = useState<Notice>(null);
 
   /** The server's snapshot of this key (created by the first upload) and every version of it this session. */
@@ -436,12 +448,13 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
   }
 
   // ---------------------------------------------------------------- derived
-  const text = content ? JSON.stringify(normalizeContent(content)) : null;
+  const text = content ? JSON.stringify(snapshotContent(content)) : null;
   const issues = content ? validateContent(content) : null;
   let status: KeyStatus;
   // A key file being read for the draft: uploads wait for it (it changes the MCQ keys).
+  const checked = keyRev > 0 && checkedRev === keyRev;
   if (parsing || keyStep?.step === "reading") status = "drafting";
-  else if (content) status = issues && issues.count > 0 ? "fix" : "ready";
+  else if (content) status = issues && issues.count > 0 ? "fix" : checked ? "ready" : "check";
   else if ((mode === "file" && files.length > 0) || (mode === "paste" && pasteText.trim().length >= 20)) status = "source";
   else status = "none";
   const dirty = !!snapshot && text !== null && text !== snapshot.text;
@@ -486,15 +499,16 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
   if (status === "drafting") usesLabel = `the key being drafted from ${draftFrom ?? "the paper"}`;
   else if (content) {
     const name = content.name.trim() || "the drafted key";
-    usesLabel = `${name} · ${plural(content.questions.length, "question")} · ${totalMarks(content)} marks${
+    usesLabel = `${name}, ${plural(content.questions.length, "question")}, ${totalMarks(content)} marks${
       draftFrom ? ` (from ${draftFrom})` : ""
     }`;
-  } else usesLabel = "none yet - add the answer key or the question paper";
+  } else usesLabel = "none yet";
 
   /** Why a click on Upload queues instead of sending (null when the key is ready or there is no source). */
   let waitingNote: string | null = null;
   if (status === "drafting") waitingNote = "The answer key is still being drafted.";
   else if (status === "fix") waitingNote = `The drafted key needs ${plural(fixCount, "fix", "fixes")} first: ${fixList}.`;
+  else if (status === "check") waitingNote = "Check the drafted key and choose Use this key first.";
   else if (status === "source") {
     waitingNote = mode === "paste" ? "The answer key is drafted from the pasted text first." : "The answer key is drafted first.";
   }
@@ -534,6 +548,7 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
       putDraft(result);
       putContent(cloneContent(result.draft));
       setDraftSerial((n) => n + 1);
+      setKeyRev((n) => n + 1);
     } catch (err) {
       if (run !== draftRun.current) return;
       setParseError(parseErrorMessage(err));
@@ -621,6 +636,7 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
     putContent(applied.content);
     if (applied.draft) putDraft(applied.draft);
     putSources({ ...sourcesRef.current, key: file });
+    setKeyRev((n) => n + 1);
     setNotice({ kind: applied.differs ? "error" : "success", message: applied.message });
   }
 
@@ -786,6 +802,11 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
     putSources(NO_SOURCES);
   }
 
+  /** "Use this key": faculty checked the drafted key; queued sheets go and new ones are graded with it. */
+  function acceptKey() {
+    if (status === "check") setCheckedRev(keyRev);
+  }
+
   /** A click on Upload with a source that has no draft yet starts the draft. */
   function ensureDraft() {
     if (status === "source") void runParse();
@@ -807,7 +828,7 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
   function uploadTarget(): RubricTarget | null {
     const current = contentRef.current;
     if (!current || validateContent(current).count > 0) return null;
-    const textNow = JSON.stringify(normalizeContent(current));
+    const textNow = JSON.stringify(snapshotContent(current));
     const files = sourcesRef.current;
     const at = epoch.current;
     const snap = snapshotRef.current;
@@ -838,8 +859,9 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
    * waiting from the click, takes one click per sheet, and send reads the state of the moment it
    * runs (refs), not of the click.
    */
-  async function upload(send: (target: RubricTarget) => Promise<void>): Promise<boolean> {
+  async function upload(send: (target: RubricTarget) => Promise<void>, transform?: (content: RubricContent) => RubricContent): Promise<boolean> {
     while (creating.current) await creating.current;
+    if (transform && contentRef.current) putContent(transform(contentRef.current));
     const target = uploadTarget();
     if (!target) return false;
     if (target.rubricId !== undefined) {
@@ -910,7 +932,7 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
     const snap = snapshotRef.current;
     const current = contentRef.current;
     if (!snap || !current || regrading || validateContent(current).count > 0) return;
-    const textNow = JSON.stringify(normalizeContent(current));
+    const textNow = JSON.stringify(snapshotContent(current));
     const at = epoch.current;
     setRegrading(true);
     setRegradeNotice(null);
@@ -957,7 +979,7 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
       ).length;
       const parts = [
         queued.length
-          ? `Re-grading ${plural(queued.length, "sheet")} with this key - the OCR text is reused (no new scan) and the earlier results are archived.`
+          ? `Re-grading ${plural(queued.length, "sheet")} with this key. The stored reading is reused and the earlier results are archived.`
           : "This key is used from now on.",
       ];
       if (busy) parts.push(`${plural(busy, "sheet")} still being graded finish with the key they started with - re-grade them when they finish.`);
@@ -985,8 +1007,10 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
     mode,
     setMode,
     status,
-    /** Uploads can be sent now (the key is ready). */
+    /** Uploads can be sent now (the key is ready and was checked). */
     ready,
+    /** "Use this key" after checking the drafted key (status "check"). */
+    acceptKey,
     pasteText,
     setPasteText,
     subjectHint,
@@ -1028,6 +1052,8 @@ export function useRubricSource(submissions: Submission[] | null, onQueueChanged
     /** The snapshot printed papers are compared with (null before the first upload or while edited). */
     inspectRubricId: snapshot && !dirty ? snapshot.id : null,
     regrade,
+    /** This intake's sheets on the server (every version of its key), newest first. */
+    sheets,
   };
 }
 

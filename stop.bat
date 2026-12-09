@@ -1,21 +1,24 @@
 @echo off
 setlocal EnableExtensions
-title 3iLens - stop servers
+title 3iLens - stop (Docker)
 rem ===========================================================================
-rem  Stops the 3iLens backend (port 8000+) and frontend (port 3000+) that were
-rem  started by start.bat or by hand from this folder, including their windows.
-rem  Only processes that belong to this project folder are stopped: another
-rem  program that happens to use port 8000 or 3000 is reported and left alone.
+rem  Stops the 3iLens backend and frontend containers (docker compose stop).
+rem  The containers and the database volume are kept, so the next start.bat is
+rem  fast. To stop servers started by start-local.bat, use stop-local.bat.
 rem ===========================================================================
-set "ROOT=%~dp0"
-set "ROOT=%ROOT:~0,-1%"
-
+cd /d "%~dp0"
 echo.
-echo  Stopping 3iLens servers...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\scripts\server-processes.ps1" -Root "%ROOT%" -Action Stop
+echo  Stopping the 3iLens containers...
+docker info --format "{{.ServerVersion}}" >nul 2>&1
+if errorlevel 1 (
+  echo  Docker is not running, so there is nothing to stop.
+  set "RC=0"
+  goto :done
+)
+docker compose stop
 set "RC=%errorlevel%"
-echo.
-if "%RC%"=="0" (echo  Done.) else (echo  Some processes could not be stopped - close their windows manually.)
+if "%RC%"=="0" (echo  Done.) else (echo  The containers could not be stopped - see the message above.)
+:done
 echo.
 if not "%THREEILENS_NO_PAUSE%"=="1" pause
 exit /b %RC%
