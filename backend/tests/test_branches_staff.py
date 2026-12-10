@@ -41,6 +41,11 @@ def test_branches_staff_and_batch_links(client, db_session):
     assert changed.status_code == 200 and changed.json()["city"] == "Delhi"
     assert client.patch(f"/api/batches/{batch.id}", json={"branch_id": None, "faculty_id": None}).json()["branch_name"] is None
     assert client.patch(f"/api/staff/{staff['id']}", json={"branch_id": None}).json()["branch_name"] is None
+    assert client.patch(f"/api/staff/{staff['id']}", json={"email": " Fixed@X.com "}).json()["email"] == "fixed@x.com"
+    other = client.post("/api/staff", json={"name": "Other", "email": "other@x.com"}).json()
+    taken = client.patch(f"/api/staff/{other['id']}", json={"email": "FIXED@x.com"})
+    assert taken.status_code == 409 and taken.json()["code"] == "staff_email_taken"
+    assert client.patch(f"/api/staff/{other['id']}", json={"email": "bad"}).status_code == 422
 
 
 def test_organisation_validates_institution_boundaries(client, db_session):

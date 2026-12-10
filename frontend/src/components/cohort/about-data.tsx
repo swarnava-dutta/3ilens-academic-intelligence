@@ -10,6 +10,7 @@ import { Database } from "lucide-react";
 import { link, Panel } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import type { ToastMessage } from "./dialog";
+import { progressOf } from "./overview";
 import { COHORT_URGENCY_RULE, RETEACH_LINE, RETEACH_RULE, TONES, type Tone } from "./format";
 
 const H3 = "text-sm font-semibold text-heading";
@@ -58,14 +59,22 @@ export function AboutData({
   const r = cohort.reading ?? null;
   const versions = scope?.key_versions ?? [];
   const latest = versions.find((v) => v.latest);
+  // The Overview leaves out Questions to check and Class progress until they have data; say when they appear.
+  const later = [
+    scope?.mode === "sitting" && !cohort.item_analysis?.length ? "question analysis from 5 graded sheets" : "",
+    progressOf(cohort).shown ? "" : "class progress after a comparable re-test",
+  ].filter(Boolean).join("; ");
 
   useEffect(() => {
     if (focusKey > 0) keyRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [focusKey]);
 
   return (
-    <Panel id="about-data" icon={Database} title="About This Data" className="scroll-mt-4"
-      description="Sheets not counted · Answer key · Reading quality · Cost · Rules"
+    <Panel id="about-data" icon={Database} title="About this data" className="scroll-mt-4"
+      description={<>
+        Sheets not counted · Answer key · Reading quality · Cost · Rules
+        {later ? <span className="mt-0.5 block text-xs">{later.charAt(0).toUpperCase() + later.slice(1)}.</span> : null}
+      </>}
       action={<button type="button" aria-expanded={open} aria-controls="cohort-data-details" onClick={() => onToggle(!open)} className={cn(link, "min-h-11 sm:min-h-0")}>{open ? "Hide details" : "View details"}</button>}>
       <div id="cohort-data-details" hidden={!open}>
       <div className="space-y-5 border-t border-line-soft px-4 py-4 text-sm text-fg">

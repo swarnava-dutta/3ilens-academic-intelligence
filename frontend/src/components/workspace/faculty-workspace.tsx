@@ -4,9 +4,8 @@ import { useStaffRoutes } from "@/components/shell/staff-area";
 import type { staffRoutes } from "@/lib/staff-routes";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Plus, Upload } from "lucide-react";
 import { useHealth } from "@/components/app-shell";
-import { Button, Panel, Toast, type ToastMessage } from "@/components/ui";
+import { Toast, type ToastMessage } from "@/components/ui";
 import type { Submission } from "@/lib/types";
 import { AiReadinessBanner } from "./ai-readiness-banner";
 import { isReadyToRelease, needsTeacher } from "./format";
@@ -19,6 +18,11 @@ import { useSubmissions } from "./use-submissions";
 import { WorkspaceHero } from "./workspace-hero";
 
 const ACTIVE = new Set(["PENDING", "PROCESSING"]);
+
+/** Focus the first control of the upload panel (which also scrolls it into view). */
+function focusUpload() {
+  document.getElementById("upload")?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)")?.focus();
+}
 
 /** A positive whole number from the URL (?test=12), else null. */
 function positiveId(value: string | null): number | null {
@@ -78,11 +82,11 @@ function useFinishedSheets(staff: ReturnType<typeof staffRoutes>, submissions: S
 }
 
 /**
- * The Intake page: title, then the upload panel and the queue. When sheets wait for a check or a
- * release on arrival, the queue comes first and the upload panel is one line that opens in place;
- * otherwise (or with ?test=<id>) the upload panel comes first, open. Technical details are folded
- * away at the foot. Reads ?test=<id> (a saved test's key as this intake's key), so it
- * renders inside <Suspense>.
+ * The Intake page: title with "Add answer sheets", then the upload panel and the queue. When sheets
+ * wait for a check or a release on arrival, only the queue shows and the header button opens the
+ * upload panel above it; otherwise (or with ?test=<id>) the upload panel comes first, open.
+ * Technical details are folded away at the foot. Reads ?test=<id> (a saved test's key as this
+ * intake's key), so it renders inside <Suspense>.
  */
 export function FacultyWorkspace() {
   const staff = useStaffRoutes();
@@ -104,7 +108,7 @@ export function FacultyWorkspace() {
   const intakeFirst = testId !== null || queueFirst === false;
   const intakeOpen = intakeFirst || expanded;
 
-  // An "#upload" link (the journey steps, the queue's empty state) opens the folded panel.
+  // An "#upload" link (the journey steps, the queue's empty state) opens the upload panel.
   useEffect(() => {
     const onHash = () => {
       if (window.location.hash === "#upload") setExpanded(true);
@@ -116,8 +120,17 @@ export function FacultyWorkspace() {
   useEffect(() => {
     if (!intakeOpen || !focusIntake.current) return;
     focusIntake.current = false;
-    document.getElementById("upload")?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)")?.focus();
+    focusUpload();
   }, [intakeOpen]);
+
+  function addSheets() {
+    if (intakeOpen) {
+      focusUpload();
+      return;
+    }
+    focusIntake.current = true;
+    setExpanded(true);
+  }
 
   // SHA-256 -> first submission with those bytes (the "uploaded before" hint at intake).
   const knownHashes = new Map<string, Submission>();
@@ -144,9 +157,8 @@ export function FacultyWorkspace() {
     if (startedIntake === intakeBatchId) setStartedIntake(null);
   }
 
-  const intake = intakeOpen ? (
+  const intake = (
     <UploadCard
-      key="intake"
       health={health}
       knownHashes={knownHashes}
       submissions={queue.submissions}
@@ -155,31 +167,10 @@ export function FacultyWorkspace() {
       onQueueChanged={() => void refresh()}
       testId={testId}
     />
-  ) : (
-    <Panel
-      key="intake-folded"
-      id="upload"
-      title="New answer sheets"
-      icon={Upload}
-      description="Upload printed or typed answer sheets with their answer key to grade them."
-      action={
-        <Button
-          variant="primary"
-          icon={Plus}
-          aria-expanded={false}
-          onClick={() => {
-            focusIntake.current = true;
-            setExpanded(true);
-          }}
-        >
-          Add answer sheets
-        </Button>
-      }
-    />
   );
   // The queue reads batch/test/urgency filters from the URL (useSearchParams).
   const review = (
-    <Suspense key="queue" fallback={<QueueSkeletonCard />}>
+    <Suspense fallback={<QueueSkeletonCard />}>
       <ProcessingQueue
         queue={queue}
         intakeBatchId={intakeBatchId}
@@ -191,9 +182,10 @@ export function FacultyWorkspace() {
 
   return (
     <div className="min-w-0 space-y-4">
-      <WorkspaceHero />
+      <WorkspaceHero onAdd={addSheets} />
       <AiReadinessBanner {...healthState} />
-      {intakeFirst ? [intake, review] : [review, intake]}
+      {intakeOpen ? intake : null}
+      {review}
       <PipelineStrip
         ocrAdapter={health?.ocr_adapter ?? null}
         voiceModel={health?.voice_enabled ? health.transcription_model || "gpt-transcribe" : null}

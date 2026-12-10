@@ -53,7 +53,7 @@ export function ActOnFirst({
     <Panel
       id="act-on-first"
       icon={Target}
-      title="Act On First"
+      title="Act on first"
       tone="plan"
       description={
         same

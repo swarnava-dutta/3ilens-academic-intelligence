@@ -37,6 +37,8 @@ const HIDE: Record<Breakpoint, string> = {
 };
 
 const ALIGN = { left: "text-left", right: "text-right", center: "text-center" } as const;
+/** `.row-meta` inside a linked first cell: an inline-block (full width) does not inherit the link's underline. */
+const ROW_META = "[&_.row-meta]:inline-block [&_.row-meta]:w-full [&_.row-meta]:no-underline";
 const CONTENT_WRAPPERS = new Set(["div", "span", "p", "section", "article", "header", "footer", "aside", "main", "nav", "ul", "ol", "li", "dl", "dt", "dd"]);
 
 /** Inspect structural wrappers, while leaving custom components and native controls to React. */
@@ -72,6 +74,8 @@ function compare(a: string | number | null | undefined, b: string | number | nul
  *
  * - `rowHref` links each row: the first column's text becomes the link and its hit area stretches
  *   over the whole row. Give any other control in a row `relative z-10` so it stays clickable.
+ *   Give the first cell's secondary line (city, batches, subjects) `className="row-meta"` so only
+ *   the name is underlined.
  * - Sorting: a column with `sortValue` gets a sort button in its header (aria-sort on the cell).
  *   Uncontrolled from `defaultSort`, or controlled with `sort` + `onSortChange`.
  * - States: `loading` (static skeleton rows), `error` (an ErrorState node) and `empty` (an
@@ -272,7 +276,7 @@ export function DataTable<T>({
                             </span>
                           ) : null}
                           {first && href ? (
-                            <Link href={href} className={cn(nameLink, "after:absolute after:inset-0 after:content-['']", stacked && "max-sm:wrap-anywhere")}>
+                            <Link href={href} className={cn(nameLink, ROW_META, "after:absolute after:inset-0 after:content-['']", stacked && "max-sm:wrap-anywhere")}>
                               {content}
                             </Link>
                           ) : (

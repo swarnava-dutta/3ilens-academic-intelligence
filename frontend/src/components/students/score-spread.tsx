@@ -120,7 +120,7 @@ export function ScoreSpread({
   return (
     <Panel
       icon={ChartScatter}
-      title="Where Scores Sit"
+      title="Where scores sit"
       description="Latest paper each · 2+ chapters below 40% moves a student down a level"
     >
       {dots.length === 0 ? (

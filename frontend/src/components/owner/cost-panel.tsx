@@ -24,8 +24,8 @@ function Row({ label, value, children }: { label: string; value: ReactNode; chil
   );
 }
 
-/** This institution's AI cost per graded live sheet against the target (Cost & speed and Pilot evidence). */
-export function sheetCost(data: OwnerDashboard) {
+/** This institution's AI cost per graded live sheet against the target. */
+function sheetCost(data: OwnerDashboard) {
   const ops = data.operations;
   const spend = data.spend ?? null;
   const target = numOrNull(spend?.target_inr ?? ops?.target_inr) ?? 5;

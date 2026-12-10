@@ -14,6 +14,7 @@ import type { RosterPending, RosterRow, SubmissionStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ActionStatus, DeltaChip, NameTags, type DemoTag } from "./bits";
 import {
+  belowLine,
   fmtDay,
   fmtMarks,
   looksLikeFileName,
@@ -24,13 +25,11 @@ import {
   rowKey,
   shortLabel,
   shortOf,
-  shortReason,
   SMALL_TEST_QUESTIONS,
   testLabel,
   URGENCY_COLOR,
-  WEAK_MASTERY,
   weakestTopic,
-  whyFirst,
+  whyFirstExtra,
 } from "./format";
 
 const TD = "px-3 py-2.5 align-top text-dense text-fg";
@@ -88,7 +87,7 @@ function techniqueText(row: RosterRow): string | null {
 
 function releaseText(row: RosterRow): string | null {
   if (!row.latest) return null;
-  return row.latest.release_status === "RELEASED" ? "Released" : "Ready to release";
+  return row.latest.release_status === "RELEASED" ? "Released" : "Not released";
 }
 
 function WaitingLinks({ waiting }: { waiting: RosterPending[] }) {
@@ -119,11 +118,6 @@ function DetailLine({ row, detail }: { row: RosterRow; detail: RosterDetail }) {
       ? row.negative_marking?.verdict === "guessing" || row.negative_marking?.verdict === "skipping"
       : row.latest?.release_status !== "RELEASED";
   return <p className={cn("mt-0.5 text-xs", warn ? "text-warning" : "text-fg-muted")}>{text}</p>;
-}
-
-function weakestLine(row: RosterRow) {
-  const w = weakestTopic(row);
-  return w ? { weakest: w.topic, more: w.more } : null;
 }
 
 /** Tooltip for the change: the paper it is measured against, or why it is not a trend. */
@@ -192,23 +186,26 @@ function PaperCell({ row, versioned }: { row: RosterRow; versioned: Set<string> 
 }
 
 function WeakestCell({ row }: { row: RosterRow }) {
-  const w = weakestLine(row);
+  const w = weakestTopic(row);
   if (!w) return <span className="text-fg-muted">—</span>;
-  const whole = w.weakest.subject_level ? ", whole-subject score (the paper had no chapter tags)" : "";
+  const whole = w.subject_level ? ", whole-subject score (the paper had no chapter tags)" : "";
   return (
     <div>
-      <p
-        className="line-clamp-2 min-w-0 break-words"
-        title={`${w.weakest.topic} (${w.weakest.subject}), ${plural(w.weakest.n, "question")}${whole}`}
-      >
-        {w.weakest.topic}
+      <p className="line-clamp-2 min-w-0 break-words" title={`${w.topic} (${w.subject}), ${plural(w.n, "question")}${whole}`}>
+        {w.topic}
       </p>
-      <p className="mt-0.5 whitespace-nowrap text-xs tabular-nums text-fg-muted">
-        {pct0(w.weakest.mastery)}
-        {w.more > 0 ? ` · ${w.more} more below ${WEAK_MASTERY}%` : ""}
+      <p className="mt-0.5 text-xs tabular-nums text-fg-muted">
+        {pct0(w.mastery)}
+        {belowLine(row)}
       </p>
     </div>
   );
+}
+
+/** A roll number worth showing: not just the name turned into a slug ("sayan-chakraborty"). */
+function realRef(row: RosterRow): boolean {
+  const slug = row.student_name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return row.student_ref.toLowerCase() !== slug;
 }
 
 function NameButton({ row, onOpen }: { row: RosterRow; onOpen: RosterTableProps["onOpen"] }) {
@@ -236,9 +233,8 @@ function PendingNote({ row }: { row: RosterRow }) {
   );
 }
 
-/** Columns whose value is the same on every row are dropped and said once above the table (and a
- * status reason shared by every row is said there too). */
-type Shown = { paper: boolean; status: boolean; reason: boolean };
+/** Columns whose value is the same on every row are dropped and said once above the table. */
+type Shown = { paper: boolean; status: boolean };
 
 function uniform(rows: RosterRow[], versioned: Set<string>) {
   const graded = rows.filter((r) => r.latest);
@@ -247,15 +243,13 @@ function uniform(rows: RosterRow[], versioned: Set<string>) {
   const samePaper =
     all && !!first && graded.every((r) => r.latest?.test_name === first.test_name && r.latest?.test_version === first.test_version);
   const sameStatus = all && !!first && graded.every((r) => r.latest?.urgency === first.urgency);
-  const reasons = graded.map(shortReason);
-  const sameReason = sameStatus && reasons.every((r) => r === reasons[0]) ? reasons[0] : "";
   const notes: string[] = [];
   if (samePaper && first) {
     notes.push(
       `Latest paper for all ${rows.length}: ${testLabel(first.test_name, first.test_version, versioned)}, ${plural(first.questions, "question")}.`,
     );
   }
-  return { shown: { paper: !samePaper, status: !sameStatus, reason: !sameReason } as Shown, note: notes.join(" ") };
+  return { shown: { paper: !samePaper, status: !sameStatus } as Shown, note: notes.join(" ") };
 }
 
 function TableRow({
@@ -269,8 +263,8 @@ function TableRow({
   track,
 }: { row: RosterRow; shown: Shown; track: string } & Omit<RosterTableProps, "rows" | "caption">) {
   const latest = row.latest;
-  const w = weakestLine(row);
-  const reason = shortReason(row);
+  const w = weakestTopic(row);
+  const why = whyFirstExtra(row);
   // Columns after the student one, below 1280 px and from 1280 px (change and weakest join there).
   const span = 2 + Number(shown.paper) + Number(shown.status);
   return (
@@ -280,15 +274,16 @@ function TableRow({
             <NameButton row={row} onOpen={onOpen} />
             <NameTags row={row} tag={which} fileName={looksLikeFileName(row.student_name)} />
           </div>
-          <p className="max-w-full truncate text-xs text-fg-muted" title={`${row.student_ref} · ${row.batch.name} · ${track}`}>
-            <span className="font-mono">{row.student_ref}</span> · {row.batch.name}
+          <p className="max-w-full break-words text-xs text-fg-muted" title={`Roll no. ${row.student_ref}`}>
+            {row.batch.name}
+            {realRef(row) ? <> · <span className="font-mono">{row.student_ref}</span></> : null}
             <span className="hidden xl:inline print:hidden"> · {track}</span>
           </p>
-          {row.priority.tier !== null ? <p className="max-w-full break-words text-xs text-fg"><span className="font-semibold">Why first: </span>{whyFirst(row)}</p> : null}
+          {why ? <p className="max-w-full break-words text-xs text-fg"><span className="font-semibold">Why first: </span>{why}</p> : null}
           {w ? (
-            <p className="line-clamp-2 max-w-full break-words text-xs text-fg-muted xl:hidden print:hidden" title={w.weakest.topic}>
-              Weakest: {w.weakest.topic} {pct0(w.weakest.mastery)}
-              {w.more > 0 ? `, ${w.more} more` : ""}
+            <p className="line-clamp-2 max-w-full break-words text-xs text-fg-muted xl:hidden print:hidden" title={w.topic}>
+              Weakest: {w.topic} {pct0(w.mastery)}
+              {belowLine(row)}
             </p>
           ) : null}
           {shown.paper ? null : (
@@ -316,7 +311,6 @@ function TableRow({
             </p>
             <p className="text-xs text-fg-muted">{pct0(latest.pct)}</p>
             <DeltaChip delta={row.delta_pct} trend={row.trend} title={trendTitle(row)} className="mt-0.5 xl:hidden print:hidden" />
-            {!shown.status && shown.reason && reason ? <p className="mt-0.5 text-xs text-warning">{reason}</p> : null}
           </td>
           <td className={cn(TD, "hidden xl:table-cell print:table-cell")} title={trendTitle(row)}>
             <div className="flex items-center gap-2">
@@ -330,7 +324,6 @@ function TableRow({
           {shown.status ? (
             <td className={TD}>
               <UrgencyBadge urgency={latest.urgency} reasons={latest.urgency_reasons} size="sm" />
-              {reason ? <p className="mt-1 text-xs text-warning">{reason}</p> : null}
             </td>
           ) : null}
           <td className={cn(TD, "hidden xl:table-cell print:table-cell")}>
@@ -364,8 +357,8 @@ function MobileCard({
   shown,
 }: { row: RosterRow; shown: Shown } & Omit<RosterTableProps, "rows" | "caption">) {
   const latest = row.latest;
-  const w = weakestLine(row);
-  const reason = shortReason(row);
+  const w = weakestTopic(row);
+  const why = whyFirstExtra(row);
   return (
     <li className={cn("border-b border-border-soft last:border-b-0", row.priority.tier !== null && "bg-primary-soft/30")}>
       <button
@@ -379,8 +372,9 @@ function MobileCard({
               <span className="line-clamp-2 min-w-0 break-words text-sm font-medium text-heading" title={row.student_name}>{row.student_name}</span>
               <NameTags row={row} tag={which} fileName={looksLikeFileName(row.student_name)} />
             </span>
-            <span className="block truncate text-xs text-fg-muted" title={`${row.student_ref}, ${row.batch.name}`}>
-              <span className="font-mono">{row.student_ref}</span>, {row.batch.name}
+            <span className="block break-words text-xs text-fg-muted" title={`Roll no. ${row.student_ref}`}>
+              {row.batch.name}
+              {realRef(row) ? <>, <span className="font-mono">{row.student_ref}</span></> : null}
             </span>
           </span>
           {latest ? (
@@ -397,7 +391,7 @@ function MobileCard({
             </span>
           )}
         </span>
-        {row.priority.tier !== null ? <span className="mt-1 block break-words text-xs text-fg"><span className="font-semibold">Why first: </span>{whyFirst(row)}</span> : null}
+        {why ? <span className="mt-1 block break-words text-xs text-fg"><span className="font-semibold">Why first: </span>{why}</span> : null}
         {latest ? (
           <>
             {shown.paper ? (
@@ -409,13 +403,12 @@ function MobileCard({
             <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
               {shown.status ? <UrgencyBadge urgency={latest.urgency} reasons={latest.urgency_reasons} size="sm" /> : null}
               <DeltaChip delta={row.delta_pct} trend={row.trend} />
-              {reason && shown.reason ? <span className="text-xs text-warning">{reason}</span> : null}
             </span>
             {detail === "technique" || detail === "release" ? <DetailLine row={row} detail={detail} /> : null}
             {w ? (
               <span className="mt-1 flex min-w-0 items-baseline gap-1.5 text-dense text-fg-muted">
-                <span className="line-clamp-2 min-w-0 break-words" title={w.weakest.topic}>Weakest: {w.weakest.topic}</span>
-                <span className="shrink-0 whitespace-nowrap tabular-nums">{pct0(w.weakest.mastery)}</span>
+                <span className="line-clamp-2 min-w-0 break-words" title={w.topic}>Weakest: {w.topic}</span>
+                <span className="shrink-0 whitespace-nowrap tabular-nums">{pct0(w.mastery)}</span>
               </span>
             ) : null}
             {row.newer ? (
@@ -484,7 +477,7 @@ export function RosterTable({ rows, tag: which, versioned, onOpen, onLog, detail
               Weakest chapter
             </th>
             <th scope="col" className={cn(th, "w-[30%] xl:w-40")}>
-              Action since latest
+              Intervention since latest
             </th>
           </tr>
         </thead>

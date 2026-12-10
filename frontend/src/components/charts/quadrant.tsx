@@ -110,6 +110,9 @@ function cluster(points: (QuadrantPoint & { n: string; px: number; py: number })
   }
 }
 
+/** "3. Botany", or just the name for a point with no number. */
+const named = (p: { n: string; label: string }) => (p.n ? `${p.n}. ${p.label}` : p.label);
+
 const colourOf = (p: QuadrantPoint) => {
   const s = p.series ?? subjectSeries(p.subject);
   return s === undefined ? SERIES[0] : seriesColor(s);
@@ -207,7 +210,7 @@ export function Quadrant({
       cx: g.cx,
       cy: g.cy,
       points: g.items,
-      color: colours.size === 1 ? [...colours][0] : INK_900,
+      color: colours.size === 1 && g.items.length === 1 ? [...colours][0] : INK_900,
       text: g.items.length === 1 ? g.items[0].n : "",
       count: g.items.length > 1,
     };
@@ -333,7 +336,7 @@ export function Quadrant({
           {hasCount && (
             <p className="flex items-center gap-1.5 text-xs text-fg-muted">
               <span aria-hidden className="grid size-5 place-items-center rounded-full bg-secondary text-xs leading-none font-semibold text-secondary-foreground">
-                3
+                +3
               </span>
               Several topics on one spot
             </p>
@@ -372,10 +375,10 @@ export function Quadrant({
           const first = m.points[0];
           const tip = m.count
             ? tipBody(`${m.points.length} topics`, [
-                ...m.points.map((p): [string, string] => [`${p.n}. ${p.label}`, `${tick(p.x, xUnit)}, ${tick(p.y, yUnit)}`]),
+                ...m.points.map((p): [string, string] => [named(p), `${tick(p.x, xUnit)}, ${tick(p.y, yUnit)}`]),
                 ["Group", [...new Set(m.points.map(corner))].join(", ")],
               ])
-            : tipBody(`${first.n}. ${first.label}`, [
+            : tipBody(named(first), [
                 ...(first.subject ? [["Subject", first.subject] as [string, string]] : []),
                 [xLabel, tick(first.x, xUnit)],
                 [yLabel, tick(first.y, yUnit)],
@@ -387,7 +390,8 @@ export function Quadrant({
               <circle cx={m.cx} cy={m.cy} r={HIT} fill="transparent" />
               <g style={{ filter: DEMO_QUADRANT.dotShadow }}>
                 <circle cx={m.cx} cy={m.cy} r={R + 1.5} fill={SURFACE} stroke={m.color} strokeWidth={1.5} />
-                <circle cx={m.cx} cy={m.cy} r={R} fill={DEMO_QUADRANT.dot} stroke={SURFACE} strokeWidth={1} />
+                {/* A count is drawn dark, unlike the cyan numbered dots, so it never reads as a rank. */}
+                <circle cx={m.cx} cy={m.cy} r={R} fill={m.count ? token("secondary") : DEMO_QUADRANT.dot} stroke={SURFACE} strokeWidth={1} />
                 <text
                   x={m.cx}
                   y={m.cy}
@@ -400,7 +404,7 @@ export function Quadrant({
                   strokeLinejoin="round"
                   paintOrder="stroke"
                 >
-                  {m.count ? m.points.length : m.text.length <= 2 ? m.text : first.n.length <= 2 ? first.n : ""}
+                  {m.count ? `+${m.points.length}` : m.text.length <= 2 ? m.text : first.n.length <= 2 ? first.n : ""}
                 </text>
               </g>
               {!m.count && m.text.length > 2 && <text

@@ -159,7 +159,7 @@ export function TopicAccuracy({ state }: { state: ClassState }) {
     <Panel
       id="topic-accuracy"
       icon={BookOpen}
-      title="Topic Accuracy"
+      title="Topic accuracy"
       description={state.data?.cohort
         ? `Class mean per chapter · ${criticalChapters(state.data.cohort).length} critical below ${CRITICAL_LINE}% · re-teach first`
         : "Class mean per chapter · re-teach first, then lowest"}
@@ -243,7 +243,7 @@ export function TopicAccuracy({ state }: { state: ClassState }) {
   );
 }
 
-const CORNERS = { topLeft: "Later", topRight: "Keep Sharp", bottomLeft: "Revise Briefly", bottomRight: "Re-teach First" };
+const CORNERS = { topLeft: "Later", topRight: "Keep sharp", bottomLeft: "Revise briefly", bottomRight: "Re-teach" };
 
 /**
  * Chapters placed by their share of NEET marks and the class mean (two or more questions and a
@@ -255,9 +255,9 @@ export function ReteachMatrix({ state }: { state: ClassState }) {
     <Panel
       id="reteach-matrix"
       icon={Grid2x2}
-      title="Re-teach Matrix"
+      title="Re-teach matrix"
       description={state.data?.cohort
-        ? `${reteachChapters(state.data.cohort).length} re-teach topics · NEET weight against class mean · lines at the median weight and ${RETEACH_LINE}%`
+        ? `${reteachChapters(state.data.cohort).length} chapters to re-teach · NEET weight against class mean · lines at the median weight and ${RETEACH_LINE}%`
         : `NEET weight against class mean · lines at the median weight and ${RETEACH_LINE}%`}
       className="scroll-mt-4 flex flex-col"
       bodyClassName="flex flex-1 flex-col"
@@ -280,14 +280,17 @@ export function ReteachMatrix({ state }: { state: ClassState }) {
           const xSplit = xs[Math.floor(xs.length / 2)];
           const first = (c: CohortChapter) => c.mean < RETEACH_LINE && (c.neet_weight ?? 0) * 100 >= xSplit;
           const ordered = [...usable].sort(
-            (a, b) => Number(first(b)) - Number(first(a)) || (b.neet_weight ?? 0) - (a.neet_weight ?? 0) || a.mean - b.mean,
+            (a, b) =>
+              (a.reteach_rank ?? Infinity) - (b.reteach_rank ?? Infinity) ||
+              Number(first(b)) - Number(first(a)) || (b.neet_weight ?? 0) - (a.neet_weight ?? 0) || a.mean - b.mean,
           );
-          const points: QuadrantPoint[] = ordered.map((c, i) => ({
+          // Dots carry the server's re-teach rank (the "Chapters to re-teach" order); other chapters stay unnumbered.
+          const points: QuadrantPoint[] = ordered.map((c) => ({
             label: c.topic,
             x: (c.neet_weight ?? 0) * 100,
             y: c.mean,
             subject: c.subject || undefined,
-            tag: i + 1,
+            tag: c.reteach_rank ?? "",
           }));
           const top = ordered.filter(first);
           return (
@@ -303,7 +306,7 @@ export function ReteachMatrix({ state }: { state: ClassState }) {
               />
               <Note>
                 {top.length
-                  ? `Re-teach first: ${top
+                  ? `Re-teach: ${top
                       .slice(0, 3)
                       .map((c) => c.topic)
                       .join(", ")}${top.length > 3 ? ` and ${top.length - 3} more` : ""}`
@@ -328,7 +331,7 @@ export function CommonErrors({ state }: { state: ClassState }) {
     <Panel
       id="common-errors"
       icon={CircleAlert}
-      title="Common Errors"
+      title="Common errors"
       description="MCQ answers of the class · the mistakes most students shared"
       className="scroll-mt-4 flex flex-col"
       bodyClassName="flex flex-1 flex-col"
@@ -406,7 +409,7 @@ export function ClassTrend({ state }: { state: ClassState }) {
     <Panel
       id="class-trend"
       icon={ChartLine}
-      title="Class Trend"
+      title="Class trend"
       description={pick ? `${pick.batch_name} · class average per test` : "Class average per test"}
       className="scroll-mt-4 flex flex-col"
       bodyClassName="flex flex-1 flex-col"

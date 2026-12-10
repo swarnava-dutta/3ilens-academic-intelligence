@@ -28,7 +28,7 @@ export type NavItem = {
   shortLabel?: string;
   /** Tabs represented by this item, including items that link to a particular tab. */
   tabs?: readonly string[];
-  /** false: left out of the student phone tab bar (5 tabs at most); the Dashboard links to it. */
+  /** false: left out of the student phone tab bar (5 tabs at most); the phone profile menu lists it instead. */
   phoneTab?: false;
 };
 

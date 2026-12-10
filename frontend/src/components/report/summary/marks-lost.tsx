@@ -13,7 +13,8 @@ import { numeric } from "./tokens";
  * Where the paper's marks went: scored, lost on blanks and lost on wrong (or partly right) answers.
  * Scored + lost is the paper's total, because the score already has the penalties taken off.
  * `deducted` is the part of the wrong answers' loss taken off by negative marking, from the same
- * per-question penalties as the summary band's "Negative marking" figure.
+ * per-question penalties as the summary band's "Negative marking" figure. Penalties that take the
+ * score below zero are outside the paper: they are `belowZero`, not part of the marks lost.
  */
 function marksSplit(result: Result) {
   let blank = 0;
@@ -32,7 +33,8 @@ function marksSplit(result: Result) {
     }
   }
   const deducted = Math.min(wrong, penaltyOf(result));
-  return { scored: Math.max(0, result.total_score), blank, blankN, wrong, wrongN, deducted };
+  const belowZero = Math.min(deducted, Math.max(0, -result.total_score));
+  return { scored: Math.max(0, result.total_score), blank, blankN, wrong: wrong - belowZero, wrongN, deducted: deducted - belowZero, belowZero };
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -80,7 +82,8 @@ export function MarksLost({ result, insights = [] }: { result: Result; insights?
           label={
             `${fmtMarks(lost)} of ${fmtMarks(s.scored + lost)} marks were lost: ${fmtMarks(s.blank)} on ` +
             `${plural(s.blankN, "blank", "blanks")} and ${fmtMarks(s.wrong)} on ${wrongLabel}` +
-            `${s.deducted > 0 ? ` (${fmtMarks(s.deducted)} of them taken off by negative marking)` : ""}.`
+            `${s.deducted > 0 ? ` (${fmtMarks(s.deducted)} of them taken off by negative marking)` : ""}.` +
+            `${s.belowZero > 0 ? ` Negative marking took ${fmtMarks(s.belowZero)} more, below zero.` : ""}`
           }
           className="mx-auto shrink-0 sm:mx-0"
         />
@@ -135,6 +138,12 @@ export function MarksLost({ result, insights = [] }: { result: Result; insights?
         <p className="text-xs text-fg-muted">
           Of the {fmtMarks(s.wrong)} marks lost on wrong answers, {fmtMarks(s.wrong - s.deducted)} could have been earned
           and {fmtMarks(s.deducted)} were taken off by negative marking.
+        </p>
+      ) : null}
+      {s.belowZero > 0 ? (
+        <p className="text-xs text-fg-muted">
+          Negative marking took {fmtMarks(s.belowZero)} more {s.belowZero === 1 ? "mark" : "marks"}, so the score is{" "}
+          <span className={numeric}>{fmtMarks(result.total_score)}</span>.
         </p>
       ) : null}
       <p className="border-t border-line-soft pt-2.5 text-sm font-semibold text-heading">{fallback}</p>

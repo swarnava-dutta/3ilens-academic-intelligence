@@ -2,7 +2,7 @@
 
 import { BookOpen, FolderOpen, Grid3x3, LayoutDashboard, ListTree, Target, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { TabLabel, tab } from "@/components/ui";
+import { jumpLink, jumpList } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
   FOLD,
@@ -29,7 +29,7 @@ const REPORT_SECTIONS: readonly { id: "summary" | "focus" | "subjects" | "questi
 
 /**
  * Scroll margin of anything the report scrolls to: below the shell's bar (--shell-top) and, from
- * 768 px, below the sticky tab row (42 px plus 16 px of padding), with 16 px to spare.
+ * 768 px, below the sticky jump row (36 px plus 16 px of padding), with 24 px to spare.
  */
 export const scrollMargin = "scroll-mt-[calc(var(--shell-top)+1rem)] md:scroll-mt-[calc(var(--shell-top)+4.75rem)]";
 
@@ -52,10 +52,11 @@ function go(id: ReportSectionId) {
 }
 
 /**
- * Section navigation as the tab grid: five equal tabs with icons, the one in view highlighted (navy
- * with a cyan underline) and kept in the URL hash (a deep link inside a section, #q-51 or #more-plan,
- * is left alone). From 768 px the row sticks under the shell's bar; on phones it is three columns in
- * place, plus a floating "Jump to" button once the summary has scrolled away. Deep links that arrive before the client-rendered
+ * Section navigation as "on this page" jump links (every section stays on screen, so not tabs): small
+ * pills with icons, the one in view underlined (aria-current="location") and kept in the URL hash (a
+ * deep link inside a section, #q-51 or #more-plan, is left alone). From 768 px the row sticks under the
+ * shell's bar; on phones it swipes sideways in place, plus a floating "Jump to" button once the summary
+ * has scrolled away. Deep links that arrive before the client-rendered
  * report exists (#q-51, #page-3, #more-plan) are applied once it has mounted.
  */
 export function SectionNav() {
@@ -136,31 +137,24 @@ export function SectionNav() {
         aria-label="Report sections"
         className="sair-section-nav z-30 -mx-1 bg-canvas/95 px-1 py-2 backdrop-blur-sm md:sticky md:top-0 print:hidden"
       >
-        <ol className="grid grid-cols-6 gap-2.5 sm:grid-cols-5 [&>li]:col-span-2 [&>li:nth-child(n+4)]:col-span-3 sm:[&>li]:col-span-1 sm:[&>li:nth-child(n+4)]:col-span-1">
-          {REPORT_SECTIONS.map((s) => {
-            const isActive = active === s.id;
-            return (
-              <li key={s.id} className="min-w-0">
-                <a
-                  href={`#${s.id}`}
-                  aria-current={isActive ? "location" : undefined}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setActive(s.id);
-                    go(s.id);
-                  }}
-                  className={cn(
-                    tab,
-                    "min-h-11 w-full whitespace-nowrap [&>span]:whitespace-nowrap",
-                    isActive && "border-transparent bg-tab-active text-white shadow-[inset_0_-3px_0_var(--color-tab-underline)] hover:border-transparent",
-                  )}
-                >
-                  <s.Icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />
-                  <TabLabel><span className="whitespace-nowrap">{s.label}</span></TabLabel>
-                </a>
-              </li>
-            );
-          })}
+        <ol className={jumpList}>
+          {REPORT_SECTIONS.map((s) => (
+            <li key={s.id} className="shrink-0">
+              <a
+                href={`#${s.id}`}
+                aria-current={active === s.id ? "location" : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  setActive(s.id);
+                  go(s.id);
+                }}
+                className={jumpLink}
+              >
+                <s.Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+                {s.label}
+              </a>
+            </li>
+          ))}
         </ol>
       </nav>
       <div

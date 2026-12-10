@@ -4,7 +4,7 @@ import { Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Modal } from "@/components/report/dialog";
 import { Popover } from "@/components/shared/popover";
-import { btn, field, focusRing, label as labelClass } from "@/components/ui/styles";
+import { btn, field, focusRing, label as labelClass, tabList } from "@/components/ui/styles";
 import type { RosterSummary, RosterTopic, Urgency } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { WEAK_MASTERY } from "./format";
@@ -14,10 +14,11 @@ export type ParamUpdate = Record<string, string | null>;
 
 const selectClass = cn(field, "w-auto px-2");
 
-type Segment = { key: string; label: string; count: number; checked: boolean; apply: ParamUpdate };
+type Segment = { key: string; label: string; count: number; checked: boolean; apply: ParamUpdate; apart?: boolean };
 type SegmentCounts = ReturnType<typeof segmentCounts>;
 
-/** Status segments; each count is the rows that segment shows under the other active filters. */
+/** Status segments (a partition), then the "No action yet" toggle set apart; each count is the rows that
+ * segment shows under the other active filters. */
 function segments(summary: RosterSummary, counts: SegmentCounts, p: RosterParams): Segment[] {
   const urgency = (u: Urgency, label: string): Segment => ({
     key: u,
@@ -34,7 +35,6 @@ function segments(summary: RosterSummary, counts: SegmentCounts, p: RosterParams
       checked: !p.urgency && p.view !== "ungraded" && p.view !== "flagged",
       apply: { urgency: null, view: p.view === "ungraded" || p.view === "flagged" ? null : p.view },
     },
-    { key: "flagged", label: "Needs action", count: counts.flagged, checked: p.view === "flagged", apply: { urgency: null, view: "flagged" } },
     urgency("at_risk", "At risk"),
     urgency("needs_attention", "Needs attention"),
     urgency("on_track", "On track"),
@@ -48,6 +48,8 @@ function segments(summary: RosterSummary, counts: SegmentCounts, p: RosterParams
       apply: { urgency: null, view: "ungraded" },
     });
   }
+  const flagged = p.view === "flagged";
+  out.push({ key: "flagged", label: "No action yet", count: counts.flagged, checked: flagged, apply: { urgency: null, view: flagged ? null : "flagged" }, apart: true });
   return out;
 }
 
@@ -70,7 +72,7 @@ function FilterFields({
         <label htmlFor={`${idPrefix}-view`} className={labelClass}>Student evidence</label>
         <select id={`${idPrefix}-view`} className={field} value={params.view ?? ""} onChange={(e) => onChange({ view: e.target.value || null, urgency: null })}>
           <option value="">All students</option>
-          <option value="flagged">Needs action</option>
+          <option value="flagged">No action yet</option>
           <option value="trend">Moved 5+ points</option>
           <option value="technique">Exam technique flagged</option>
           <option value="waiting">Sheets needing attention</option>
@@ -106,7 +108,7 @@ function FilterFields({
           onChange={(e) => onChange({ release: (e.target.value as ReleaseFilter) || null })}
         >
           <option value="">All</option>
-            <option value="unreleased">Ready to release</option>
+          <option value="unreleased">Not released</option>
           <option value="released">Released</option>
         </select>
       </div>
@@ -177,7 +179,7 @@ export function RosterToolbar({
       <div
         role="group"
         aria-label="Students by status"
-        className="grid max-w-full grid-cols-2 gap-1 self-stretch rounded-control border border-tab-border bg-tab p-0.5 sm:flex sm:flex-wrap sm:self-start"
+        className={cn(tabList, "max-w-full gap-1 sm:flex sm:flex-wrap sm:self-start sm:rounded-control sm:border sm:border-tab-border sm:bg-tab sm:p-0.5")}
       >
         {segments(summary, counts, params).map((s) => (
           <button
@@ -188,9 +190,10 @@ export function RosterToolbar({
             className={cn(
               "inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-control border px-2.5 text-sm font-semibold transition-colors duration-150 ease-out sm:h-8 sm:justify-start",
               "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus",
+              s.apart && "relative ml-2.5 before:absolute before:inset-y-1.5 before:-left-[7px] before:w-px before:bg-tab-border",
               s.checked
                 ? "border-transparent bg-tab-active text-white shadow-[inset_0_-3px_0_var(--color-tab-underline)]"
-                : "border-transparent text-heading hover:border-tab-border hover:bg-accent-50",
+                : "border-transparent text-heading hover:border-tab-border hover:bg-accent-50 max-sm:border-tab-border max-sm:bg-tab",
             )}
           >
             {s.label}

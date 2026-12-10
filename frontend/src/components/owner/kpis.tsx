@@ -99,7 +99,7 @@ export function OwnerKpis({
     change: { text: `${noAction} with no action yet`, tone: noAction > 0 ? "warn" : "neutral" },
   };
   const items: KpiItem[] = [
-    { label: "Reports delivered", icon: Send, value: delivery?.reports_delivered ?? 0,
+    { label: "Reports released", icon: Send, value: delivery?.reports_delivered ?? 0,
       unit: `of ${(delivery?.reports_delivered ?? 0) + (delivery?.reports_pending ?? 0)}`,
       caption: `${delivery?.students_with_report ?? 0} of ${delivery?.students_total ?? t.students} students with a report`,
       href: anchor("release_backlog") },

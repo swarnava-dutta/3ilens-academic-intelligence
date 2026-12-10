@@ -34,7 +34,7 @@ const VIEW_LABELS: Record<RosterView, string> = {
   trend: "moved 5+ points since a comparable paper",
   technique: "exam technique flagged",
   waiting: "a sheet held, failed or being marked",
-  flagged: "flagged to act on",
+  flagged: "no action yet",
   ungraded: "not graded yet",
 };
 
@@ -77,6 +77,11 @@ function moved(row: RosterRow): boolean {
   return row.trend === "improving" || row.trend === "slipping";
 }
 
+/** Flagged (tiers 1-3) with nothing logged since the latest paper: the "No action yet" filter. */
+function noActionYet(row: RosterRow): boolean {
+  return row.priority.tier !== null && row.priority.tier < 4 && row.actions.since_latest === 0;
+}
+
 function weakIn(row: RosterRow, topic: string): boolean {
   const wanted = fold(topic);
   return row.topics.some((t) => fold(t.topic) === wanted && t.mastery < WEAK_MASTERY);
@@ -97,7 +102,7 @@ export function filterRows(rows: RosterRow[], p: RosterParams): RosterRow[] {
         if (!waitingOnFaculty(r)) return false;
         break;
       case "flagged":
-        if (r.priority.tier === null || r.priority.tier >= 4) return false;
+        if (!noActionYet(r)) return false;
         break;
       case "ungraded":
         if (r.latest) return false;
@@ -184,7 +189,7 @@ export function segmentCounts(rows: RosterRow[], p: RosterParams): Record<"all" 
     needs_attention: count("needs_attention"),
     on_track: count("on_track"),
     ungraded: base.filter((r) => !r.latest).length,
-    flagged: base.filter((r) => r.priority.tier !== null && r.priority.tier < 4).length,
+    flagged: base.filter(noActionYet).length,
   };
 }
 
@@ -194,7 +199,7 @@ export function describeNarrowing(p: RosterParams): string[] {
   if (p.urgency) parts.push(URGENCY_LABELS[p.urgency]);
   if (p.view) parts.push(VIEW_LABELS[p.view]);
   if (p.topic) parts.push(`${p.topic} below ${WEAK_MASTERY}%`);
-  if (p.release) parts.push(p.release === "released" ? "Released" : "Ready to release");
+  if (p.release) parts.push(p.release === "released" ? "Released" : "Not released");
   if (p.q.trim()) parts.push(`matching “${p.q.trim()}”`);
   return parts;
 }

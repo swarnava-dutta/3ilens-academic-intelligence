@@ -174,7 +174,7 @@ export function MarksLost({ rows }: { rows: RosterRow[] }) {
   return (
     <Panel
       icon={ChartNoAxesColumn}
-      title="Where Marks Are Lost"
+      title="Where marks are lost"
       description={`Latest paper each · averaged over ${plural(graded.length, "graded student")}`}
     >
       {graded.length === 0 ? (

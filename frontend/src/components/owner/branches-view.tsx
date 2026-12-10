@@ -1,17 +1,18 @@
 "use client";
 
-import { Building2, ChartColumn, Plus, RotateCw } from "lucide-react";
+import { Building2, ChartColumn, Plus } from "lucide-react";
 import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { useSession } from "@/components/shell/session-context";
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { Button, DataTable, Dialog, Field, Input, LinkButton, Notice, PageHeader, Panel, PanelSkeleton, Progress, Select, Tag, type DataTableColumn } from "@/components/ui";
+import { Button, DataTable, Dialog, Field, Input, LinkButton, Notice, PageHeader, Panel, PanelSkeleton, Progress, RefreshButton, Select, Tag, type DataTableColumn } from "@/components/ui";
 import { getOwnerDashboard, updateBatch, errorMessage } from "@/lib/api";
 import { createBranch, updateBranch, getStaff } from "@/lib/org-api";
 import type { Batch, BranchOut, BranchStats, StaffOut } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { today } from "@/components/account/batch-dialog";
 import { RosterField, useRosterDraft } from "@/components/account/roster-field";
-import { formatDay } from "@/components/account/format";
+import { formatDay, STRATEGY_LABEL, STRATEGY_TONE } from "@/components/account/format";
+import { plural } from "@/lib/format";
 import { fmt, pct } from "./format";
 import { agoText } from "./owner-ui";
 import { ErrorNote } from "./states";
@@ -21,12 +22,12 @@ export function BranchTable({ branches, branchId }: { branches: BranchStats[]; b
   const columns: DataTableColumn<BranchStats>[] = [
     { key: "name", header: "Branch", cell: (b) => <span className="block">
       <span className="flex items-center gap-2 whitespace-nowrap">{b.name}{b.id === branchId ? <Tag tone="accent">Selected</Tag> : null}</span>
-      <span className="mt-0.5 block text-xs font-normal text-fg-muted">{b.city} · {b.batches} batch{b.batches === 1 ? "" : "es"} · {b.faculty_count} faculty</span>
+      <span className="row-meta mt-0.5 block text-xs font-normal text-fg-muted">{b.city} · {b.batches} batch{b.batches === 1 ? "" : "es"} · {b.faculty_count} faculty</span>
     </span>, sortValue: (b) => b.name },
     { key: "students", header: "Students", align: "right", cell: (b) => b.students, sortValue: (b) => b.students },
     { key: "score", header: "Observed score", cell: (b) => <div className="min-w-24"><span className="tabular-nums">{pct(b.avg_pct, 1)}</span>{b.avg_pct !== null ? <Progress value={b.avg_pct} label={<span className="sr-only">{b.name} observed score</span>} /> : null}</div>, sortValue: (b) => b.avg_pct },
     { key: "risk", header: "At risk", align: "right", cell: (b) => <Tag tone={b.at_risk ? "warn" : "neutral"}>{b.at_risk}</Tag>, sortValue: (b) => b.at_risk },
-    { key: "pending", header: "Awaiting release", align: "right", cell: (b) => <Tag tone={b.release_pending ? "warn" : "neutral"}>{b.release_pending}</Tag>, sortValue: (b) => b.release_pending },
+    { key: "pending", header: "Reports awaiting release", align: "right", cell: (b) => <Tag tone={b.release_pending ? "warn" : "neutral"}>{b.release_pending}</Tag>, sortValue: (b) => b.release_pending },
     { key: "release-time", header: "Median release time", align: "right", hideBelow: "sm", cell: (b) => b.median_release_hours === null ? "—" : `${fmt(b.median_release_hours)} h`, sortValue: (b) => b.median_release_hours },
     { key: "last-test", header: "Last test", align: "right", cell: (b) => agoText(b.last_test_date), sortValue: (b) => b.last_test_date },
     { key: "interventions", header: "Interventions logged / improved", align: "right", cell: (b) => `${b.interventions_logged} / ${b.interventions_improved}`, sortValue: (b) => b.interventions_logged },
@@ -196,16 +197,20 @@ export function BranchesView() {
   const branches = data?.dashboard.branches ?? [];
   const batches = data?.dashboard.batches.map((b) => b.batch) ?? [];
   const unassigned = batches.filter((b) => b.branch_id === null || b.branch_id === undefined);
-  function batchRows(rows: Batch[]) {
-    return <ul className="divide-y divide-line-soft">{rows.map((batch) => <li key={batch.id} className="flex items-center justify-between gap-3 py-2">
-      <p className="min-w-0 text-sm text-heading [overflow-wrap:anywhere]"><span className="font-semibold">{batch.name}</span> · Lead: {batch.faculty_lead || "Not set"} · Exam: {batch.exam_date_assumed ? "usual NEET date" : formatDay(batch.exam_date)} · {data?.dashboard.batches.find((b) => b.batch.id === batch.id)?.students ?? 0} students</p>
-      <Button size="sm" onClick={() => setEditingBatch(batch)} disabled={saving} aria-label={`Edit ${batch.name}`}>Edit</Button>
-    </li>)}</ul>;
-  }
+  const studentsIn = new Map(data?.dashboard.batches.map((b) => [b.batch.id, b.students]));
+  const batchColumns: DataTableColumn<Batch>[] = [
+    { key: "name", header: "Batch", cell: (b) => <span className="inline-flex min-w-0 flex-wrap items-center gap-2"><span className="[overflow-wrap:anywhere]">{b.name}</span>{studentsIn.get(b.id) ? null : <Tag tone="warn">No students</Tag>}</span>, sortValue: (b) => b.name },
+    { key: "lead", header: "Lead", cell: (b) => b.faculty_lead || <span className="text-fg-muted">Not set</span>, sortValue: (b) => b.faculty_lead },
+    { key: "students", header: "Students", align: "right", cell: (b) => studentsIn.get(b.id) ?? 0, sortValue: (b) => studentsIn.get(b.id) ?? 0 },
+    { key: "date", header: "Exam date", cell: (b) => <span className="inline-flex flex-wrap items-center gap-2"><span className="whitespace-nowrap tabular-nums">{formatDay(b.exam_date)}</span>{b.exam_date_assumed ? <Tag title="The usual NEET date: no date set for this batch">Assumed</Tag> : null}</span>, sortValue: (b) => b.exam_date },
+    { key: "plan", header: "Study plan", cell: (b) => b.strategy_mode ? <Tag tone={STRATEGY_TONE[b.strategy_mode]}>{STRATEGY_LABEL[b.strategy_mode]}</Tag> : <span className="text-fg-muted">Not set</span> },
+    { key: "edit", header: <span className="sr-only">Edit batch</span>, align: "right", stackFull: true, cell: (b) => <Button size="sm" onClick={() => setEditingBatch(b)} disabled={saving} aria-label={`Edit batch ${b.name}`}>Edit batch</Button> },
+  ];
+  const batchTable = (rows: Batch[], caption: string) => <DataTable columns={batchColumns} rows={rows} rowKey={(b) => b.id} caption={caption} />;
 
   return (
     <div className="min-w-0 space-y-3">
-      <PageHeader title="Branches" description="Branch details, and each batch's branch, faculty lead, exam date and students." controls={<><Button icon={RotateCw} onClick={() => void reload()} busy={loading}>Refresh</Button><Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add branch</Button></>} />
+      <PageHeader title="Branches" description="Branch details, and each batch's branch, faculty lead, exam date and students." controls={<><RefreshButton onRefresh={() => void reload()} busy={loading} /><Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add branch</Button></>} />
       {error ? <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} prefix="Could not load branches and faculty" /> : null}
       {saveError ? <Notice tone="bad">{saveError}</Notice> : null}
       {saved ? <div role="status" className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-sm text-ok-600"><span>{saved}</span>{undo ? <Button size="sm" busy={saving} onClick={() => void undoBatch()}>Undo</Button> : null}</div> : null}
@@ -215,16 +220,15 @@ export function BranchesView() {
         {branches.map((branch) => {
           const branchBatches = batches.filter((b) => b.branch_id === branch.id);
           return (
-            <Panel key={branch.id} title={branch.name} icon={Building2} description={`${branch.city} · ${branchBatches.length} batches`} action={<><LinkButton href={`${staff.owner}?branch_id=${branch.id}`} size="sm">Dashboard</LinkButton><Button size="sm" onClick={() => setEditingBranch(branch)}>Edit</Button></>}>
-              {batchRows(branchBatches)}
-              {!branchBatches.length ? <p className="mt-3 text-sm text-fg-muted">No batches assigned. Move a batch here from another branch or the unassigned list.</p> : null}
+            <Panel key={branch.id} title={branch.name} icon={Building2} description={`${branch.city} · ${plural(branchBatches.length, "batch", "batches")} · ${plural(branch.students, "student")} · ${branch.faculty_count} faculty`} action={<><LinkButton href={`${staff.owner}?branch_id=${branch.id}`} size="sm">Dashboard</LinkButton><Button size="sm" onClick={() => setEditingBranch(branch)} aria-label={`Edit branch ${branch.name}`}>Edit branch</Button></>} flush={branchBatches.length > 0}>
+              {branchBatches.length ? batchTable(branchBatches, `Batches in ${branch.name}`) : <p className="text-sm text-fg-muted">No batches assigned. Move a batch here from another branch or the unassigned list.</p>}
             </Panel>
           );
         })}
       </div>
       {unassigned.length ? (
-        <Panel title="Batches without a branch" icon={Building2}>
-          {batchRows(unassigned)}
+        <Panel title="Batches without a branch" icon={Building2} flush>
+          {batchTable(unassigned, "Batches without a branch")}
         </Panel>
       ) : null}
       {adding || editingBranch ? <BranchForm branch={editingBranch ?? undefined} onClose={() => { setAdding(false); setEditingBranch(null); }} onSaved={async (branch) => { setUndo(null); setSaveError(null); setSaved(`${editingBranch ? "Saved" : "Added"} ${branch.name}.`); setAdding(false); setEditingBranch(null); await reload(); }} /> : null}

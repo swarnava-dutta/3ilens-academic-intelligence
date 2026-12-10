@@ -175,11 +175,15 @@ export function masteryFill(mastery: number): string {
 }
 
 /** The weakest chapter on the latest paper: the lowest score, and of equal scores the one with the
- * most questions (a 4-question 0% says more than a 1-question 0%); `more` = other chapters below 60%. */
-export function weakestTopic(row: RosterRow): { topic: RosterRow["topics"][number]; more: number } | null {
+ * most questions (a 4-question 0% says more than a 1-question 0%). */
+export function weakestTopic(row: RosterRow): RosterRow["topics"][number] | null {
   if (row.topics.length === 0) return null;
-  const topic = row.topics.reduce((best, t) => (t.mastery < best.mastery || (t.mastery === best.mastery && t.n > best.n) ? t : best));
-  return { topic, more: row.weak_count - (topic.mastery < WEAK_MASTERY ? 1 : 0) };
+  return row.topics.reduce((best, t) => (t.mastery < best.mastery || (t.mastery === best.mastery && t.n > best.n) ? t : best));
+}
+
+/** " · 33 chapters below 60%" (the re-teach line), or "" when none is. */
+export function belowLine(row: RosterRow): string {
+  return row.weak_count > 0 ? ` · ${plural(row.weak_count, "chapter")} below ${WEAK_MASTERY}%` : "";
 }
 
 /** Whole percentage for scores and mastery on this page: 55.4 -> "55%"; "—" when unknown. */
@@ -225,18 +229,28 @@ export function whyFirst(row: RosterRow): string {
       : row.trend === "improving" && row.delta_pct !== null
         ? `, up ${row.delta_pct.toFixed(1)} points`
         : "";
-  if (latest.urgency === "at_risk" && since === 0) return `At risk, no action since the ${day} paper${move}${small}`;
+  if (latest.urgency === "at_risk" && since === 0) return `At risk on the ${day} paper, no action yet${move}${small}`;
   if (row.trend === "slipping" && row.delta_pct !== null && row.previous) {
     return `Down ${Math.abs(row.delta_pct).toFixed(1)} points since ${shortOf(row.previous)}${small}`;
   }
   if (latest.urgency === "needs_attention" && row.very_weak_count >= 2 && since === 0) {
-    return `${plural(row.very_weak_count, "chapter")} below ${VERY_WEAK_MASTERY}%, no action since the ${day} paper${small}`;
+    return `${plural(row.very_weak_count, "chapter")} below ${VERY_WEAK_MASTERY}% on the ${day} paper, no action yet${small}`;
   }
   if (latest.urgency === "at_risk") {
     const last = row.actions.last;
     return last ? `At risk, action on ${last.topic} logged ${fmtDay(last.applied_at)}${move}` : `At risk, action logged${move}`;
   }
   return row.priority.reason.replaceAll(" · ", ", ");
+}
+
+/** The roster row's "Why first": only what its Status, Change and Action cells do not already say (a
+ * drop since a comparable paper, or 2+ chapters below 40%); "" for at risk with or without an action. */
+export function whyFirstExtra(row: RosterRow): string {
+  if (row.priority.tier === 2 && row.delta_pct !== null && row.previous) {
+    return `Down ${Math.abs(row.delta_pct).toFixed(1)} points since ${shortOf(row.previous)}`;
+  }
+  if (row.priority.tier === 3) return `${plural(row.very_weak_count, "chapter")} below ${VERY_WEAK_MASTERY}%`;
+  return "";
 }
 
 /** "Mock 08 (12 questions, 48 marks)" for a previous paper of a different kind. */

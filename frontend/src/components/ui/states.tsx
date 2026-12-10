@@ -1,6 +1,7 @@
 import { CircleX, LoaderCircle } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Disclosure } from "./disclosure";
 import { btn, panel } from "./styles";
 
 /**
@@ -65,12 +66,11 @@ export function ErrorState({
             </button>
           ) : null}
           {detail ? (
-            <details className="min-w-0 text-xs text-fg-muted">
-              <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-tag font-medium hover:text-heading sm:min-h-0">Details</summary>
+            <Disclosure summary="Details" className="text-xs text-fg-muted" summaryClassName="text-xs font-medium text-fg-muted">
               <pre className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-tag bg-sunken p-2 font-mono">
                 {detail}
               </pre>
-            </details>
+            </Disclosure>
           ) : null}
         </div>
       ) : null}

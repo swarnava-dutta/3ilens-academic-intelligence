@@ -44,7 +44,7 @@ IDs in another institution are treated as unknown. `faculty_count` counts staff 
 | `PATCH /api/branches/{id}` | `{ name?, city? }` | `BranchOut` |
 | `GET /api/staff` | `branch_id?`, `institution_id?` | `StaffOut[]` |
 | `POST /api/staff` | `{ name, email, role, branch_id, subjects }` | 201 `StaffOut`; 409 `staff_email_taken` |
-| `PATCH /api/staff/{id}` | `{ name?, role?, branch_id?, subjects? }` | `StaffOut` |
+| `PATCH /api/staff/{id}` | `{ name?, email?, role?, branch_id?, subjects? }` | `StaffOut`; 409 `staff_email_taken` |
 | `PATCH /api/batches/{id}` | Existing fields plus `branch_id?`, `faculty_id?`; null clears either link | `BatchOut` |
 
 `BranchOut = { id, name, city, batch_ids: int[], faculty_count, student_count }`.

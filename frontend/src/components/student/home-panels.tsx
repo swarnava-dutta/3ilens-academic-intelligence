@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 import {
   BookOpen,
   ChartColumn,
-  CircleCheck,
   LayoutGrid,
   Lightbulb,
   TrendingUp,
@@ -38,6 +37,7 @@ import {
   NEET_SECTIONS,
   RISK_LABEL,
   RISK_TONE,
+  STRONG,
   evidenceOf,
   outcomes,
   patternRows,
@@ -231,7 +231,7 @@ function topicColumns(full: boolean): DataTableColumn<TopicRow>[] {
   const cols: (DataTableColumn<TopicRow> | null)[] = [
     {
       key: "topic",
-      header: "Topic",
+      header: "Chapter",
       className: full ? "min-w-[9rem]" : "min-w-0",
       cell: (r) => (
         <>
@@ -261,7 +261,7 @@ function topicColumns(full: boolean): DataTableColumn<TopicRow>[] {
     { key: "accuracy", header: "Accuracy", label: "Accuracy", className: "min-w-[4.5rem]", cell: (r) => <AccuracyCell row={r} />, sortValue: full ? (r) => r.mastery : undefined },
     full ? {
       key: "confidence",
-      header: "Confidence in Assessment",
+      header: "Confidence in assessment",
       cell: (r) => {
         const e = evidenceOf(r.n);
         return (
@@ -302,6 +302,8 @@ export function TopicsPanel({
   }
   const rows = topicRows(result);
   const shown = full ? rows : rows.slice(0, 5);
+  // The strongest chapters the table leaves out, as one line (no separate Strengths card).
+  const strongest = full ? [] : strengthsOf(result).filter((t) => !shown.some((r) => r.subject === t.subject && r.topic === t.topic)).slice(0, 3);
   return (
     <Panel
       icon={ChartColumn}
@@ -323,19 +325,24 @@ export function TopicsPanel({
         empty={<p className="text-dense text-fg-muted">No chapter could be placed on this paper.</p>}
       />
       <Note action={!full && rows.length > shown.length ? <ViewChip view="topics">View all</ViewChip> : null}>
-        {full ? `${plural(rows.length, "chapter")} assessed.` : `Top ${shown.length} of ${plural(rows.length, "chapter")}.`}
+        {full ? `${plural(rows.length, "chapter")} assessed.` : `${shown.length} highest-weight of ${plural(rows.length, "chapter")}.`}
         {full ? " Weight is the chapter's average share of NEET marks." : ""}
       </Note>
+      {strongest.length ? (
+        <p className="mt-1 text-xs text-fg-muted">
+          Other chapters at {STRONG}% or more: {strongest.map((t) => `${t.topic} ${pct(t.mastery)}`).join(", ")}.
+        </p>
+      ) : null}
     </Panel>
   );
 }
 
-// ---------------------------------------------------------------- ROI matrix
+// ---------------------------------------------------------------- priority matrix (its own view)
 const CORNERS = { topLeft: "Quick wins", topRight: "Priority", bottomLeft: "Deprioritize", bottomRight: "Maintain" };
 
-export function RoiPanel({ result, pending, full = false, className }: { result: Result | null; pending: Pending; full?: boolean; className?: string }) {
+export function RoiPanel({ result, pending, className }: { result: Result | null; pending: Pending; className?: string }) {
   if (pending.blocked) return null;
-  const title = LABELS.priorities;
+  const title = LABELS.matrix;
   if (!result) {
     return (
       <Panel icon={LayoutGrid} title={title} className={className}>
@@ -348,13 +355,12 @@ export function RoiPanel({ result, pending, full = false, className }: { result:
   const rankOf = (t: (typeof plan.topics)[number]) => focusRank.get(`${t.subject}|${t.chapter ?? t.topic}`.toLowerCase()) ?? Infinity;
   // Infinity - Infinity is NaN (falsy): chapters outside the priorities fall through to return per hour.
   const ranked = [...plan.topics].sort((a, b) => rankOf(a) - rankOf(b) || b.roi - a.roi || a.mastery - b.mastery || a.topic.localeCompare(b.topic));
-  const shown = full ? ranked : ranked.slice(0, 5);
   const gap = (t: (typeof ranked)[number]) => Math.max(0, (t.target_mastery || 85) - t.mastery);
-  const maxX = Math.max(0, ...shown.map((t) => t.exam_marks));
+  const maxX = Math.max(0, ...ranked.map((t) => t.exam_marks));
   const xDomain: [number, number] = [0, Math.max(10, Math.ceil(maxX * 1.25))];
-  const yMax = Math.max(30, ...shown.map(gap));
-  const points: QuadrantPoint[] = shown.map((t, i) => ({ label: t.topic, x: t.exam_marks, y: gap(t), subject: t.subject, tag: i + 1 }));
-  const chart = shown.length ? (
+  const yMax = Math.max(30, ...ranked.map(gap));
+  const points: QuadrantPoint[] = ranked.map((t, i) => ({ label: t.topic, x: t.exam_marks, y: gap(t), subject: t.subject, tag: i + 1 }));
+  const chart = ranked.length ? (
     <Quadrant
       points={points}
       xLabel="Exam weight (average NEET marks)"
@@ -366,26 +372,16 @@ export function RoiPanel({ result, pending, full = false, className }: { result:
       xSplit={(xDomain[0] + xDomain[1]) / 2}
       ySplit={15}
       corners={CORNERS}
-      table={!full}
+      table={false}
     />
   ) : (
     <p className="text-dense text-fg-muted">No chapter on this paper needs a place in the plan.</p>
   );
-  if (!full) {
-    return (
-      <Panel icon={LayoutGrid} title={title} className={className}>
-        {chart}
-        <Note action={<ViewChip view="roi">Details</ViewChip>}>
-          {shown.length ? "Numbers are priority ranks." : null}
-        </Note>
-      </Panel>
-    );
-  }
   const columns: DataTableColumn<(typeof ranked)[number]>[] = [
     { key: "rank", header: "#", align: "right", cell: (t) => ranked.indexOf(t) + 1, sortValue: (t) => ranked.indexOf(t) },
     {
       key: "topic",
-      header: "Topic",
+      header: "Chapter",
       className: "min-w-[11rem]",
       cell: (t) => (
         <span className="flex min-w-0 items-start gap-1.5" title={`${t.subject}: ${t.topic}`}>
@@ -427,39 +423,6 @@ export function RoiPanel({ result, pending, full = false, className }: { result:
   );
 }
 
-// ---------------------------------------------------------------- strengths
-/** Strongest chapters only: the weak ones are ranked once, in Exam Priorities (and Up next). */
-export function StrengthsPanel({ result, pending, className }: { result: Result | null; pending: Pending; className?: string }) {
-  if (pending.blocked) return null;
-  if (!result) {
-    return (
-      <Panel icon={CircleCheck} title="Strengths" className={className}>
-        <Waiting pending={pending} text="Your strongest chapters show after a graded test." />
-      </Panel>
-    );
-  }
-  const items = strengthsOf(result).slice(0, 3);
-  return (
-    <Panel icon={CircleCheck} title="Strengths" className={className}>
-      {items.length ? (
-        <ul className="space-y-1">
-          {items.map((t) => (
-            <li key={`${t.subject}|${t.topic}`} className="flex items-baseline gap-1.5 text-dense leading-snug">
-              <span aria-hidden className="size-1.5 shrink-0 translate-y-[-1px] rounded-full bg-ok-500" />
-              <span className="min-w-0 line-clamp-2" title={`${t.topic} (${pct(t.mastery)})`}>
-                <span className="font-semibold text-heading">{t.topic}</span> <span className="text-fg-muted tabular-nums">({pct(t.mastery)})</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-dense text-fg-muted">No chapter at 70% yet.</p>
-      )}
-      <Note action={<ViewChip view="roi">{LABELS.priorities}</ViewChip>}>Chapters at 70% or more. Weaker chapters are ranked in</Note>
-    </Panel>
-  );
-}
-
 // ---------------------------------------------------------------- error pattern intelligence
 export function ErrorsPanel({ result, pending, full = false, className }: { result: Result | null; pending: Pending; full?: boolean; className?: string }) {
   if (pending.blocked) return null;
@@ -489,8 +452,8 @@ export function ErrorsPanel({ result, pending, full = false, className }: { resu
         { label: "Wrong", value: o.wrong, color: "wrong" },
         { label: "Blank", value: o.blank, color: "blank" },
       ]}
-      centre={{ value: String(o.lost), label: "Lost" }}
-      size={full ? 150 : 96}
+      centre={{ value: String(o.lost), label: "not scored" }}
+      size={full ? 150 : 112}
       legend
       label="Answers by outcome"
     />
@@ -502,7 +465,7 @@ export function ErrorsPanel({ result, pending, full = false, className }: { resu
         {donut}
         <DataTable dense stack="never" columns={columns} rows={rows} rowKey={(r) => r.key} caption="Answer patterns" className="mt-2.5" />
         <Note action={<ViewChip view="errors">Details</ViewChip>}>
-          {o.wrong} wrong / {o.blank} blank{accuracy !== null ? ` · right when answered ${accuracy}%` : ""}.
+          {accuracy !== null ? `Right when answered: ${accuracy}%.` : null}
         </Note>
       </Panel>
     );
@@ -556,8 +519,7 @@ export function ErrorsPanel({ result, pending, full = false, className }: { resu
         </ul>
       ) : null}
       <Note>
-        {o.wrong} wrong / {o.blank} blank of {plural(result.outcome_counts.total_questions, "question")}
-        {accuracy !== null ? ` · right when answered ${accuracy}%` : ""}.
+        {plural(result.outcome_counts.total_questions, "question")} on the paper{accuracy !== null ? ` · right when answered: ${accuracy}%` : ""}.
       </Note>
     </Panel>
   );
@@ -600,7 +562,7 @@ export function TrendPanel({ series, latest, previous, pending, className }: {
 // ---------------------------------------------------------------- key takeaways
 export function TakeawaysPanel({ result, pending, className }: { result: Result | null; pending: Pending; className?: string }) {
   if (pending.blocked) return null;
-  const title = "Key Takeaways";
+  const title = "Key takeaways";
   if (!result) {
     return (
       <Panel icon={Lightbulb} title={title} className={className}>

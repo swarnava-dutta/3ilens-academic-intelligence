@@ -106,6 +106,20 @@ export const tab =
   "aria-[current=page]:bg-tab-active aria-[current=page]:text-white aria-[current=page]:shadow-[inset_0_-3px_0_var(--color-tab-underline)] " +
   focusRing;
 
+/**
+ * "On this page" jump links, for anchors to sections that are all on screen (the report's sections).
+ * Use the tab grid (`tab`, `Tabs`) only when picking one hides the others. `jumpList` is the row
+ * (swipes sideways below 640 px); `jumpLink` a small pill, the section in view marked with a primary
+ * underline through aria-current="location" (or "true").
+ */
+export const jumpList = "flex flex-wrap gap-1.5 max-sm:-m-1.5 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:p-1.5";
+export const jumpLink =
+  "inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-tag border border-line bg-surface px-3 text-dense font-semibold text-fg-muted underline-offset-[5px] sm:min-h-9 " +
+  "transition-colors duration-150 ease-out hover:border-kpi-icon/50 hover:text-heading " +
+  "aria-[current=location]:text-heading aria-[current=location]:underline aria-[current=location]:decoration-primary aria-[current=location]:decoration-[3px] " +
+  "aria-[current=true]:text-heading aria-[current=true]:underline aria-[current=true]:decoration-primary aria-[current=true]:decoration-[3px] " +
+  focusRing;
+
 /** Inline text link with a soft underline and primary hover text. */
 export const link =
   "rounded-tag font-semibold text-heading underline decoration-kpi-icon/45 underline-offset-2 transition-colors duration-150 ease-out " +

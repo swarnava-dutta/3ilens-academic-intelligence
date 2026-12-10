@@ -3,19 +3,18 @@
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Users } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Users } from "lucide-react";
 import { ChartFrame, Dumbbell } from "@/components/charts";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { Tag } from "@/components/ui/tag";
-import { LinkButton } from "@/components/ui";
 import { pct1 } from "@/lib/format";
 import type { OwnerDashboard, OwnerProgressStudent } from "@/lib/types";
-import { nameLink } from "@/components/ui/styles";
+import { link, nameLink, tapTarget } from "@/components/ui/styles";
 import { ChangeText, Disclosure, signed1 } from "./owner-ui";
 import { TrendChart } from "./trend-chart";
 
-function MoverList({ title, rows, empty, note }: { title: string; rows: OwnerProgressStudent[]; empty: string; note?: string }) {
+function MoverList({ title, rows, empty }: { title: string; rows: OwnerProgressStudent[]; empty: string }) {
   const staff = useStaffRoutes();
   const [all, setAll] = useState(false);
   const id = "owner-movers-" + title.toLowerCase().replace(/\s+/g, "-");
@@ -51,15 +50,14 @@ function MoverList({ title, rows, empty, note }: { title: string; rows: OwnerPro
         </ol>
       )}
       {rows.length > 5 ? <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls={id}>{all ? "Show fewer" : `View all ${rows.length} students`}</Disclosure> : null}
-      {note ? <p className="mt-2 border-t border-line-soft pt-2 text-dense text-fg-muted">{note}</p> : null}
     </Panel>
   );
 }
 
 /**
  * Dashboard progress: the trend, one compact batch-progress panel (same students, previous vs latest
- * whole-class test), the biggest gains (and drops, when any), then links to the chapter and exam
- * behaviour detail in Cohort intelligence.
+ * whole-class test) and the biggest gains (and drops, when any). One link row under the heading opens
+ * the progress, chapter and exam behaviour detail in Cohort intelligence.
  */
 export function ProgressPanel({ data }: { data: OwnerDashboard }) {
   const staff = useStaffRoutes();
@@ -68,7 +66,17 @@ export function ProgressPanel({ data }: { data: OwnerDashboard }) {
     if (data.scope_branch_id != null) params.set("branch_id", String(data.scope_branch_id));
     return `${staff.cohort()}?${params}`;
   };
-  const heading = <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="progress-title" tabIndex={-1} className="text-lg font-bold text-heading">Progress</h2><LinkButton href={cohortHref("progress")} size="sm">Open in Cohort intelligence</LinkButton></div>;
+  const heading = (
+    <div>
+      <h2 id="progress-title" tabIndex={-1} className="text-lg font-bold text-heading">Progress</h2>
+      <nav aria-label="Open in Cohort intelligence" className="flex flex-wrap items-center gap-x-2 text-dense text-fg-muted">
+        Open in Cohort intelligence:
+        {[["progress", "Progress"], ["chapters", "Chapters"], ["behaviour", "Exam behaviour"]].map(([tab, label], i) => (
+          <span key={tab} className="inline-flex items-center gap-x-2">{i ? <span aria-hidden>·</span> : null}<Link href={cohortHref(tab)} className={`${link} ${tapTarget}`}>{label}</Link></span>
+        ))}
+      </nav>
+    </div>
+  );
   const progress = data.progress ?? null;
   const batches = data.batches ?? [];
   const withPairs = batches.flatMap((b) => (b.progress && b.progress.students > 0 ? [{ b, p: b.progress }] : []));
@@ -76,19 +84,16 @@ export function ProgressPanel({ data }: { data: OwnerDashboard }) {
   const movers = data.progress_students ?? [];
   const gains = movers.filter((m) => m.change > 0).sort((a, b) => b.change - a.change);
   const drops = movers.filter((m) => m.change <= -5).sort((a, b) => a.change - b.change);
-  const chapterAndExam = (
-    <nav aria-label="More in Cohort intelligence" className="flex flex-wrap gap-2">
-      <LinkButton href={cohortHref("chapters")} iconEnd={ArrowRight}>Chapter mastery in Cohort intelligence</LinkButton>
-      <LinkButton href={cohortHref("behaviour")} iconEnd={ArrowRight}>Exam behaviour in Cohort intelligence</LinkButton>
-    </nav>
-  );
+  // All branches: one trend line per branch (a branch's batches averaged per date); one branch: a line per batch.
+  const branchOf = data.scope_branch_id == null && (data.branches ?? []).length > 1
+    ? new Map(batches.map((b) => [b.batch.id, { id: b.batch.branch_id ?? 0, name: b.batch.branch_name ?? "No branch" }]))
+    : undefined;
 
   if (!progress) {
     return (
       <section id="owner-details" aria-labelledby="progress-title" className="scroll-mt-20 space-y-3">
         {heading}
-        <TrendChart trend={data.trend ?? []} />
-        {chapterAndExam}
+        <TrendChart trend={data.trend ?? []} groups={branchOf} />
       </section>
     );
   }
@@ -114,12 +119,12 @@ export function ProgressPanel({ data }: { data: OwnerDashboard }) {
   return (
     <section id="owner-details" aria-labelledby="progress-title" className="scroll-mt-20 space-y-3">
       {heading}
-      <TrendChart trend={data.trend ?? []} />
+      <TrendChart trend={data.trend ?? []} groups={branchOf} />
       <Panel title="Batch progress" icon={Users} description="Each re-tested student against the test they sat before on a comparable paper.">
       {progress.students > 0 ? (
         <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="font-semibold text-heading tabular-nums">{progress.students} re-tested · {signed1(progress.mean_change)} pts</span>
-          <Tag tone="ok">{progress.improved} up 5+</Tag><Tag tone="bad">{progress.declined} down 5+</Tag><Tag tone="neutral">{progress.steady} steady</Tag>
+          <Tag tone="ok">{progress.improved} up 5+</Tag><Tag tone={progress.declined ? "bad" : "neutral"}>{progress.declined} down 5+</Tag><Tag tone="neutral">{progress.steady} steady</Tag>
         </p>
       ) : null}
       {rows.length ? (
@@ -160,12 +165,10 @@ export function ProgressPanel({ data }: { data: OwnerDashboard }) {
 
       {movers.length ? (
         <>
-          <MoverList title="Biggest gains" rows={gains} empty="No student gained on their latest test." note={drops.length ? undefined : "No student dropped 5+ points."} />
+          <MoverList title="Biggest gains" rows={gains} empty="No student gained on their latest test." />
           {drops.length ? <MoverList title="Biggest drops" rows={drops} empty="" /> : null}
         </>
       ) : null}
-
-      {chapterAndExam}
     </section>
   );
 }

@@ -28,8 +28,9 @@ export function facultyToday(tests: TestSummary[], submissions: Submission[], ba
   };
 }
 
+// w-full: the Dashboard's phone rule turns every link inline-flex, which would shrink a tile to its text.
 const tile = (warn: boolean) => cn(
-  "flex min-h-11 h-full items-center gap-3 rounded-control border px-3 py-2.5 text-heading transition-colors duration-150 ease-out hover:bg-canvas",
+  "flex min-h-11 h-full w-full items-center gap-3 rounded-control border px-3 py-2.5 text-heading transition-colors duration-150 ease-out hover:bg-canvas",
   warn ? "border-panel-warn-border bg-panel-warn" : "border-line",
   focusRing,
 );

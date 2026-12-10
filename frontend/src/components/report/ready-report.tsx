@@ -1,6 +1,7 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
+import { LABELS } from "@/components/student/format";
 import Link from "next/link";
 import { BookOpen, ChartPie, Gauge, LayoutGrid, Lightbulb, Scale, ShieldCheck, Target } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -158,6 +159,9 @@ function ReportBody({
   const hasWeek = plan.weekly_calendar.some((d) => d.blocks.length);
   // Under 30 answers, minutes per chapter would be false precision (630 min from a 10-question drill).
   const thinWeek = (result.outcome_counts.attempted ?? 0) < 30;
+  // An incomplete attempt with that few answers: priorities, subjects and the target move into More
+  // details (no Do it now / Do it later from one-question evidence).
+  const sparse = thinWeek && isPartialCounts(result.outcome_counts);
   const chapters = focus?.level === "chapter";
 
   const what = chapters ? (focusRows === 1 ? "chapter" : "chapters") : focusRows === 1 ? "subject" : "subjects";
@@ -172,7 +176,7 @@ function ReportBody({
   const targetPanel = (
     <Panel
       icon={Gauge}
-      title="Score Against the Target"
+      title="Score against the target"
       description={
         result.score_band
           ? `Levels come from the score and from chapters: 2 or more chapters below 40% move a student down a level.${
@@ -191,7 +195,7 @@ function ReportBody({
     <Panel
       id="confidence"
       icon={ShieldCheck}
-      title="Confidence in Assessment"
+      title="Confidence in assessment"
       className={cn("print:break-inside-avoid", scrollMargin)}
     >
       <ConfidenceInAssessment result={result} hardToRead={hardToRead} />
@@ -246,11 +250,11 @@ function ReportBody({
         <div className="grid min-w-0 grid-cols-1 gap-3 max-[1100px]:contents">
           <div className="grid grid-cols-1 items-start gap-3 max-[1100px]:order-1 min-[701px]:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)] print:grid-cols-1">
             <div className="grid min-w-0 content-start gap-3">
-              <Panel
+              {sparse ? null : <Panel
                 id="focus"
                 icon={Target}
                 tone="plan"
-                title="Exam Priorities"
+                title={LABELS.priorities}
                 description={
                   !archived && area === "student"
                     ? [focusDescription, "Do it now starts a 10-question test from past NEET papers on that chapter."]
@@ -261,16 +265,16 @@ function ReportBody({
                 className={scrollMargin}
               >
                 <FocusList result={result} actions={!archived} keepWarm={!hasStrengths(result)} />
-              </Panel>
-              {teacher ? targetPanel : confidencePanel}
+              </Panel>}
+              {teacher && !sparse ? targetPanel : confidencePanel}
             </div>
             <div className="grid min-w-0 content-start gap-3">
-              <Panel id="why-lost" icon={ChartPie} title="Why Marks Were Lost" className={cn("print:break-inside-avoid", scrollMargin)}>
+              <Panel id="why-lost" icon={ChartPie} title="Why marks were lost" className={cn("print:break-inside-avoid", scrollMargin)}>
                 <MarksLost result={result} />
               </Panel>
-              {teacher ? confidencePanel : targetPanel}
+              {sparse ? null : teacher ? confidencePanel : targetPanel}
               {hasStrengths(result) ? (
-                <Panel icon={Scale} title="Strength Areas" className="print:break-inside-avoid">
+                <Panel icon={Scale} title="Strength areas" className="print:break-inside-avoid">
                   <Strengths result={result} />
                 </Panel>
               ) : null}
@@ -283,15 +287,17 @@ function ReportBody({
               className={cn("max-[1100px]:order-1 print:hidden", scrollMargin)}
             />
           )}
-          <Panel
-            id="subjects"
-            icon={BookOpen}
-            title="Marks by Subject"
-            description="Right, wrong and blank in each subject · what negative marking took"
-            className={cn("max-[1100px]:order-3", scrollMargin)}
-          >
-            <SubjectCards result={result} />
-          </Panel>
+          {sparse ? null : (
+            <Panel
+              id="subjects"
+              icon={BookOpen}
+              title="Marks by subject"
+              description="Right, wrong and blank in each subject · what negative marking took"
+              className={cn("max-[1100px]:order-3", scrollMargin)}
+            >
+              <SubjectCards result={result} />
+            </Panel>
+          )}
           <Panel
             id="questions"
             icon={LayoutGrid}
@@ -305,7 +311,7 @@ function ReportBody({
 
         {insights.length > 0 ? (
           <aside aria-label="Key takeaways" className="grid min-w-0 grid-cols-1 content-start items-start gap-3 self-start max-[1100px]:order-2 min-[1101px]:sticky min-[1101px]:top-4 print:static print:grid-cols-1">
-            <Panel id="takeaways" icon={Lightbulb} title="Key Takeaways" className={cn("print:break-inside-avoid", scrollMargin)}>
+            <Panel id="takeaways" icon={Lightbulb} title="Key takeaways" className={cn("print:break-inside-avoid", scrollMargin)}>
               <KeyInsights insights={insights} counts={result.outcome_counts} />
             </Panel>
           </aside>
@@ -313,8 +319,21 @@ function ReportBody({
       </div>
 
       {/* L2: folded details */}
-      <ReportSection id="more" title="More Details">
+      <ReportSection id="more" title="More details">
         <FoldGroup>
+          {sparse ? (
+            <>
+              <Fold id="focus" title={LABELS.priorities} teaser={`From ${result.outcome_counts.attempted ?? 0} answers: a rough guide, with no plan actions`}>
+                <FocusList result={result} actions={false} keepWarm={false} />
+              </Fold>
+              <Fold id="subjects" title="Marks by subject" teaser="Right, wrong and blank in each subject">
+                <SubjectCards result={result} />
+              </Fold>
+              <Fold id="more-target" title="Score against the target" teaser="Levels are set for complete papers">
+                <ScoreHero result={result} />
+              </Fold>
+            </>
+          ) : null}
           {teacher ? (
             <Fold
               id={FOLD.plan}
@@ -399,7 +418,7 @@ function ReportBody({
         </FoldGroup>
 
         {teacher ? (
-          <FoldGroup title="Teacher Tools" faculty>
+          <FoldGroup title="Teacher tools" faculty>
             <Fold id={FOLD.review} title="Check & release" teaser={reviewTeaser(release)} faculty>
               <ReviewRelease
                 result={result}

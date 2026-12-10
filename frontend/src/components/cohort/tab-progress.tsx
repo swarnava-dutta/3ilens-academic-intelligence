@@ -17,7 +17,7 @@ function BatchTrend({ cohort }: { cohort: Cohort }) {
   const scope = cohort.scope;
   if (!scope || scope.batch_id === null) {
     return (
-      <Panel icon={TrendingUp} title="The Batch Over Time">
+      <Panel icon={TrendingUp} title="The batch over time">
         <EmptyState title="Pick a batch to see its class average test by test." />
       </Panel>
     );
@@ -42,7 +42,7 @@ function BatchTrend({ cohort }: { cohort: Cohort }) {
   const notComparable = points.slice(1).filter((s) => s.comparable_previous === false).length;
   return (
     <Panel icon={TrendingUp}
-      title="Class Trend"
+      title="Class trend"
       action={points.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all tests"}</button> : null}
       description={
         notComparable
@@ -139,7 +139,7 @@ function Paired({ cohort }: { cohort: Cohort }) {
   if (!same.length && !other.length) return null;
   if (paired.paired < 3) {
     return (
-      <Panel icon={Users} title="Student Progress">
+      <Panel icon={Users} title="Student progress">
         <div className="space-y-2">
           {same.length ? (
             <p className="text-sm text-fg">
@@ -154,7 +154,7 @@ function Paired({ cohort }: { cohort: Cohort }) {
   }
   return (
     <Panel icon={Users}
-      title="Student Progress"
+      title="Student progress"
       action={same.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all students"}</button> : null}
       description={`${prevName} · ${now} · Mean change ${pts(paired.mean_change)}`}
     >
@@ -234,7 +234,7 @@ function Effect({ cohort, canLog }: { cohort: Cohort; canLog: boolean }) {
   const sign = (v: number | null | undefined) => (v === null || v === undefined ? "—" : pts(v));
   return (
     <Panel icon={ClipboardCheck}
-      title="Intervention Effect"
+      title="Intervention effect"
       description={
         data && data.records > 0
           ? `${plural(logged, "intervention")} logged · ${data.measured} reassessed · ${data.pending} awaiting evidence`

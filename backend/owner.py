@@ -676,7 +676,7 @@ def _signals(
             verb = "has" if n == 1 else "have"
             out.append(_signal(
                 "at_risk_unactioned", "act",
-                f"{n} of {total} {noun} {verb} no action logged since their latest test",
+                f"{n} of {total} {noun} {verb} no action yet since their latest test",
                 detail=detail, count=n, href="/students?urgency=at_risk", cta="All at-risk results on Students",
                 items=[
                     _item(s["student_name"], f"{s['batch_name']} · weakest: {s['weakest_topic']}" if s["weakest_topic"] else s["batch_name"],
@@ -686,8 +686,8 @@ def _signals(
             ))
         else:
             out.append(_signal(
-                "at_risk_actioned", "good", "Every at-risk student has an action since their latest test",
-                detail=f"{marking.plural(total, 'at-risk student')}, each with a logged action", count=total,
+                "at_risk_actioned", "good", "Every at-risk student has an intervention since their latest test",
+                detail=f"{marking.plural(total, 'at-risk student')}, each with a logged intervention", count=total,
             ))
 
     # S2 release backlog (per student, latest report)
@@ -695,7 +695,8 @@ def _signals(
     if awaiting:
         oldest = release.get("oldest_days")
         verb = "has" if awaiting == 1 else "have"
-        detail = f"Oldest waiting {_age(oldest)}"
+        # Per student only the latest report counts; the report count also has older ones a newer test superseded.
+        detail = f"{marking.plural(int(release.get('sheets_provisional') or awaiting), 'report')} awaiting release · Oldest waiting {_age(oldest)}"
         if release.get("oldest_test"):
             detail += f" · {release['oldest_test']}, {release['oldest_batch']}"
         out.append(_signal(

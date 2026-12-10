@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, RotateCw } from "lucide-react";
 import type { ButtonHTMLAttributes, ComponentProps, MouseEvent, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { renderIcon, type IconProp } from "./icon";
@@ -133,5 +133,23 @@ export function IconButton({ icon, label, touch = false, onInk = false, type = "
     >
       {renderIcon(icon)}
     </button>
+  );
+}
+
+/**
+ * The one Refresh control on staff pages: an icon button named "Refresh" (its tooltip may say more),
+ * placed in PageHeader `controls`. While `busy` the icon spins and clicks are ignored.
+ */
+export function RefreshButton({ onRefresh, busy = false, title, className }: { onRefresh: () => void; busy?: boolean; title?: string; className?: string }) {
+  return (
+    <IconButton
+      icon={<RotateCw className={cn("size-4 shrink-0", busy && "animate-spin motion-reduce:animate-none")} strokeWidth={1.75} aria-hidden />}
+      label="Refresh"
+      title={title ?? (busy ? "Refreshing" : "Refresh")}
+      aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
+      onClick={() => { if (!busy) onRefresh(); }}
+      className={className}
+    />
   );
 }

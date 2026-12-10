@@ -1,5 +1,5 @@
 export * from "./styles";
-export { Button, LinkButton, IconButton, type ButtonProps, type LinkButtonProps, type IconButtonProps } from "./button";
+export { Button, LinkButton, IconButton, RefreshButton, type ButtonProps, type LinkButtonProps, type IconButtonProps } from "./button";
 export { renderIcon, type IconProp } from "./icon";
 export { describedBy } from "./aria";
 export { Panel } from "./panel";
@@ -10,6 +10,7 @@ export { KpiBand, type KpiItem, type KpiChangeTone } from "./kpi-band";
 export { Stat, type StatChangeTone } from "./stat";
 export { Tabs, TabList, Tab, TabLabel, TabPanel, Segmented } from "./tabs";
 export { Tag } from "./tag";
+export { Disclosure, DisclosureButton } from "./disclosure";
 export { Notice, type NoticeTone } from "./notice";
 export { EmptyState, ErrorState, Skeleton, PanelSkeleton, BandSkeleton } from "./states";
 export { Dialog, ConfirmDialog } from "./dialog";

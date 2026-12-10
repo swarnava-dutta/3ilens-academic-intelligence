@@ -13,17 +13,20 @@ export const LABELS = {
   score: "Score",
   assessments: "Assessments",
   results: "My Results",
-  upload: "Upload a solved paper",
+  upload: "Add answer sheet",
   intake: "Intake & review",
   newTest: "New practice test",
   startTest: "Start test",
   plan: "Study Plan",
   pending: "Pending actions",
   trend: "Performance Trend",
-  exam: "Exam & Syllabus",
-  topics: "Topic Performance",
-  priorities: "Exam Priorities",
-  errors: "Error Intelligence",
+  exam: "Exam & syllabus",
+  topics: "Chapter performance",
+  /** The ranked P1-P5 chapter list (Up next, Study Plan, report); the quadrant chart is the matrix. */
+  priorities: "Exam priorities",
+  matrix: "Priority matrix",
+  errors: "Error intelligence",
+  studyTime: "Weekly study time",
 } as const;
 
 /** "27 Nov 2026" in India Standard Time; a bare YYYY-MM-DD is that calendar day. */
@@ -101,9 +104,9 @@ export function inFlight(sub: Pick<Submission, "status">): boolean {
   return sub.status === "PENDING" || sub.status === "PROCESSING";
 }
 
-/** A teacher's result the student cannot see yet: withheld, or marked and not released. */
-export function awaitingRelease(sub: Pick<Submission, "withheld" | "status" | "origin" | "release_status">): boolean {
-  return Boolean(sub.withheld) || (sub.status === "COMPLETED" && sub.origin !== "student" && sub.release_status !== "RELEASED");
+/** A result the student cannot see yet. The server sets `withheld` from each test's release policy. */
+export function awaitingRelease(sub: Pick<Submission, "withheld">): boolean {
+  return Boolean(sub.withheld);
 }
 
 /** What happens next for a sheet, in one plain sentence. */
@@ -149,8 +152,20 @@ export function reviewReasonText(reason: Submission["review_reason"]): string {
 // ---------------------------------------------------------------- test names
 /** A test's display name: the paper's name without the version suffix the key carries. */
 export function testName(name: string | null | undefined): string {
-  const text = (name ?? "").replace(/\s+/g, " ").trim().replace(/\s+v\d+$/i, "").replace(/(\w)-(?=\w)/g, "$1‑");
+  const text = (name ?? "").replace(/\s+/g, " ").trim().replace(/\s+v\d+(?:\.\d+)*$/i, "").replace(/(\w)-(?=\w)/g, "$1‑");
   return text || "Untitled test";
+}
+
+/** An online test's name with its "(test N)", as its key and My Results name it, so two "Mock test"s differ. */
+export function testTitle(title: string, id: number): string {
+  return title.includes(`(test ${id})`) ? testName(title) : `${testName(title)} (test ${id})`;
+}
+
+/** Key id -> the paper's name, from the test list and the graded history (never the key's version code). */
+export function paperNames(tests: { rubric_id: number; name: string }[], history: HistoryEntry[]): Map<number, string> {
+  const names = new Map(tests.map((t) => [t.rubric_id, testName(t.name)]));
+  for (const h of history) if (h.rubric_id != null) names.set(h.rubric_id, testName(h.rubric_name));
+  return names;
 }
 
 /** The paper a sheet was graded against: the history entry's name, else the uploaded file's name. */

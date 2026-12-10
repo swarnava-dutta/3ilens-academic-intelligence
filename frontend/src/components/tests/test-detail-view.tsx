@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { BadgeCheck, Check, Download, FilePen, KeyRound, Layers, ListOrdered, MonitorPlay, Send, Timer, Users } from "lucide-react";
+import { BadgeCheck, Check, Download, FilePen, KeyRound, ListOrdered, MonitorPlay, Send, Timer, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -46,6 +46,8 @@ import {
   OBJECTIVE_LABEL,
   assignmentTargetLabel,
   assignmentTargetTitle,
+  daysUntil,
+  dueText,
   fmtDate,
   letter,
   minutes,
@@ -153,10 +155,9 @@ export function TestDetailView() {
     ? `${sections[0][1].length} each · ${sections.map(([name]) => subjectLabels[name] ?? name).join(", ")}`
     : sections.map(([name, indices]) => `${subjectLabels[name] ?? name} ${indices.length}`).join(" · ");
   const assigned = assignments.data ?? null;
-  const submitted = assigned?.reduce((sum, a) => sum + (a.submitted ?? 0), 0) ?? 0;
-  const eligible = assigned && assigned.every((a) => a.eligible != null || a.target === "students")
-    ? assigned.reduce((sum, a) => sum + (a.eligible ?? a.student_emails?.length ?? 0), 0)
-    : null;
+  // The next deadline (progress is in the Assignments table); once all have passed, the latest one.
+  const dues = (assigned ?? []).map((a) => a.due_date).sort();
+  const nextDue = dues.find((d) => daysUntil(d) >= 0) ?? dues.at(-1);
   const approved = t.status === "approved";
   return (
     <div className="min-w-0 space-y-4">
@@ -181,14 +182,9 @@ export function TestDetailView() {
           { label: "Questions", value: t.total, caption: subjectSplit || "No questions", icon: ListOrdered },
           { label: "Duration", value: minutes(t.duration_min), caption: `Marking +4 · ${MINUS}1 · 0`, icon: Timer },
           {
-            label: "Sections",
-            value: sections.length,
-            icon: Layers,
-          },
-          {
             label: "Assignments",
             value: assigned ? assigned.length : "—",
-            caption: !assigned ? (assignments.loading ? "Loading" : "Not available") : assigned.length ? eligible !== null ? `${submitted} of ${eligible} submitted` : `${submitted} submitted` : approved ? "Not assigned yet" : "Approve to assign",
+            caption: !assigned ? (assignments.loading ? "Loading" : "Not available") : nextDue ? dueText(nextDue) : approved ? "Not assigned yet" : "Approve to assign",
             captionTone: assigned && !assigned.length && !approved ? "warn" : "neutral",
             icon: Send,
           },

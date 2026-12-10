@@ -25,6 +25,7 @@ import { DetailTag as Pill } from "./analytics/shared";
 import { DetailDisclosure, DetailItems, DetailPanel } from "./analytics/shared";
 import { DetailPanel as FoldSection } from "./analytics/shared";
 import { subjectFill } from "./summary/focus-list";
+import { LABELS } from "@/components/student/format";
 
 type Order = "observed" | "roi";
 
@@ -721,7 +722,7 @@ export function RoiLab({ result }: { result: Result }) {
   return (
     <FoldSection
       id="roi-lab"
-      title="Exam Priorities"
+      title={LABELS.priorities}
       description="Explore topic priorities · Adjust days and weekly hours"
       action={<Pill tone="info">Illustrative</Pill>}
     >

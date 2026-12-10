@@ -47,7 +47,7 @@ export function RankingCard({ ranking, mixed }: { ranking: RankingRow[]; mixed: 
   const bottom = split ? rows.slice(-EDGE) : [];
 
   return (
-    <Panel icon={Users} titleId="cohort-ranking-title" title="Class Ranking"
+    <Panel icon={Users} titleId="cohort-ranking-title" title="Class ranking"
       description={mixed ? "Observed percentage · Different papers" : `${plural(rows.length, "completed student")} · Observed score`}
       action={rows.length > EDGE ? <div className="flex flex-wrap gap-2">
         <button type="button" aria-expanded={showAll} onClick={() => { setEdgeOnly(false); setShowAll((v) => !v); }} className={TOGGLE}>{showAll ? "Show fewer" : "View all"}</button>
@@ -109,7 +109,7 @@ export function AtRiskCard({ rows }: { rows: AtRiskRow[] }) {
   const list = rows ?? [];
   const shown = showAll ? list : list.slice(0, EDGE);
   return (
-    <Panel icon={TriangleAlert} titleId="cohort-atrisk-title" title="At-risk Students"
+    <Panel icon={TriangleAlert} titleId="cohort-atrisk-title" title="At-risk students"
       description={list.length ? `${plural(list.length, "student")} · Below 55% or several weak topics` : "Nobody is at risk in this view"}
       action={list.length > EDGE ? <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className={TOGGLE}>{showAll ? "Show fewer" : "View all"}</button> : null}>
 

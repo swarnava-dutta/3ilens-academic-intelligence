@@ -39,11 +39,12 @@ export function actionMeta(a: PlanAction): string {
   return [...actionContext(a), when].filter(Boolean).join(", ");
 }
 
-function actionContext(a: PlanAction): (string | null | undefined)[] {
+/** `from` ("From <test>, <date>") replaces the stored priority: that ranking belongs to the earlier report. */
+function actionContext(a: PlanAction, from?: string | null): (string | null | undefined)[] {
   // Older actions have no stored priority or estimate: say nothing rather than show a default as if set.
   const priority = a.priority ? `${a.priority[0].toUpperCase()}${a.priority.slice(1)} priority` : null;
   const estimate = a.estimate_min ? `about ${a.estimate_min} min` : null;
-  return [KIND_LABEL[a.kind], a.chapter ?? a.subject, priority, estimate];
+  return [KIND_LABEL[a.kind], a.chapter ?? a.subject, from ?? priority, estimate];
 }
 
 /** Days with more than three hours of estimated pending work. Estimates are planning aids. */
@@ -91,7 +92,7 @@ export function usePlanActions(studentKey: string, withDone: boolean) {
   return state;
 }
 
-function ActionDetails({ a }: { a: PlanAction }) {
+function ActionDetails({ a, from }: { a: PlanAction; from?: string | null }) {
   return (
     <details className="mt-1">
       <summary className={cn("min-h-11 cursor-pointer rounded-control py-3 text-xs font-medium text-heading sm:min-h-0 sm:py-0", focusRing)}>
@@ -100,7 +101,7 @@ function ActionDetails({ a }: { a: PlanAction }) {
       <div className="space-y-1 pb-1">
         <p className="break-words whitespace-pre-wrap text-dense text-fg">{a.title}</p>
         <p className="text-xs text-fg-muted">
-          {actionContext(a).filter(Boolean).join(" · ")}{" · "}
+          {actionContext(a, from).filter(Boolean).join(" · ")}{" · "}
           {a.due_date ? <>planned for <time dateTime={a.due_date} className="whitespace-nowrap">{fmtDate(a.due_date)}</time></> : "no date set"}
         </p>
         {a.reason ? <p className="break-words whitespace-pre-wrap text-dense text-fg-muted">Why later: {a.reason}</p> : null}
@@ -109,15 +110,15 @@ function ActionDetails({ a }: { a: PlanAction }) {
   );
 }
 
-function ActionItem({ a, studentKey, readOnly }: { a: PlanAction; studentKey: string; readOnly: boolean }) {
+function ActionItem({ a, studentKey, readOnly, from }: { a: PlanAction; studentKey: string; readOnly: boolean; from?: string | null }) {
   return (
     <li className="min-w-0 py-3 first:pt-0 last:pb-0">
       <p title={a.title} className="line-clamp-2 break-words text-sm font-medium text-heading">{a.title}</p>
       <p className="mt-0.5 text-xs text-fg-muted">
-        {actionContext(a).filter(Boolean).join(" · ")}{" · "}
+        {actionContext(a, from).filter(Boolean).join(" · ")}{" · "}
         {a.due_date ? <>planned for <time dateTime={a.due_date} className="whitespace-nowrap">{fmtDate(a.due_date)}</time></> : "no date set"}
       </p>
-      <ActionDetails a={a} />
+      <ActionDetails a={a} from={from} />
       {readOnly ? null : <PlanActionButtons studentKey={studentKey} action={a} className="mt-1" />}
     </li>
   );
@@ -178,6 +179,8 @@ export function PendingActions({
   compact = false,
   note = false,
   summary = false,
+  excludeIds,
+  sourceOf,
 }: {
   studentKey: string;
   panel?: boolean;
@@ -191,6 +194,10 @@ export function PendingActions({
   note?: boolean;
   /** Reports link to the canonical Study Plan instead of repeating its action list. */
   summary?: boolean;
+  /** Pending actions shown elsewhere on the page (a Study Plan priority row): left out here. */
+  excludeIds?: number[];
+  /** "From <test>, <date>" for an action kept from another report, else null. */
+  sourceOf?: (a: PlanAction) => string | null;
 }) {
   const { data, error, loading, reload } = usePlanActions(studentKey, showCompleted);
   const [today] = useState(todayIst);
@@ -203,10 +210,12 @@ export function PendingActions({
     </p>
   );
 
-  const empty = data !== null && data.pending.length === 0 && data.done.length === 0;
+  const pending = (data?.pending ?? []).filter((a) => !excludeIds?.includes(a.id));
+  const elsewhere = (data?.pending.length ?? 0) - pending.length;
+  const empty = data !== null && pending.length === 0 && data.done.length === 0;
   if (hideWhenEmpty && empty) return null;
 
-  const groups = BUCKETS.map((b) => ({ ...b, items: (data?.pending ?? []).filter((a) => bucketOf(a, today) === b.key) }));
+  const groups = BUCKETS.map((b) => ({ ...b, items: pending.filter((a) => bucketOf(a, today) === b.key) }));
   const overdue = groups[0].items.length;
   let body;
   if (!data && loading) {
@@ -228,6 +237,8 @@ export function PendingActions({
         detail={errorMessage(error)}
       />
     );
+  } else if (empty && elsewhere) {
+    body = <p className="text-dense text-fg-muted">Nothing else is pending. Planned priorities show their date on the plan.</p>;
   } else if (empty) {
     body = (
       <EmptyState
@@ -256,14 +267,14 @@ export function PendingActions({
               ))}
               <ul className="mt-2 divide-y divide-border-soft">
                 {g.items.map((a) => (
-                  <ActionItem key={a.id} a={a} studentKey={studentKey} readOnly={readOnly} />
+                  <ActionItem key={a.id} a={a} studentKey={studentKey} readOnly={readOnly} from={sourceOf?.(a)} />
                 ))}
               </ul>
             </section>
           ) : null,
         )}
-        {data.pending.length === 0 ? (
-          <p className="text-dense text-fg-muted">Nothing is pending.</p>
+        {pending.length === 0 ? (
+          <p className="text-dense text-fg-muted">{elsewhere ? "Nothing else is pending." : "Nothing is pending."}</p>
         ) : note && !readOnly ? (
           <p className="text-xs text-fg-muted">
             Do it now opens a 10-question test; submitting it completes the action.
@@ -284,8 +295,8 @@ export function PendingActions({
     );
   }
 
-  const description = data?.pending.length
-    ? `${plural(data.pending.length, "action")} by date${overdue ? `, ${overdue} from an earlier day` : ""}.`
+  const description = pending.length
+    ? `${plural(pending.length, "action")} by date${overdue ? `, ${overdue} from an earlier day` : ""}.`
     : "Actions kept for later, by date.";
   if (!panel) return <div className={className}>{body}</div>;
   return (

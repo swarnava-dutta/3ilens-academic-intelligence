@@ -1,13 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Building2, ChevronRight, ClipboardList, GraduationCap, RotateCw } from "lucide-react";
+import { Building2, ClipboardList, GraduationCap } from "lucide-react";
 import { useSession } from "@/components/shell/session-context";
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { Button, LinkButton, Notice, PageHeader, Panel, Select, TabLabel, focusRing, tab as tabCls, tabList } from "@/components/ui";
-import { cn } from "@/lib/utils";
+import { Button, Disclosure, LinkButton, Notice, PageHeader, Panel, RefreshButton, Select, jumpLink, jumpList } from "@/components/ui";
 import { BandSkeleton, EmptyState, PanelSkeleton, Skeleton } from "@/components/ui/states";
 import { getOwnerDashboard } from "@/lib/api";
 import { useAsync } from "@/lib/use-async";
@@ -25,11 +23,11 @@ import { clockText, periodText } from "./owner-ui";
 import type { OwnerTab } from "./owner-tabs";
 import { ErrorNote } from "./states";
 
-/** Governance & renewal sections: the URL tab that opens each one, its anchor and its label. */
+/** Governance & renewal: one scrolling page; these jump links reach each section. */
 const SECTIONS = [
-  { tab: "governance", anchor: "evidence", label: "Pilot evidence" },
-  { tab: "interventions", anchor: "interventions", label: "Intervention effectiveness" },
-  { tab: "cost", anchor: "cost", label: "Cost & speed" },
+  { anchor: "evidence", label: "Pilot evidence" },
+  { anchor: "interventions", label: "Intervention effectiveness" },
+  { anchor: "cost", label: "Cost & speed" },
 ] as const;
 
 export function OwnerSkeleton() {
@@ -110,14 +108,7 @@ export function OwnerDashboard() {
   const signals = data.signals ?? [];
   const scopeQuery = branchId === null ? "" : `?branch_id=${branchId}`;
   const effectBatch = data.batches.some((b) => b.batch.id === effectBatchId) ? effectBatchId : branchId === null ? null : data.batches[0]?.batch.id ?? null;
-  const atRisk = (data.at_risk_students ?? []).filter((s) => effectBatch === null || s.batch_id === effectBatch);
   const defaultBatch = [...data.batches].sort((a, b) => (b.at_risk_unactioned ?? 0) - (a.at_risk_unactioned ?? 0))[0]?.batch.id ?? null;
-  const section = currentTab === "cost" ? "cost" : currentTab === "interventions" || currentTab === "whatif" ? "interventions" : "governance";
-  const sectionHref = (tab: string, anchor: string) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", tab);
-    return `${pathname}?${params}#${anchor}`;
-  };
 
   return (
     <div className="min-w-0 space-y-3">
@@ -125,7 +116,7 @@ export function OwnerDashboard() {
         title={governance ? "Governance & renewal" : "Dashboard"}
         description={`${user.institutionLabel} · ${period}${selected ? ` · ${selected.name}, ${selected.city}` : ""}`}
         controls={<>
-          <Button icon={RotateCw} onClick={() => void reload()} busy={loading}>Refresh</Button>
+          <RefreshButton onRefresh={() => void reload()} busy={loading} />
           <span aria-live="polite" className="sr-only">{loading ? "Refreshing" : `Updated ${clockText(data.generated_at)}`}</span>
         </>}
       />
@@ -133,16 +124,12 @@ export function OwnerDashboard() {
       {!governance && data.is_demo ? <Notice>Synthetic sample records · {data.demo_count} of {data.totals.submissions} sheets are demo data.</Notice> : null}
       {governance ? (
         <>
-          <nav aria-label="Review sections" className={cn(tabList, "grid-cols-3")}>
-            {SECTIONS.map((s) => (
-              <Link key={s.tab} href={sectionHref(s.tab, s.anchor)} aria-current={section === s.tab ? "page" : undefined} className={tabCls}>
-                <TabLabel>{s.label}</TabLabel>
-              </Link>
-            ))}
+          <nav aria-label="On this page" className={jumpList}>
+            {SECTIONS.map((s) => <a key={s.anchor} href={`#${s.anchor}`} className={jumpLink}>{s.label}</a>)}
           </nav>
           <GovernanceSummary data={data} />
           <section id="interventions" aria-label="Intervention effectiveness" className="scroll-mt-20 space-y-3">
-            {branchId === null || effectBatch !== null ? <EffectivenessCard key={branchId ?? "all"} institutionId={instId} batchId={effectBatch} variant="owner" atRiskFollowThrough={{ actioned: atRisk.filter((s) => s.actioned).length, total: atRisk.length }} filter={
+            {branchId === null || effectBatch !== null ? <EffectivenessCard key={branchId ?? "all"} institutionId={instId} batchId={effectBatch} variant="owner" filter={
               <label className="flex items-center gap-2 text-dense font-semibold text-heading">
                 Batch
                 <Select value={effectBatch ?? ""} onChange={(e) => setEffectBatchId(parseBranchId(e.target.value))} className="w-48 max-w-full">
@@ -151,13 +138,9 @@ export function OwnerDashboard() {
                 </Select>
               </label>
             } /> : <Notice>No batches in this branch yet.</Notice>}
-            <details onToggle={(e) => { if (e.currentTarget.open) setScenarioOpened(true); }} className="group rounded-panel border border-line bg-surface p-3">
-              <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control text-sm font-semibold text-heading [&::-webkit-details-marker]:hidden", focusRing)}>
-                <ChevronRight className="size-4 shrink-0 transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" strokeWidth={1.75} aria-hidden />
-                Explore an intervention scenario
-              </summary>
+            <Disclosure summary="Explore an intervention scenario" onToggle={(open) => { if (open) setScenarioOpened(true); }} className="rounded-panel border border-line bg-surface p-3">
               {scenarioOpened && (branchId === null || data.batches.length > 0) ? <WhatIfSimulator key={branchId ?? "all"} institutionId={instId} defaultBatchId={defaultBatch} calibration={data.interventions} allowedBatchIds={branchId === null ? undefined : data.batches.map((b) => b.batch.id)} /> : null}
-            </details>
+            </Disclosure>
           </section>
           <CostPanel data={data} />
         </>

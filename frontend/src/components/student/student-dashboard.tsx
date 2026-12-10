@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Clock, Crosshair, Gauge, LayoutGrid, Rocket, TriangleAlert, X } from "lucide-react";
+import { Clock, Crosshair, Gauge, LayoutGrid, TriangleAlert, X } from "lucide-react";
 import { fmt1 } from "@/components/plan/plan-parts";
+import { useUnseenReports } from "@/components/shell/report-alerts";
 import { useSession } from "@/components/shell/session-context";
 import {
   BandSkeleton,
@@ -29,13 +30,12 @@ import type { HistoryEntry, Result, Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { assessConfidence, type Confidence } from "./confidence";
 import { DuePanel } from "./due-panel";
-import { LABELS, fmtDate, isOpen, marks, papersOnly, pct, testName, todayIst } from "./format";
+import { LABELS, awaitingRelease, fmtDate, isOpen, marks, papersOnly, pct, testName, todayIst } from "./format";
 import { BAND_TONE, CRITICAL, VIEWS, bandOf, partOfDay, trendSeries, viewOf, type HomeView } from "./home-data";
 import {
   ErrorsPanel,
   ExamPanel,
   RoiPanel,
-  StrengthsPanel,
   TakeawaysPanel,
   TopicsPanel,
   TrendPanel,
@@ -48,10 +48,12 @@ import { useAssignments, useLatestReport, useMe, useSheets, useStudentActions, u
 
 function ReportNotices({ sheets, history, studentKey }: { sheets: Submission[]; history: HistoryEntry[]; studentKey: string | null }) {
   const [dismissed, setDismissed] = useState<Set<number>>(() => studentKey ? seenReports(studentKey) : new Set());
+  // More than one new report: point to My Results (which tags them "New") instead of naming the newest.
+  const unseen = useUnseenReports();
   const ready = sheets
-    .filter((sheet) => sheet.status === "COMPLETED" && !sheet.withheld && !dismissed.has(sheet.id))
+    .filter((sheet) => sheet.status === "COMPLETED" && !awaitingRelease(sheet) && !dismissed.has(sheet.id))
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
-  const waiting = sheets.filter((sheet) => sheet.withheld).length;
+  const waiting = sheets.filter(awaitingRelease).length;
   // Only the newest is named, so opening or dismissing it clears the older unseen ones too.
   function dismissAll() {
     if (studentKey) ready.forEach((sheet) => markReportSeen(studentKey, sheet.id));
@@ -70,16 +72,26 @@ function ReportNotices({ sheets, history, studentKey }: { sheets: Submission[]; 
       className="max-sm:[&>div:last-child]:basis-full"
       action={
         <span className="flex max-w-full flex-wrap items-center gap-2">
-          <LinkButton href={routes.student.report(latest.id)} size="sm" variant="secondary" onClick={dismissAll}>
-            Open report
-          </LinkButton>
+          {unseen > 1 ? (
+            <LinkButton href={routes.student.reports} size="sm" variant="secondary">
+              Open {LABELS.results}
+            </LinkButton>
+          ) : (
+            <LinkButton href={routes.student.report(latest.id)} size="sm" variant="secondary" onClick={dismissAll}>
+              Open report
+            </LinkButton>
+          )}
           <IconButton icon={X} label="Dismiss report notice" onClick={dismissAll} />
         </span>
       }
     >
-      <p className="line-clamp-1" title={`New report ready: ${name}`}>
-        New report ready: <span className="font-semibold text-heading">{name}</span>
-      </p>
+      {unseen > 1 ? (
+        <p className="line-clamp-1 font-semibold text-heading">{unseen} new reports ready</p>
+      ) : (
+        <p className="line-clamp-1" title={`New report ready: ${name}`}>
+          New report ready: <span className="font-semibold text-heading">{name}</span>
+        </p>
+      )}
       {waitingText ? <p className="mt-0.5 text-xs text-fg-muted">{waitingText}</p> : null}
     </Notice>
   );
@@ -129,13 +141,14 @@ function summaryItems(result: Result, confidence: Confidence | null | undefined)
   const plan = result.study_plan;
   const band = bandOf(result);
   const limited = confidence?.level === "Limited";
-  const critical = result.topic_mastery.filter((t) => t.n > 0 && t.mastery < CRITICAL).length;
+  const assessed = result.topic_mastery.filter((t) => t.n > 0);
+  const critical = assessed.filter((t) => t.mastery < CRITICAL).length;
+  // The ranked chapters are Up next's list (and the Study Plan's count), so no tile repeats them here.
   return [
     { label: LABELS.score, value: marks(result.submission.total_score), unit: <span className="inline-block align-middle text-xs leading-tight">/{marks(result.submission.total_marks)}<span className="block">· {pct(result.percentage)}</span></span>, caption: "Latest complete paper", icon: Crosshair, href: routes.student.report(result.submission.id) },
-    { label: "Exam Readiness", value: <Tag tone={limited ? "warn" : BAND_TONE[band.key]}>{limited ? "Limited evidence" : band.label}</Tag>, caption: limited ? "Take a full test to assess" : confidence ? `Confidence: ${confidence.level}` : "Based on your assessed chapters", icon: Gauge, href: `${routes.student.progress}#confidence` },
-    { label: LABELS.priorities, value: result.focus_topics?.rows.length ?? 0, unit: "topics", caption: "Ranked by marks you can gain", icon: Rocket, href: viewHref("roi") },
-    { label: "Critical Risk Areas", value: critical, unit: "topics", caption: `Mastery below ${CRITICAL}%`, captionTone: critical ? "bad" : "ok", icon: TriangleAlert, href: viewHref("topics") },
-    { label: "Study Allocation", value: fmt1(plan.study_hours), unit: "hrs", caption: "Priority-adjusted weekly plan", icon: Clock, href: routes.student.plan },
+    { label: "Exam readiness", value: <Tag tone={limited ? "warn" : BAND_TONE[band.key]}>{limited ? "Limited evidence" : band.label}</Tag>, caption: confidence ? limited ? confidence.next : `${confidence.level} confidence · ${confidence.short}` : "Based on your assessed chapters", icon: Gauge, href: `${routes.student.progress}#confidence` },
+    { label: `Chapters below ${CRITICAL}%`, value: critical, caption: `of ${assessed.length} assessed`, icon: TriangleAlert, href: viewHref("topics") },
+    { label: LABELS.studyTime, value: fmt1(plan.study_hours), unit: "h", caption: "Priority-adjusted weekly plan", icon: Clock, href: routes.student.plan },
   ];
 }
 
@@ -243,19 +256,17 @@ function Home() {
         <div className="space-y-3">
           {view === "exam" ? <ExamPanel result={result} matrix={matrix} matrixPending={matrixPending} history={all} pending={pending} /> : null}
           {view === "topics" ? <TopicsPanel result={result} matrix={matrix} matrixPending={matrixPending} history={all} pending={pending} full /> : null}
-          {view === "roi" ? <RoiPanel result={result} pending={pending} full /> : null}
+          {view === "roi" ? <RoiPanel result={result} pending={pending} /> : null}
           {view === "errors" ? <ErrorsPanel result={result} pending={pending} full /> : null}
         </div>
       ) : (
         <div className="grid items-start gap-3 max-[1100px]:contents min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(205px,20%)]">
           <aside aria-label="Up next" className="order-[-1] min-w-0 min-[1101px]:order-2">{upNext}</aside>
-          <div className="grid min-w-0 gap-3 min-[701px]:grid-cols-2 min-[1101px]:order-1 min-[1101px]:grid-cols-3">
+          <div className="grid min-w-0 items-start gap-3 min-[701px]:grid-cols-2 min-[1101px]:order-1">
             <TopicsPanel result={result} matrix={matrix} matrixPending={matrixPending} history={all} pending={pending} />
-            <RoiPanel result={result} pending={pending} />
-            <StrengthsPanel result={result} pending={pending} />
             <ErrorsPanel result={result} pending={pending} />
-            <TrendPanel series={series} latest={latest} previous={previous} graded={papersOnly(all).length} pending={pending} />
             <TakeawaysPanel result={result} pending={pending} />
+            <TrendPanel series={series} latest={latest} previous={previous} graded={papersOnly(all).length} pending={pending} />
           </div>
         </div>
       )}

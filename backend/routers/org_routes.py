@@ -137,8 +137,12 @@ def update_staff(staff_id: int, body: StaffPatchInput, db: DbSession,
         if value is None and key != "branch_id":
             raise ApiError(422, f"{key} cannot be null.", "invalid_request")
         setattr(row, key, value)
-    if "name" in body.model_fields_set:
-        db.execute(update(Batch).where(Batch.institution_id == institution.id, Batch.faculty_id == row.id)
-                   .values(faculty_lead=row.name))
-    db.commit()
+    try:
+        if "name" in body.model_fields_set:
+            db.execute(update(Batch).where(Batch.institution_id == institution.id, Batch.faculty_id == row.id)
+                       .values(faculty_lead=row.name))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise ApiError(409, "This email is already used by staff in this institution.", "staff_email_taken") from None
     return _staff_out(db, row)

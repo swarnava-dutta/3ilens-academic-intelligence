@@ -151,7 +151,7 @@ function WrittenErrors({ cohort }: { cohort: Cohort }) {
   if (!list.length) return null;
   return (
     <Panel icon={FileSearch}
-      title="Written Answer Gaps"
+      title="Written answer gaps"
       description={`${plural(byQuestion.length, "question")} · Graded answer evidence`}
       action={
         <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>
@@ -279,7 +279,7 @@ export function QuestionsTab({
 
   return (
     <div className="space-y-4">
-      <Panel icon={SlidersHorizontal} title="Question Filters" bodyClassName="demo-filters flex min-w-0 flex-col gap-3 min-[701px]:flex-row min-[701px]:flex-wrap min-[701px]:items-end min-[701px]:justify-between [&_select]:bg-control">
+      <Panel icon={SlidersHorizontal} title="Question filters" bodyClassName="demo-filters flex min-w-0 flex-col gap-3 min-[701px]:flex-row min-[701px]:flex-wrap min-[701px]:items-end min-[701px]:justify-between [&_select]:bg-control">
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor="question-chapter" className={labelCls}>Chapter</label>
           <select id="question-chapter" value={chapter} className={cn(field, "max-w-full sm:max-w-72")}
@@ -336,7 +336,7 @@ export function QuestionsTab({
       </Panel>
 
       <Panel icon={CircleHelp}
-        title="Question Analysis"
+        title="Question analysis"
         description={`${plural(rows.length, "question")} of ${items.length} · ${filter === "negatives" ? "Most marks lost first" : "Hardest first"}`}
         flush
         bodyClassName="max-w-full overflow-x-auto"

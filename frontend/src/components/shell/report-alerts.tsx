@@ -17,11 +17,31 @@ const isReady = (sheet: Submission) => sheet.status === "COMPLETED" && !sheet.wi
 const OWN_TOASTS = /^\/student\/(intake|upload|tests\/[^/]+\/upload)\/?$/;
 
 const UnseenReports = createContext(0);
+const NewSince = createContext<string | null>(null);
+/** Start of the window the badge counts; each visit to My Results moves it to now. */
 const SINCE_KEY = "3ilens:reports-since:";
+/** The window as it was when the student last arrived on My Results: that visit's "New" rows. */
+const VISIT_KEY = "3ilens:reports-new-since:";
 
-/** Released reports the student has not opened or dismissed yet (0 outside the student area). */
+/** Released reports the student has not opened since their last visit to My Results (0 outside the student area). */
 export function useUnseenReports(): number {
   return useContext(UnseenReports);
+}
+
+/**
+ * For My Results: ready reports updated after this ISO time and not opened yet (seenReports) are the
+ * ones the badge counted before this visit, so they carry a "New" tag. Null elsewhere and on a first visit.
+ */
+export function useNewReportsSince(): string | null {
+  return useContext(NewSince);
+}
+
+function stored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null; // Storage may be unavailable in a private window: no badge then.
+  }
 }
 
 function subscribe(onChange: () => void) {
@@ -44,30 +64,33 @@ export function ReportAlerts({ children }: { children: ReactNode }) {
   // The report on screen counts as opened: its page marks it seen once it loads.
   const viewing = Number(/^\/student\/reports\/(\d+)/.exec(pathname)?.[1] ?? NaN);
 
-  // The badge counts reports that became ready after this device first opened the student area, so a
-  // returning student on a new device does not see every old report as new.
+  // The badge counts reports that became ready after this device first opened the student area (so a
+  // returning student on a new device does not see every old report as new), and clears on each visit
+  // to My Results. Opened reports stay tracked by seenReports; this mark does not touch them.
+  const onResults = pathname.replace(/\/$/, "") === routes.student.reports;
+  // Arriving on My Results, not re-running the same visit's effect (Strict Mode runs it twice).
+  const wasOnResults = useRef(false);
   useEffect(() => {
     if (!studentKey) return;
+    const arrived = onResults && !wasOnResults.current;
+    wasOnResults.current = onResults;
     try {
       const key = `${SINCE_KEY}${studentKey}`;
-      if (!window.localStorage.getItem(key)) {
+      const since = window.localStorage.getItem(key);
+      if (arrived && since) window.localStorage.setItem(`${VISIT_KEY}${studentKey}`, since);
+      if (arrived || !since) {
         window.localStorage.setItem(key, new Date().toISOString());
         window.dispatchEvent(new StorageEvent("storage", { key }));
       }
     } catch {
       // Storage may be unavailable in a private window: no badge then.
     }
-  }, [studentKey]);
+  }, [studentKey, onResults]);
 
+  const newSince = useSyncExternalStore(subscribe, () => studentKey && onResults ? stored(`${VISIT_KEY}${studentKey}`) : null, () => null);
   const unseen = useSyncExternalStore(subscribe, () => {
-    if (!studentKey) return 0;
-    let since: string | null = null;
-    try {
-      since = window.localStorage.getItem(`${SINCE_KEY}${studentKey}`);
-    } catch {
-      return 0;
-    }
-    if (!since) return 0;
+    const since = studentKey ? stored(`${SINCE_KEY}${studentKey}`) : null;
+    if (!studentKey || !since) return 0;
     const seen = seenReports(studentKey);
     return (sheets.data ?? []).filter((sheet) => isReady(sheet) && sheet.updated_at > since && !seen.has(sheet.id) && sheet.id !== viewing).length;
   }, () => 0);
@@ -91,14 +114,14 @@ export function ReportAlerts({ children }: { children: ReactNode }) {
     }
   }, [sheets.data, studentKey, me, viewing, pathname, toast]);
 
-  return <UnseenReports value={unseen}>{children}</UnseenReports>;
+  return <UnseenReports value={unseen}><NewSince value={newSince}>{children}</NewSince></UnseenReports>;
 }
 
-/** The count on "My Results"; the link's accessible name carries it ("My Results, 2 new"). */
+/** The count on "My Results" (accent, not danger: new reports are news, not errors); the link's accessible name carries it ("My Results, 2 new"). */
 export function NewCount({ count, className }: { count: number; className?: string }) {
   if (!count) return null;
   return (
-    <span aria-hidden className={cn("grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1.5 text-xs leading-none font-bold text-white tabular-nums", className)}>
+    <span aria-hidden className={cn("grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1.5 text-xs leading-none font-bold text-primary-foreground tabular-nums", className)}>
       {count > 9 ? "9+" : count}
     </span>
   );

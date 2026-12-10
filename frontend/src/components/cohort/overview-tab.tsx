@@ -7,6 +7,7 @@ import { CalendarCheck, ShieldCheck } from "lucide-react";
 import { link, Panel, Progress } from "@/components/ui";
 import { pct1 } from "@/lib/format";
 import type { Cohort } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { QuestionsCard, ReteachCard, StudentsCard } from "./action-cards";
 import { RETEACH_LINE } from "./format";
 import { AnswersPanel, DistributionPanel, ProgressPanel, SubjectPanel } from "./overview";
@@ -48,9 +49,11 @@ export function CohortOverview({ cohort, href, onReveal, onOpenKey }: {
   onReveal: (tab: CohortTab) => void;
   onOpenKey: () => void;
 }) {
-  const faculty = useOptionalSession()?.role === "faculty";
+  // The right rail only when it holds two cards (Report release progress is not shown to faculty);
+  // otherwise Keep warm joins the second column and the two columns take the full width.
+  const rail = useOptionalSession()?.role !== "faculty";
   return (
-    <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(222px,17.5%)]">
+    <div className={cn("grid min-w-0 grid-cols-1 items-start gap-3", rail && "min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(222px,17.5%)]")}>
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 max-[700px]:contents min-[701px]:grid-cols-2 min-[1361px]:grid-cols-[.94fr_1.26fr]">
         <div className="contents min-[701px]:grid min-[701px]:min-w-0 min-[701px]:content-start min-[701px]:gap-3">
           <div className="min-w-0 max-[700px]:order-1"><StudentsCard cohort={cohort} /></div>
@@ -62,14 +65,15 @@ export function CohortOverview({ cohort, href, onReveal, onOpenKey }: {
           <div className="min-w-0 max-[700px]:order-2"><ReteachCard cohort={cohort} /></div>
           <div className="min-w-0 max-[700px]:order-5"><WeightMap cohort={cohort} compact /></div>
           <div className="min-w-0 max-[700px]:order-7"><DistributionPanel cohort={cohort} /></div>
+          {rail ? null : <KeepWarm cohort={cohort} />}
           {/* Question analysis is per paper: the Questions tab explains that rule for "latest paper each". */}
           {cohort.scope?.mode === "sitting" ? <div className="min-w-0 max-[700px]:order-11"><QuestionsCard cohort={cohort} href={href} onOpenKey={onOpenKey} onReveal={onReveal} /></div> : null}
         </div>
       </div>
-      <aside aria-label="Next steps" className="grid min-w-0 grid-cols-1 items-start gap-3 max-[700px]:contents min-[701px]:grid-cols-3 min-[1101px]:grid-cols-1">
+      {rail ? <aside aria-label="Next steps" className="grid min-w-0 grid-cols-1 items-start gap-3 max-[700px]:contents min-[701px]:grid-cols-3 min-[1101px]:grid-cols-1">
         <KeepWarm cohort={cohort} />
-        {!faculty ? <ReleaseProgress cohort={cohort} /> : null}
-      </aside>
+        <ReleaseProgress cohort={cohort} />
+      </aside> : null}
     </div>
   );
 }

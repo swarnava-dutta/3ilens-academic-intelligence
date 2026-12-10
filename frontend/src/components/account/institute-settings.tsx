@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { useHealth } from "@/components/shell/health";
 import { useSession } from "@/components/shell/session-context";
 import { Button, DataTable, ErrorState, LinkButton, PageHeader, Panel, Tag, link, type DataTableColumn, type Tone } from "@/components/ui";
+import { plural } from "@/lib/format";
 import type { Batch } from "@/lib/types";
 import { ErrorNote } from "@/components/owner/states";
 import { TechnicalSettings } from "@/components/integrations/integrations-view";
@@ -39,11 +40,11 @@ export function InstituteSettings({ accounts }: { accounts: readonly AccountRow[
     { key: "lead", header: "Faculty lead", cell: (b) => b.faculty_lead || "None" },
     { key: "date", header: "Exam date", cell: (b) => <span className="inline-flex flex-wrap items-center gap-2"><span className="whitespace-nowrap tabular-nums">{formatDay(b.exam_date)}</span>{b.exam_date_assumed ? <Tag title="The usual NEET date: no date set for this batch">Assumed</Tag> : null}</span>, sortValue: (b) => b.exam_date },
     { key: "plan", header: "Study plans", cell: (b) => b.strategy_mode ? <Tag tone={STRATEGY_TONE[b.strategy_mode]}>{STRATEGY_LABEL[b.strategy_mode]}</Tag> : <span className="text-fg-muted">Not set</span>, hideBelow: "lg" },
-    // Owners edit batches on Branches (one batch editor); faculty, who have no Branches page, edit here.
-    ...(admin ? [] : [{ key: "edit", header: <span className="sr-only">Edit</span>, align: "right" as const, stackFull: true, cell: (b: Batch) => <Button size="sm" onClick={() => setEditing(b)} aria-label={`Edit ${b.name}`}>Edit</Button> }]),
+    { key: "edit", header: <span className="sr-only">Edit</span>, align: "right", stackFull: true, cell: (b) => <Button size="sm" onClick={() => setEditing(b)} aria-label={`Edit ${b.name}`}>Edit</Button> },
   ];
+  const branchCount = new Set(batches?.map((b) => b.branch_id).filter((id) => id != null)).size;
   const accountColumns: DataTableColumn<AccountRow>[] = [
-    { key: "staff", header: "Staff", cell: (a) => <span className="block min-w-0 [overflow-wrap:anywhere]"><span className="block font-semibold text-heading">{a.name}</span><span className="mt-0.5 block font-mono text-xs text-fg-muted">{a.email}</span></span> },
+    { key: "account", header: "Account", cell: (a) => <span className="block min-w-0 [overflow-wrap:anywhere]"><span className="block font-semibold text-heading">{a.name}</span><span className="mt-0.5 block font-mono text-xs text-fg-muted">{a.email}</span></span> },
     { key: "role", header: "Role / scope", cell: (a) => <span className="inline-flex flex-wrap items-center gap-2"><Tag tone={ROLE_TONE[a.id] ?? "neutral"}>{a.id === "admin" ? "Institute owner" : a.roleLabel}</Tag>{a.id === user.id ? <Tag tone="info">You</Tag> : null}</span> },
     { key: "status", header: "Status", cell: () => <Tag tone="ok">Active</Tag> },
   ];
@@ -53,22 +54,26 @@ export function InstituteSettings({ accounts }: { accounts: readonly AccountRow[
   }
   const failed = !loading && batches !== null && batches.length === 0 && error;
   return <div className="min-w-0 space-y-3">
-    <PageHeader title="Settings" description={admin ? "Institute details, batches, sign-in accounts and technical settings." : "Institute details, batches and sign-in accounts."} />
+    <PageHeader title="Settings" description={admin ? "Institute details, batches, sign-in accounts and integrations." : "Institute details, batches and sign-in accounts."} />
     <Panel title="Institute & plan" icon={Building2}>
       <DetailList items={[
         { term: "Name", value: user.institutionLabel },
         { term: "Exam", value: user.exam || "NEET" },
-        { term: "Pilot stage", value: PLAN_STATUS.stage },
-        { term: "Commercial status", value: PLAN_STATUS.commercial },
+        ...(admin ? [{ term: "Pilot stage", value: PLAN_STATUS.stage }, { term: "Commercial status", value: PLAN_STATUS.commercial }] : []),
         { term: "Release policy", value: "Faculty checks and releases each report" },
       ]} />
     </Panel>
-    <Panel title="Batches" icon={Layers} description={admin ? "Batches, leads and exam dates are edited on Branches." : "Exam dates guide students' study plans. Edit a batch to list its students."} action={admin ? <LinkButton href={`${staff.owner}/branches`} size="sm">Edit on Branches</LinkButton> : undefined} flush>
+    {/* Owners manage batches on Branches (one batch editor); faculty, who have no Branches page, edit here. */}
+    {admin ? (
+      <Panel title="Batches" icon={Layers} description={batches === null ? "Loading batches" : `${plural(batches.length, "batch", "batches")} across ${plural(branchCount, "branch", "branches")} · leads, exam dates and students are managed on Branches`} action={<LinkButton href={`${staff.owner}/branches`} size="sm">Edit on Branches</LinkButton>}>
+        {error ? <ErrorNote error={error} onRetry={() => void retry()} retrying={retrying} prefix="Could not refresh batches" /> : null}
+      </Panel>
+    ) : <Panel title="Batches" icon={Layers} description="Exam dates guide students' study plans. Edit a batch to list its students." flush>
       {saved ? <p role="status" className="mx-3 mb-3 text-sm text-ok-600 sm:mx-4">{saved}</p> : null}
       {error && !failed ? <div className="mx-3 mb-3 sm:mx-4"><ErrorNote error={error} onRetry={() => void retry()} retrying={retrying} prefix="Could not refresh batches" /></div> : null}
       <DataTable caption="Batches of the institute" columns={columns} rows={failed ? [] : showAllBatches ? batches : batches?.slice(0, 4)} rowKey={(b) => b.id} loading={batches === null} loadingRows={3} error={failed ? <ErrorState what="Could not load the batches." hint="Try loading the batch list again." onRetry={() => void retry()} retrying={retrying} detail={error} /> : undefined} empty={<p className="text-sm text-fg-muted">No batches yet.</p>} />
       {batches && batches.length > 4 ? <div className="mx-3 my-3 border-t border-line-soft pt-2 sm:mx-4"><Button size="sm" variant="quiet" aria-expanded={showAllBatches} onClick={() => setShowAllBatches((all) => !all)}>{showAllBatches ? "Show fewer batches" : `View all ${batches.length} batches`}</Button></div> : null}
-    </Panel>
+    </Panel>}
     <Panel title="Sign-in accounts" icon={UserRound} description={admin ? <>Demo sign-in accounts. Faculty records are on <Link href={`${staff.owner}/faculty`} className={link}>Faculty performance</Link>.</> : "Demo sign-in accounts and their access."} flush>
       <DataTable caption="Demo accounts and their roles" columns={accountColumns} rows={accounts} rowKey={(a) => a.id} />
       {signedUp ? <p className="mx-3 my-3 text-xs text-fg-muted [overflow-wrap:anywhere] sm:mx-4">You signed up as {user.name}. This temporary account is not on the list.</p> : null}

@@ -465,7 +465,7 @@ export function StudentDrawer({
           ) : null}
 
           {latest ? (
-            <Section title="Why This Status" icon={Info}>
+            <Section title="Why this status" icon={Info}>
               <ul className="list-disc space-y-1 pl-5 text-dense text-fg">
                 {latest.urgency_reasons.slice(0, 3).map((r) => (
                   <li key={r} title={r.length >= 180 ? r : undefined}>
@@ -481,14 +481,14 @@ export function StudentDrawer({
             </Section>
           ) : null}
 
-          <Section title="Score Trend" icon={ChartLine}>
+          <Section title="Score trend" icon={ChartLine}>
             <ScoreTrend row={row} history={currentHistory} scoped={scoped} onRetry={() => setHistoryNonce((n) => n + 1)} />
           </Section>
 
           {latest ? (
             <Section
               icon={FileText}
-              title={scoped ? "Latest Paper in This Filter" : "Latest Paper"}
+              title={scoped ? "Latest paper in this filter" : "Latest paper"}
               aside={
                 <span className="text-xs tabular-nums text-fg-muted">
                   {fmtMarks(latest.score)}/{fmtMarks(latest.total_marks)}, {pct0(latest.pct)}
@@ -497,7 +497,7 @@ export function StudentDrawer({
             >
               <p className="mb-2 text-dense text-fg-muted">
                 {testLabel(latest.test_name, latest.test_version, versioned)}, uploaded {fmtDay(latest.date)},{" "}
-                {plural(latest.questions, "question")}. {latest.release_status === "RELEASED" ? "Released." : "Ready to release."}
+                {plural(latest.questions, "question")}. {latest.release_status === "RELEASED" ? "Released." : "Not released."}
               </p>
               {row.subjects.length > 0 ? (
                 <BarList
@@ -545,7 +545,7 @@ export function StudentDrawer({
           {latest ? (
             <Section
               icon={BookOpen}
-              title="Weakest Chapters"
+              title="Weakest chapters"
               aside={
                 <span className="text-xs tabular-nums text-fg-muted">
                   {weakAll.length > weak.length ? `${weak.length} of ${weakAll.length}` : weakAll.length} below {WEAK_MASTERY}%
@@ -602,7 +602,7 @@ export function StudentDrawer({
           ) : null}
 
           {latest && row.nudges.length > 0 ? (
-            <Section title="Teaching Nudges" icon={Lightbulb}>
+            <Section title="Teaching nudges" icon={Lightbulb}>
               <ul className="border-y border-border-soft">
                 {row.nudges.slice(0, 3).map((n, i) => (
                   <li key={`${n.label}-${i}`} className="border-b border-border-soft py-2 text-dense last:border-b-0">
@@ -637,7 +637,7 @@ export function StudentDrawer({
             <ActionsLogged actions={currentActions} onRetry={() => setActionsNonce((n) => n + 1)} />
           </Section>
 
-          <Section title="Pending Actions" icon={ListTodo}>
+          <Section title="Pending actions" icon={ListTodo}>
             {/* What the student kept for later from their reports (and what staff added to their plan), by date. */}
             <PendingActions studentKey={row.student_ref} panel={false} readOnly />
           </Section>

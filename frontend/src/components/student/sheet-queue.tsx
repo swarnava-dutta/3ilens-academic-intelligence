@@ -11,35 +11,39 @@ import { SheetStateTag } from "@/components/workspace/sheet-state";
 import { errorMessage } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
+import { onlineTestId } from "@/lib/student-api";
 import type { Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { awaitingRelease, inFlight, marks, pct, sheetStage, stageNote } from "./format";
+import { awaitingRelease, inFlight, sheetStage, stageNote, testName } from "./format";
 import type { useSheets } from "./use-student";
 
-export type SheetTab = "all" | "progress" | "action" | "awaiting" | "ready" | "failed";
+export type SheetTab = "progress" | "action" | "awaiting" | "failed";
 
 const TABS: { value: SheetTab; label: string; icon: LucideIcon; tone: Tone }[] = [
-  { value: "all", label: "All", icon: Files, tone: "neutral" },
   { value: "progress", label: "In progress", icon: LoaderCircle, tone: "info" },
   { value: "action", label: "Needs action", icon: TriangleAlert, tone: "warn" },
   { value: "awaiting", label: "Awaiting release", icon: Clock, tone: "info" },
-  { value: "ready", label: "Report ready", icon: CircleCheck, tone: "ok" },
   { value: "failed", label: "Failed", icon: CircleX, tone: "bad" },
 ];
 
 const PREVIEW_ROWS = 5;
 
 /**
- * The tab a sheet is listed under. A held sheet needs the student when the question paper is missing
- * or the sheet is their own practice; a teacher's held sheet waits on the teacher, like a result
- * that is not released yet.
+ * The tab a sheet is listed under, or null once it is a report (My Results lists those). A held sheet
+ * needs the student when the question paper is missing or the sheet is their own practice; a
+ * teacher's held sheet waits on the teacher, like a result that is not released yet.
  */
-function sheetTab(s: Submission): Exclude<SheetTab, "all"> {
+function sheetTab(s: Submission): SheetTab | null {
   if (inFlight(s)) return "progress";
   const stage = sheetStage(s);
   if (stage === "needs_input") return needsQuestionPaper(s) || s.origin === "student" ? "action" : "awaiting";
   if (awaitingRelease(s)) return "awaiting";
-  return stage === "ready" ? "ready" : "failed";
+  return stage === "ready" ? null : "failed";
+}
+
+/** Sheets the student uploaded (not online test attempts) that are not reports yet. */
+export function queueRows(rows: Submission[]): Submission[] {
+  return rows.filter((s) => onlineTestId(s) === null && sheetTab(s) !== null);
 }
 
 /** The faculty queue's chip while a sheet moves through the pipeline, else the sheet's tab as a chip. */
@@ -50,36 +54,50 @@ function StatusChip({ s }: { s: Submission }) {
   return <Tag tone={t.tone} icon={t.icon} className="shrink-0 whitespace-nowrap">{t.label}</Tag>;
 }
 
-function Score({ s }: { s: Submission }) {
-  if (sheetTab(s) !== "ready" || s.total_score === null) return null;
-  const percent = s.percentage ?? (s.total_marks > 0 ? (s.total_score / s.total_marks) * 100 : null);
+/** "16 reports ready in My Results", the way to every finished sheet. */
+function ResultsLink({ rows }: { rows: Submission[] }) {
+  const ready = rows.filter((s) => s.status === "COMPLETED" && !awaitingRelease(s)).length;
   return (
-    <span className="tabular-nums">
-      <span className="text-sm font-semibold text-heading">{marks(s.total_score)}</span>
-      <span className="text-xs text-fg-muted">/{marks(s.total_marks)}</span>
-      {percent !== null ? <span className="ml-1.5 text-xs text-fg-muted">{pct(percent)}</span> : null}
-    </span>
+    <Link href={routes.student.reports} className={`${link} ${tapTarget}`}>
+      {ready ? `${plural(ready, "report")} ready in My Results` : "Open My Results"}
+    </Link>
   );
 }
 
 /**
- * Intake & review's list of the signed-in student's answer sheets, built like the faculty
- * processing queue: status tabs with counts, then a table with each sheet's status, next step,
- * score and action. With no tab picked it opens on Needs action, else In progress, else All.
+ * Intake & review's list of the signed-in student's uploaded sheets until each becomes a report, built
+ * like the faculty processing queue: status tabs with counts, then a table with each sheet's status,
+ * next step and action. Finished sheets live in My Results; with none in flight the list is one line.
+ * With no tab picked it opens on Needs action, else the first tab with sheets.
  */
-export function SheetQueue({ sheets, tab: picked, onTab }: {
+export function SheetQueue({ sheets, names, tab: picked, onTab }: {
   sheets: ReturnType<typeof useSheets>;
+  /** Key id -> paper name, so a sheet has the name My Results gives it. */
+  names: Map<number, string> | null;
   tab: SheetTab | null;
   onTab: (tab: SheetTab) => void;
 }) {
   const [expanded, setExpanded] = useState<SheetTab | null>(null);
-  const rows = sheets.data ?? [];
-  const counts: Record<SheetTab, number> = { all: rows.length, progress: 0, action: 0, awaiting: 0, ready: 0, failed: 0 };
-  for (const s of rows) counts[sheetTab(s)] += 1;
-  const tab = picked ?? (counts.action ? "action" : counts.progress ? "progress" : "all");
-  const visible = tab === "all" ? rows : rows.filter((s) => sheetTab(s) === tab);
-  const open = expanded === tab;
+  const all = sheets.data ?? [];
+  const rows = queueRows(all);
   const reload = () => void sheets.reload();
+
+  if (sheets.data && !rows.length) {
+    return (
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-panel border border-line-soft bg-surface px-4 py-2 text-dense text-fg-muted">
+        <CircleCheck aria-hidden className="size-4 shrink-0 text-ok-600" strokeWidth={1.75} />
+        <span>{all.length ? "No sheet is being graded or waiting on you." : "No answer sheets yet."}</span>
+        {all.length ? <ResultsLink rows={all} /> : null}
+      </p>
+    );
+  }
+
+  const counts: Record<SheetTab, number> = { progress: 0, action: 0, awaiting: 0, failed: 0 };
+  for (const s of rows) counts[sheetTab(s)!] += 1;
+  const tab = picked ?? (counts.action ? "action" : TABS.find((t) => counts[t.value])?.value ?? "progress");
+  const visible = rows.filter((s) => sheetTab(s) === tab);
+  const open = expanded === tab;
+  const nameOf = (s: Submission) => names?.get(s.rubric_id) ?? testName(s.original_filename);
 
   const columns: DataTableColumn<Submission>[] = [
     {
@@ -87,8 +105,10 @@ export function SheetQueue({ sheets, tab: picked, onTab }: {
       header: "Paper",
       cell: (s) => (
         <span className="block min-w-0 max-w-[22rem]">
-          <span className="line-clamp-2 break-words" title={s.original_filename}>{s.original_filename}</span>
-          {s.page_count ? <span className="mt-0.5 block text-xs font-normal text-fg-muted">{plural(s.page_count, "page")}</span> : null}
+          <span className="line-clamp-2 break-words" title={nameOf(s)}>{nameOf(s)}</span>
+          <span className="mt-0.5 block break-words text-xs font-normal text-fg-muted">
+            {[names?.has(s.rubric_id) ? s.original_filename : null, s.page_count ? plural(s.page_count, "page") : null].filter(Boolean).join(" · ")}
+          </span>
         </span>
       ),
     },
@@ -103,24 +123,19 @@ export function SheetQueue({ sheets, tab: picked, onTab }: {
         </div>
       ),
     },
-    { key: "score", header: "Score", align: "right", cell: (s) => <Score s={s} /> },
     { key: "uploaded", header: "Uploaded", className: "whitespace-nowrap", cell: (s) => fmtISTDate(s.created_at) },
     {
       key: "action",
       header: <span className="sr-only">Action</span>,
       label: "",
       stackFull: true,
-      cell: (s) => {
-        if (needsQuestionPaper(s) && !s.is_demo) {
-          return <QuestionPaperUpload submissionId={s.id} student onDone={reload} label={`Upload question paper for ${s.original_filename}`} />;
-        }
-        const ready = sheetTab(s) === "ready";
-        return (
-          <Link href={routes.student.report(s.id)} className={cn(ready ? btn.secondary : btn.quiet, "px-2 text-xs")} aria-label={`${ready ? "Open report" : "Details"} for ${s.original_filename}`}>
-            {ready ? "Open report" : "Details"}
-          </Link>
-        );
-      },
+      cell: (s) => needsQuestionPaper(s) && !s.is_demo ? (
+        <QuestionPaperUpload submissionId={s.id} student onDone={reload} label={`Upload question paper for ${nameOf(s)}`} />
+      ) : (
+        <Link href={routes.student.report(s.id)} className={cn(btn.quiet, "px-2 text-xs")} aria-label={`Details for ${nameOf(s)}`}>
+          Details
+        </Link>
+      ),
     },
   ];
 
@@ -131,17 +146,17 @@ export function SheetQueue({ sheets, tab: picked, onTab }: {
       title="Your answer sheets"
       description={
         <span aria-live="polite">
-          {sheets.data && sheets.error ? <span className="font-medium text-warning">Reconnecting. The list shows the last known status.</span> : "Status updates on its own while a sheet is graded."}
+          {sheets.data && sheets.error ? <span className="font-medium text-warning">Reconnecting. The list shows the last known status.</span> : "Sheets being graded or waiting. Status updates on its own."}
         </span>
       }
-      action={<Link href={routes.student.reports} className={`${link} ${tapTarget}`}>Open My Results</Link>}
+      action={<ResultsLink rows={all} />}
       flush
     >
       <Tabs value={tab} onValueChange={(v) => onTab(v as SheetTab)}>
         <div className="px-3 pb-3">
-          <TabList label="Show sheets by status" className="min-w-0 max-[700px]:grid! max-[700px]:grid-cols-2! max-[700px]:gap-2">
+          <TabList label="Show sheets by status">
             {TABS.map(({ value, label, icon }) => (
-              <Tab key={value} value={value} icon={icon} className="max-[700px]:min-h-11! max-[700px]:flex-col! max-[700px]:gap-1! max-[700px]:px-1.5!">
+              <Tab key={value} value={value} icon={icon}>
                 <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-1">
                   {label}
                   <span className={cn("inline-flex shrink-0 items-center rounded-tag px-1.5 py-0.5 text-xs font-medium tabular-nums", tab === value ? "bg-secondary-foreground/15 text-secondary-foreground" : "bg-border-soft text-fg-muted")}>
@@ -158,16 +173,10 @@ export function SheetQueue({ sheets, tab: picked, onTab }: {
             columns={columns}
             rows={sheets.data ? (open ? visible : visible.slice(0, PREVIEW_ROWS)) : null}
             rowKey={(s) => s.id}
-            caption="Your answer sheets with their status, next step, score and upload date."
+            caption="Your answer sheets being graded or waiting, with their status, next step and upload date."
             loading={!sheets.data && !sheets.error}
             error={!sheets.data && sheets.error ? <ErrorState what="Could not load your sheets." onRetry={reload} retrying={sheets.loading} detail={errorMessage(sheets.error)} /> : undefined}
-            empty={
-              rows.length ? (
-                <EmptyState title="No sheets with this status." action={<button type="button" className={btn.secondary} onClick={() => onTab("all")}>Show all sheets</button>} />
-              ) : (
-                <EmptyState title="No answer sheets yet. Add your first one below." />
-              )
-            }
+            empty={<EmptyState title="No sheets with this status." />}
             className="rounded-none rounded-b-panel sm:[&_td:first-child]:pl-4 sm:[&_td:last-child]:pr-4 sm:[&_th:first-child]:pl-4 sm:[&_th:last-child]:pr-4"
           />
           {visible.length > PREVIEW_ROWS ? (

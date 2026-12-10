@@ -82,7 +82,7 @@ function NavList({
                 >
                   <Icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden />
                   <span className="min-w-0 whitespace-nowrap leading-snug">{label}</span>
-                  <NewCount count={count} className="ml-auto" />
+                  <NewCount count={count} className="ml-auto bg-accent-50 text-accent-800" />
                 </Link>
               </li>
             );

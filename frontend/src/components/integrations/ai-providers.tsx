@@ -7,7 +7,7 @@ import { ChevronDown, CircleCheck, CircleMinus, CircleX, FlaskConical, History, 
 import { fmtDateTime } from "@/components/owner/format";
 import { ErrorNote } from "@/components/owner/states";
 import { stageLabel } from "@/components/report/llm-route";
-import { Button, DataTable, ErrorState, Notice, Panel, PanelSkeleton, Tag, btn, focusRing, link, type DataTableColumn } from "@/components/ui";
+import { Button, DataTable, Disclosure, ErrorState, Notice, Panel, PanelSkeleton, Tag, btn, focusRing, link, type DataTableColumn } from "@/components/ui";
 import { errorMessage, errorStatus, getLlmChain, runLlmDrill } from "@/lib/api";
 import { inr } from "@/lib/format";
 import type { LlmDrillResult, LlmProvider, LlmRoute, ModelInvocation } from "@/lib/types";
@@ -311,8 +311,8 @@ export function AiProvidersCard({ className }: { className?: string } = {}) {
           </ul>
           {data.providers.length > 3 ? <div className="px-4 pb-3"><button type="button" className={btn.quiet} aria-expanded={allProviders} onClick={() => setAllProviders((v) => !v)}>{allProviders ? "Show fewer" : `View all ${data.providers.length} providers`}</button></div> : null}
 
-          <div className="grid min-w-0 items-stretch gap-3 px-3 pb-3 min-[701px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] sm:px-4">
-            <Panel title="Provider settings" icon={Settings2} className="h-full">
+          <div className="min-w-0 px-3 pb-3 sm:px-4">
+            <Panel title="Provider settings" icon={Settings2}>
               <dl className="mt-1">
                 <Setting term={<>Fallback (<code className="font-mono">LLM_FALLBACK</code>)</>}>
                   <Tag tone={data.fallback_enabled ? "ok" : "neutral"}>
@@ -354,16 +354,20 @@ export function AiProvidersCard({ className }: { className?: string } = {}) {
                 </Notice>
               ) : null}
             </Panel>
-            <Drill onDone={() => void reload()} />
           </div>
 
-          <div className="px-3 pb-3 sm:px-4"><Panel title="Recent fallbacks" icon={History}>
-            {data.recent_fallbacks.length === 0 ? (
-              <p className="mt-1 text-dense text-fg-muted">No call has fallen back yet.</p>
-            ) : (
-              <FallbackList calls={data.recent_fallbacks} />
-            )}
-          </Panel></div>
+          <Disclosure summary="Diagnostics: recent fallbacks and a fallback drill" className="px-3 pb-3 sm:px-4">
+            <div className="mt-2 grid min-w-0 items-stretch gap-3 min-[701px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+              <Panel title="Recent fallbacks" icon={History} className="h-full">
+                {data.recent_fallbacks.length === 0 ? (
+                  <p className="mt-1 text-dense text-fg-muted">No call has fallen back yet.</p>
+                ) : (
+                  <FallbackList calls={data.recent_fallbacks} />
+                )}
+              </Panel>
+              <Drill onDone={() => void reload()} />
+            </div>
+          </Disclosure>
         </>
       ) : null}
     </Panel>

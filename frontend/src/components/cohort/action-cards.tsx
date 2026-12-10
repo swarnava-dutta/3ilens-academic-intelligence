@@ -26,6 +26,15 @@ function useStudentsHref(cohort: Cohort, tab?: "topics"): string {
   return q.size ? `${staff.students()}?${q}` : staff.students();
 }
 
+/** The cohort page's Chapters tab in this scope: the one home of the full chapter table. */
+function useChapterTableHref(cohort: Cohort): string {
+  const staff = useStaffRoutes();
+  const branch = useSearchParams().get("branch_id");
+  const sitting = cohort.scope?.mode === "sitting";
+  const href = staff.cohort({ batch_id: cohort.scope?.batch_id, rubric_id: sitting ? cohort.scope?.test_id : null, tab: "chapters" });
+  return branch ? `${href}&branch_id=${encodeURIComponent(branch)}` : href;
+}
+
 /** A panel's action: a quiet link that opens a tab below and scrolls it into view. */
 export function RevealLink({
   href,
@@ -172,7 +181,7 @@ export function StudentsCard({ cohort, className }: { cohort: Cohort; className?
     <Panel icon={Users}
       id="need-you"
       className={cn("scroll-mt-4", className)}
-      title="Students to Support"
+      title="Students to support"
       description={description}
       flush={shown.length > 0}
       bodyClassName="@container max-w-full overflow-x-auto"
@@ -406,6 +415,7 @@ export function ReteachCard({
   actions?: (chapter: CohortChapter) => ReactNode;
 }) {
   const chapterHref = useStudentsHref(cohort, "topics");
+  const tableHref = useChapterTableHref(cohort);
   const [showAll, setShowAll] = useState(false);
   const chapters = cohort.chapters ?? [];
   const chapterCount = chapters.filter((c) => !c.subject_level).length;
@@ -421,7 +431,8 @@ export function ReteachCard({
     </button>
     {actions?.(c)}
   </> : undefined;
-  const ordered = [...ranked, ...chapters.filter((c) => !c.subject_level && c.reteach_rank === null)];
+  // "View all" (the working view) adds the other chapters below the line; the full chapter table lives on the cohort page.
+  const ordered = [...ranked, ...chapters.filter((c) => !c.subject_level && c.reteach_rank === null && c.below_60 > 0)];
   const shownRanked = expanded && showAll ? ordered : ranked.slice(0, top);
   const allHints = shownRanked.length > 0 && shownRanked.every((c) => c.hint);
   // Most students below the line first, chapters with 2+ questions before one-question ones.
@@ -441,6 +452,9 @@ export function ReteachCard({
   const n = cohort.scope?.students ?? 0;
   const few = n < 3;
   const belowLine = chapters.filter((c) => !c.subject_level && c.below_60 > 0).length;
+
+  // The first view lists the ranked chapters (else the lowest ones) up to `top`; "View all" adds the rest below the line.
+  const more = (ranked.length > 0 || !few) && belowLine > Math.min(ranked.length || belowLine, top);
 
   let description: ReactNode;
   let body: ReactNode;
@@ -486,13 +500,6 @@ export function ReteachCard({
         their own chapters.
       </p>
     );
-  } else if (expanded && showAll && chapterCount > 0) {
-    description = "All chapters · Most students below 60% first";
-    body = <ol className="divide-y divide-line-soft">
-      {[...ordered].sort((a, b) => b.below_60 - a.below_60 || a.mean - b.mean || a.topic.localeCompare(b.topic)).map((c, i) => (
-        <ChapterRow key={c.topic} c={c} rank={i + 1} details={details?.(c)} action={logAction(c)} />
-      ))}
-    </ol>;
   } else if (lowest.length) {
     description = "None flagged yet. Lowest chapters so far:";
     body = (
@@ -517,15 +524,18 @@ export function ReteachCard({
     <Panel icon={Target}
       id="reteach"
       className={cn("scroll-mt-4", className)}
-      title={expanded ? "Chapters to re-teach" : "Your Class Plan"}
+      title="Chapters to re-teach"
       tone="plan"
       description={expanded ? <>{belowLine} chapters below {RETEACH_LINE}%{description ? <> · {description}</> : null}</> : description}
       bodyClassName="pb-2"
       action={
         chapterCount ? (
-          expanded ? <button type="button" onClick={() => setShowAll((value) => !value)} aria-expanded={showAll} className={cn(link, "inline-flex min-h-11 items-center whitespace-nowrap")}>
-            {showAll ? "Show fewer" : `View all ${plural(chapterCount, "chapter")}`}
-          </button> : <Link href={chapterHref} className={cn(link, "inline-flex min-h-11 items-center")}>See all chapter gaps</Link>
+          expanded ? <>
+            {more ? <button type="button" onClick={() => setShowAll((value) => !value)} aria-expanded={showAll} className={cn(link, "inline-flex min-h-11 items-center whitespace-nowrap")}>
+              {showAll ? "Show fewer" : `View all ${belowLine}`}
+            </button> : null}
+            <Link href={tableHref} className={cn(link, "inline-flex min-h-11 items-center whitespace-nowrap")}>Full chapter table</Link>
+          </> : <Link href={chapterHref} className={cn(link, "inline-flex min-h-11 items-center")}>All chapters to re-teach</Link>
         ) : null
       }
     >
@@ -564,7 +574,8 @@ export function keyErrorLine(item: CohortItem): string {
   return `Key ${item.key ?? "?"}; ${item.top_wrong_count} of ${answered(item)} who answered chose ${item.top_wrong_option}${top}`;
 }
 
-/** One paper's possible key errors first, then the hardest questions and the most skipped one. */
+/** One paper's possible key errors first, then the hardest questions and the most skipped one (nothing
+ * until the paper has question analysis). */
 export function QuestionsCard({
   cohort,
   href,
@@ -579,17 +590,8 @@ export function QuestionsCard({
   className?: string;
 }) {
   const items = cohort.item_analysis ?? null;
-  if (!items || items.length === 0) {
-    const n = cohort.scope?.students ?? 0;
-    return (
-      <Panel icon={CircleHelp} id="questions-check" className={cn("scroll-mt-4", className)} title="Questions to Check">
-        <EmptyState
-          title="Question analysis needs 5 or more graded sheets of one test."
-          body={`This test has ${plural(n, "graded sheet")} so far.`}
-        />
-      </Panel>
-    );
-  }
+  // Too few sheets for question analysis: About this data says when it appears.
+  if (!items || items.length === 0) return null;
   const mcq = items.some((i) => i.type === "mcq");
   const flagged = items.filter((i) => i.flags.includes("possible_key_error"));
   const hardest = items
@@ -602,7 +604,7 @@ export function QuestionsCard({
     <Panel icon={CircleHelp}
       id="questions-check"
       className={cn("scroll-mt-4", className)}
-      title="Questions to Check"
+      title="Questions to check"
       description={
         mcq
           ? flagged.length

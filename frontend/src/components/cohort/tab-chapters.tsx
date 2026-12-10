@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { BookOpen, ChartScatter, ChevronRight, Target, Grid2X2, Lightbulb, ListOrdered } from "lucide-react";
+import { BookOpen, ChartScatter, ChevronRight, Grid2X2, Lightbulb, ListOrdered } from "lucide-react";
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -11,6 +11,7 @@ import { EmptyState, link, Notice, Panel, Tag, td, th, tr } from "@/components/u
 import { formatWeight, pct1, plural } from "@/lib/format";
 import type { Cohort, CohortChapter } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { ReteachCard } from "./action-cards";
 import {
   CHAPTER_TONES,
   chapterTone,
@@ -85,7 +86,7 @@ function suppressed(c: CohortChapter): boolean {
 
 function Confidence({ c }: { c: CohortChapter }) {
   const level = c.confidence ?? (c.students >= 10 && c.questions >= 4 ? "high" : c.students >= 3 && c.questions >= 2 ? "moderate" : "limited");
-  return <Tag tone={level === "high" ? "ok" : level === "moderate" ? "warn" : "neutral"} className="ml-1.5">{level.charAt(0).toUpperCase() + level.slice(1)} Evidence</Tag>;
+  return <Tag tone={level === "high" ? "ok" : level === "moderate" ? "warn" : "neutral"} className="ml-1.5">{level.charAt(0).toUpperCase() + level.slice(1)} evidence</Tag>;
 }
 
 function ChapterMean({ c }: { c: CohortChapter }) {
@@ -104,39 +105,38 @@ function ChapterMean({ c }: { c: CohortChapter }) {
   );
 }
 
-const CORNERS = { topLeft: "Deprioritize", topRight: "Maintain (keep warm)", bottomLeft: "Quick wins", bottomRight: "Re-teach first" };
+const CORNERS = { topLeft: "Deprioritize", topRight: "Maintain (keep warm)", bottomLeft: "Quick wins", bottomRight: "Heavy and weak" };
 
 /**
  * Chapters placed by their share of NEET marks and the class mean (chapters with two or more
- * questions and a weight in the chapter table), with the "Re-teach first" corner listed beside it
- * under the same numbers.
+ * questions and a weight in the chapter table). A dot's number is its re-teach rank, the same order
+ * as Chapters to re-teach (listed beside it on the Chapters tab); unranked chapters carry no number.
  */
 export function WeightMap({ cohort, compact = false }: { cohort: Cohort; compact?: boolean }) {
-  const [all, setAll] = useState(false);
   const usable = (cohort.chapters ?? []).filter((c) => !suppressed(c) && !c.subject_level && c.questions >= 2 && c.neet_weight != null);
   if (usable.length < 4) return null;
   const xs = usable.map((c) => (c.neet_weight ?? 0) * 100).sort((a, b) => a - b);
   const xSplit = xs[Math.floor(xs.length / 2)];
-  const first = (c: CohortChapter) => c.mean < RETEACH_LINE && (c.neet_weight ?? 0) * 100 >= xSplit;
-  // The "Re-teach first" corner first (heaviest, then weakest), so its numbers start at 1.
+  const heavyWeak = (c: CohortChapter) => c.mean < RETEACH_LINE && (c.neet_weight ?? 0) * 100 >= xSplit;
+  // Re-teach rank first (so every ranked chapter is plotted), then the heaviest.
   const ordered = [...usable].sort(
     (a, b) =>
-      Number(first(b)) - Number(first(a)) || (b.neet_weight ?? 0) - (a.neet_weight ?? 0) || a.mean - b.mean,
+      (a.reteach_rank ?? Infinity) - (b.reteach_rank ?? Infinity) || (b.neet_weight ?? 0) - (a.neet_weight ?? 0) || a.mean - b.mean,
   );
-  const top = ordered.filter(first);
-  const plotted = ordered.slice(0, Math.max(20, top.length));
-  const points: QuadrantPoint[] = plotted.map((c, i) => ({
+  const ranked = ordered.filter((c) => c.reteach_rank !== null).length;
+  const plotted = ordered.slice(0, Math.max(20, ranked));
+  const points: QuadrantPoint[] = plotted.map((c) => ({
     label: c.topic,
     x: (c.neet_weight ?? 0) * 100,
     y: c.mean,
     subject: c.subject || undefined,
-    tag: i + 1,
+    tag: c.reteach_rank ?? "",
   }));
   return (
     <div className={cn("grid min-w-0 grid-cols-1 items-start gap-3", !compact && "min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(248px,21%)]")}>
       <Panel icon={ChartScatter}
-        title="Re-teach Priority Matrix"
-        description={`${plotted.length} of ${usable.length} chapters plotted · Median weight · ${RETEACH_LINE}% re-teach line`}
+        title="Re-teach priority matrix"
+        description={`${plotted.length} of ${usable.length} chapters plotted · Numbers are the re-teach order · ${RETEACH_LINE}% re-teach line`}
       >
         <Quadrant
           points={points}
@@ -149,55 +149,20 @@ export function WeightMap({ cohort, compact = false }: { cohort: Cohort; compact
           table={false}
         />
         <ChartDataTable table={{
-          columns: ["#", "Chapter", "Subject", "Share of NEET marks", "Class mean", "Priority"],
-          rows: ordered.map((c, i) => [
-            i + 1,
+          columns: ["Re-teach #", "Chapter", "Subject", "Share of NEET marks", "Class mean", "Group"],
+          rows: ordered.map((c) => [
+            c.reteach_rank ?? "—",
             c.topic,
             c.subject || "—",
             neetWeight(c.neet_weight),
             pct1(c.mean),
-            c.mean < RETEACH_LINE ? first(c) ? CORNERS.bottomRight : CORNERS.bottomLeft : (c.neet_weight ?? 0) * 100 >= xSplit ? CORNERS.topRight : CORNERS.topLeft,
+            c.mean < RETEACH_LINE ? heavyWeak(c) ? CORNERS.bottomRight : CORNERS.bottomLeft : (c.neet_weight ?? 0) * 100 >= xSplit ? CORNERS.topRight : CORNERS.topLeft,
           ]),
         }} />
         <Notice className="mt-2">Illustrative NEET weights from a sample chapter table · Chapters with two or more questions.</Notice>
       </Panel>
-      {!compact ? (
-      <Panel icon={Target}
-        title="Re-teach First"
-        tone="plan"
-        action={top.length > 5 ? <button type="button" className={cn(link, "min-h-11 sm:min-h-0")} aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : "View all"}</button> : null}
-        description={`Above median weight · Below ${RETEACH_LINE}% · Heaviest first`}
-      >
-        {top.length ? (
-          <ol className="divide-y divide-line-soft">
-            {(all ? top : top.slice(0, 5)).map((c, i) => (
-              <li key={c.topic} className="flex items-start gap-2 py-2 first:pt-0">
-                <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-plan-rank text-xs font-bold text-plan-rank-foreground">{i + 1}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="line-clamp-2 min-w-0 flex-1 break-words text-balance text-sm font-semibold text-heading" title={c.topic}>
-                      {c.topic}
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums text-heading">
-                      <span className="sr-only">Class mean </span>{pct1(c.mean)}
-                    </span>
-                  </span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-fg-muted">
-                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                      <span aria-hidden className={cn("size-2.5 shrink-0 rounded-full", subjectFill(c.subject))} />
-                      {c.subject}
-                    </span>
-                    <span className="whitespace-nowrap">{c.subject ? "· " : ""}{neetWeight(c.neet_weight)} of marks</span>
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <EmptyState title={`No heavy chapter is below ${RETEACH_LINE}%.`} />
-        )}
-      </Panel>
-      ) : null}
+      {/* The Chapters tab lists the same order beside the matrix. */}
+      {!compact ? <ReteachCard cohort={cohort} /> : null}
     </div>
   );
 }
@@ -373,7 +338,7 @@ function WeakWhere({ cohort }: { cohort: Cohort }) {
   if (!chapters.length || students.length < 2) return null;
   return (
     <Panel icon={Grid2X2}
-      title="Chapter Support Grid"
+      title="Chapter support grid"
       className="min-w-0 max-w-full"
       description="Drill-down: students by chapter, weakest first."
       action={
@@ -452,7 +417,7 @@ function Confusions({ cohort }: { cohort: Cohort }) {
   if (!list.length) return null;
   return (
     <Panel icon={Lightbulb}
-      title="Concept Mix-ups"
+      title="Concept mix-ups"
       description="Students assessed on both concepts · Counts shown per pair"
       action={
         <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>
@@ -560,7 +525,7 @@ function StudyPriority({ cohort }: { cohort: Cohort }) {
     <details className="group border-b border-line-soft py-2 last:border-b-0">
       <summary className={SUMMARY}>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-info transition-transform group-open:rotate-90 motion-reduce:transition-none" />
-        <span className="min-w-0 text-balance">Study-plan priority <span className="font-normal text-fg-muted">(marks returned per revision hour)</span></span>
+        <span className="min-w-0 text-balance">For students&apos; own study plans <span className="font-normal text-fg-muted">(not re-teach order)</span></span>
       </summary>
       <div className="mt-2 space-y-3 pb-2">
         <p className="text-dense text-fg">
@@ -630,7 +595,7 @@ export function ChaptersTab({ cohort }: { cohort: Cohort }) {
       <WeakWhere cohort={cohort} />
       <div className={cn("grid min-w-0 grid-cols-1 items-start gap-3", hasConfusions && "min-[701px]:grid-cols-2")}>
         <Confusions cohort={cohort} />
-        <Panel icon={ListOrdered} title="Chapter Ranking" bodyClassName="pb-2">
+        <Panel icon={ListOrdered} title="Chapter ranking" bodyClassName="pb-2">
           <HowRanked cohort={cohort} />
           <StudyPriority cohort={cohort} />
         </Panel>

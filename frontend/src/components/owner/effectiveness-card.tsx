@@ -88,13 +88,11 @@ function EffectivenessBody({
   compact,
   owner,
   hideCalibration,
-  atRiskFollowThrough,
 }: {
   data: InterventionEffectiveness;
   compact: boolean;
   owner: boolean;
   hideCalibration: boolean;
-  atRiskFollowThrough: { actioned: number; total: number } | null;
 }) {
   const [topicsOpen, setTopicsOpen] = useState(false);
   const [kindsOpen, setKindsOpen] = useState(false);
@@ -113,7 +111,6 @@ function EffectivenessBody({
     ...scaleRows.map((r) => Math.abs((owner ? shownUplift(r.mean_change, r.control_change, r.uplift) : r.uplift) ?? 0)),
   );
   const topUplift = owner ? shownUplift(data.mean_change_treated, data.mean_change_control, data.uplift) : data.uplift;
-  const followThrough = owner && atRiskFollowThrough && atRiskFollowThrough.total > 0 ? atRiskFollowThrough : null;
   const caveatTip = data.caveat.replace(/\s*\(V5:[^)]*\)/g, "");
   // The owner view always shows 1 dp ("+2.0 pts"); the cohort card keeps its compact format.
   const sgn = owner ? signed1 : signed;
@@ -124,7 +121,6 @@ function EffectivenessBody({
         className={cn(
           stripCls,
           "grid-cols-2 sm:grid-cols-3",
-          followThrough && "grid-cols-2 sm:grid-cols-4",
           compact && "xl:grid-cols-1",
         )}
       >
@@ -143,19 +139,6 @@ function EffectivenessBody({
           value={topUplift === null ? "—" : `${sgn(topUplift)} pts`}
           hint="treated minus untreated (mastery points)"
         />
-        {followThrough ? (
-          <Figure
-            label="At-risk students actioned"
-            tone={followThrough.actioned < followThrough.total ? "rose" : "default"}
-            value={
-              <>
-                {followThrough.actioned}
-                <span className="text-sm font-normal text-fg-muted"> of {followThrough.total}</span>
-              </>
-            }
-            hint="with an action since their latest test"
-          />
-        ) : null}
       </div>
       <div className="flex flex-wrap gap-2 tabular-nums">
         <Tag tone="neutral">{data.records} logged</Tag>
@@ -238,7 +221,7 @@ function EffectivenessBody({
 /**
  * Intervention effectiveness (FR-4.13): treated vs untreated mastery change, by kind / topic,
  * calibration per institution. `compact` drops the per-topic and per-institution detail.
- * `variant="owner"` adds the at-risk follow-through figure, tags rows measured on fewer than 5
+ * `variant="owner"` tags rows measured on fewer than 5
  * actions, puts the topics behind a disclosure and shows a one-sentence caveat.
  */
 export function EffectivenessCard({
@@ -248,7 +231,6 @@ export function EffectivenessCard({
   className,
   variant = "default",
   hideCalibration = false,
-  atRiskFollowThrough = null,
   filter,
 }: {
   institutionId?: number | null;
@@ -258,8 +240,6 @@ export function EffectivenessCard({
   variant?: "default" | "owner";
   /** Hide the per-institution calibration list (the owner page shows it in the what-if tab). */
   hideCalibration?: boolean;
-  /** At-risk students with an action since their latest test (owner payload). */
-  atRiskFollowThrough?: { actioned: number; total: number } | null;
   /** A compact control in the header, e.g. the owner's batch select. */
   filter?: ReactNode;
 }) {
@@ -288,7 +268,6 @@ export function EffectivenessCard({
           compact={compact}
           owner={owner}
           hideCalibration={hideCalibration}
-          atRiskFollowThrough={atRiskFollowThrough}
         />
       ) : null}
     </Panel>

@@ -5,14 +5,15 @@ import Link from "next/link";
 import { ArrowRight, FileBarChart, Lock } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useNewReportsSince } from "@/components/shell/report-alerts";
 import { useSession } from "@/components/shell/session-context";
 import { DataTable, EmptyState, ErrorState, Panel, Segmented, Tag, btn, buttonClass, type DataTableColumn } from "@/components/ui";
-import { awaitingRelease, LABELS } from "@/components/student/format";
+import { awaitingRelease, LABELS, paperNames, testName } from "@/components/student/format";
 import { errorMessage, getFilters } from "@/lib/api";
 import { plural } from "@/lib/format";
-import { getMyHistory, getMySubmissions } from "@/lib/student-api";
+import { getMyHistory, getMySubmissions, seenReports } from "@/lib/student-api";
 import { routes } from "@/lib/routes";
-import type { DashboardFilters, Submission } from "@/lib/types";
+import type { Submission } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { cn } from "@/lib/utils";
 import { fmtISTDate, fmtMarks, fmtPct1 } from "./format";
@@ -20,33 +21,28 @@ import { PROCESSING_LABEL, processingState, processingTone } from "./processing-
 
 const PAGE_ROWS = 20;
 
-type Show = "all" | "teacher" | "practice" | "awaiting";
+// Sheets awaiting release are filtered on Intake & review; here they only carry their status.
+type Show = "all" | "teacher" | "practice";
 
 const SHOW_OPTIONS: readonly { value: Show; label: string }[] = [
   { value: "all", label: "All" },
   { value: "teacher", label: "From your teacher" },
   { value: "practice", label: "My practice" },
-  { value: "awaiting", label: "Awaiting release" },
 ];
 
 const SHOWS: Record<Show, (s: Submission) => boolean> = {
   all: () => true,
   teacher: (s) => s.origin !== "student",
   practice: (s) => s.origin === "student",
-  awaiting: awaitingRelease,
 };
 
-/** The test's name from the filters list (never the internal version code), else the file name. */
-function testNames(filters: DashboardFilters | null): Map<number, string> {
-  return new Map((filters?.tests ?? []).map((t) => [t.rubric_id, t.name.replace(/\s+v\d+(?:\.\d+)*$/i, "").trim()]));
-}
-
+/** The paper's name (the same as Assessments and Intake & review), else the file name. */
 function testOf(s: Submission, names: Map<number, string>): string {
-  return names.get(s.rubric_id) || s.original_filename || `Paper ${s.id}`;
+  return names.get(s.rubric_id) || testName(s.original_filename || `Paper ${s.id}`);
 }
 
 function ScoreCell({ s }: { s: Submission }) {
-  if (s.withheld) return <span className="text-fg-muted">—</span>;
+  if (awaitingRelease(s)) return <span className="text-fg-muted">—</span>;
   if (s.status !== "COMPLETED" || s.total_score === null) return <span className="text-fg-muted">Not scored yet</span>;
   return (
     <span className="whitespace-nowrap tabular-nums">
@@ -93,22 +89,23 @@ function StatusCell({ s }: { s: Submission }) {
 /**
  * The signed-in student's reports, newest first: every paper they uploaded and every test they took,
  * with the stage each is in, the score once marked, and whether the teacher has released it. One
- * summary line, filter chips (All, From your teacher, My practice, Awaiting release) and 20 rows at a
+ * summary line, filter chips (All, From your teacher, My practice) and 20 rows at a
  * time. Only the student's own rows (their student key); a list with none says how to get the first one.
  */
 export function StudentReportList() {
   const user = useSession();
   const [show, setShow] = useState<Show>("all");
   const [limit, setLimit] = useState(PAGE_ROWS);
+  // Released reports that arrived since the last visit and are still unopened: the ones the badge counted.
+  const since = useNewReportsSince();
+  const seen = since && user.studentKey ? seenReports(user.studentKey) : null;
+  const isNew = (s: Submission) =>
+    Boolean(since && seen && s.status === "COMPLETED" && !s.withheld && s.updated_at > since && !seen.has(s.id));
   const fetcher = useCallback(async () => {
     const [subs, filters, history] = await Promise.all([
       getMySubmissions(user), getFilters().catch(() => null), getMyHistory(user).catch(() => []),
     ]);
-    const names = testNames(filters);
-    for (const entry of history) {
-      if (entry.rubric_id != null) names.set(entry.rubric_id, entry.rubric_name.replace(/\s+v\d+(?:\.\d+)*$/i, "").trim());
-    }
-    return { subs, names };
+    return { subs, names: paperNames(filters?.tests ?? [], history) };
   }, [user]);
   const { data, error, loading, reload } = useAsync(fetcher);
   const reports = data?.subs ?? [];
@@ -123,8 +120,17 @@ export function StudentReportList() {
       cell: (s) => fmtISTDate(s.created_at),
       sortValue: (s) => Date.parse(s.created_at),
     },
-    { key: "score", header: "Observed score", align: "right", cell: (s) => <ScoreCell s={s} />, sortValue: (s) => s.total_score },
-    { key: "status", header: "Status", cell: (s) => <StatusCell s={s} /> },
+    { key: "score", header: LABELS.score, align: "right", cell: (s) => <ScoreCell s={s} />, sortValue: (s) => s.total_score },
+    {
+      key: "status",
+      header: "Status",
+      cell: (s) => (
+        <span className="flex flex-wrap items-center gap-1.5">
+          <StatusCell s={s} />
+          {isNew(s) ? <Tag tone="info">New</Tag> : null}
+        </span>
+      ),
+    },
     openColumn,
   ];
 
@@ -132,7 +138,7 @@ export function StudentReportList() {
     <Panel
       id="student-report-records"
       icon={FileBarChart}
-      title="All Results"
+      title="All results"
       description={
         data
           ? [plural(reports.length, "result"), awaiting ? `${awaiting} awaiting your teacher` : null, "newest first"].filter(Boolean).join(" · ")

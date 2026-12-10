@@ -33,7 +33,7 @@ export function ConfidencePanel({ confidence, className }: { confidence: Confide
     <Panel
       id="confidence"
       icon={ShieldCheck}
-      title="Confidence in Assessment"
+      title="Confidence in assessment"
       action={<Tag tone={CONFIDENCE_TONE[confidence.level]}>{confidence.level}</Tag>}
       description="How much evidence stands behind your results. Not a rank or a forecast."
       className={className}

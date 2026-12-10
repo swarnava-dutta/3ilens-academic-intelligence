@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ChartColumn, ClipboardCheck, FileText, TrendingUp, Trophy } from "lucide-react";
 import { DataTable as ChartTable, LineChart } from "@/components/charts";
-import { SubjectDot } from "@/components/plan/plan-parts";
+import { SubjectDot, subjectSlot } from "@/components/plan/plan-parts";
 import {
   EmptyState,
   ErrorState,
@@ -21,6 +21,7 @@ import {
   type KpiItem,
 } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
+import { isPartialCounts } from "@/lib/attempt-scope";
 import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import type { HistoryEntry, Result, TopicMastery } from "@/lib/types";
@@ -90,11 +91,9 @@ function MovedChapterRow({ chapter: m }: { chapter: ReturnType<typeof movedChapt
 function chapterBands(result: Result) {
   const rows = result.topic_mastery.filter((t) => t.n > 0);
   return {
-    assessed: rows.length,
     secure: rows.filter((t) => t.mastery >= 70).length,
     middle: rows.filter((t) => t.mastery >= 40 && t.mastery < 70).length,
     weak: rows.filter((t) => t.mastery < 40).length,
-    thin: rows.filter((t) => t.n < 3).length,
   };
 }
 
@@ -107,9 +106,10 @@ function dayLabels(series: HistoryEntry[]): string[] {
 }
 
 /**
- * /student/progress (journeys S47-S50): the score over tests of the same length and subjects, the
- * chapters that moved between the last two of them, when each subject was last assessed, the chapters
- * the latest test covered (assessed is not the same as weak), and every graded test.
+ * /student/progress (journeys S47-S50): the score over tests of the same length and subjects (until
+ * there are two, each subject's score across every complete graded test), the chapters that moved
+ * between the last two of them, when each subject was last assessed, and the chapters the latest test
+ * covered (assessed is not the same as weak). The paper is named once, in the band.
  */
 export function StudentProgressView() {
   const me = useMe();
@@ -156,7 +156,7 @@ export function StudentProgressView() {
             action={
               <>
                 <LinkButton href={`${routes.student.upload}#upload`} variant="primary">
-                  Upload a solved paper
+                  {LABELS.upload}
                 </LinkButton>
                 <LinkButton href={routes.student.newTest}>{LABELS.newTest}</LinkButton>
               </>
@@ -183,7 +183,7 @@ export function StudentProgressView() {
   const best = series.reduce<HistoryEntry | null>((top, p) => (!top || p.pct > top.pct ? p : top), null);
   const change = previous ? latest.score - previous.score : null;
 
-  // Change and Best Score only once there are two comparable tests; the score itself is on the dashboard.
+  // Change and Best score only once there are two comparable tests; the score itself is on the dashboard.
   const items: KpiItem[] = [
     ...(change !== null && previous && series.length >= 2 && best
       ? [
@@ -196,7 +196,7 @@ export function StudentProgressView() {
             icon: TrendingUp,
           } satisfies KpiItem,
           {
-            label: "Best Score",
+            label: "Best score",
             value: String(Math.round(best.pct)),
             unit: "%",
             caption: <>Best of {series.length} comparable · <span className="whitespace-nowrap">{fmtDate(best.date)}</span></>,
@@ -205,64 +205,12 @@ export function StudentProgressView() {
         ]
       : []),
     {
-      label: "Graded Tests",
+      label: "Graded tests",
       value: String(papers.length),
       caption: `${series.length} like your latest`,
       icon: ClipboardCheck,
     },
-    {
-      label: "Chapters Assessed",
-      value: bands ? String(bands.assessed) : "—",
-      caption: <span className="line-clamp-2">{testName(latest.rubric_name)}</span>,
-      icon: ChartColumn,
-    },
   ];
-
-  const scorePanel = (
-    <Panel
-      id="score"
-      icon={TrendingUp}
-      title="Score Over Time"
-      description={<><span className="whitespace-nowrap tabular-nums">{shape}</span> · {latest.subjects.join(", ")} · Comparable tests only</>}
-    >
-      {series.length >= 2 && previous ? (
-        <>
-          <LineChart
-            series={[{ name: "Score", series: 1, points: series.map((p, i) => ({ x: labels[i], y: Math.round(p.pct) })) }]}
-            yDomain={[0, 100]}
-            unit="%"
-            insight={
-              <>
-                <strong className="mb-1 flex flex-wrap items-center gap-2">
-                  <TrendingUp aria-hidden className="size-3.5" strokeWidth={2} />
-                  Trend Insight
-                </strong>
-                {trendWords(latest.pct - previous.pct)} since <span className="whitespace-nowrap">{fmtDate(previous.date)}</span>: {marks(previous.score)} then, {marks(latest.score)} now. Different
-                questions each time, so small changes can be noise.
-              </>
-            }
-          />
-          <ChartTable
-            table={{
-              columns: ["Test", "Date", "Score", "%"],
-              rows: series.map((p) => [testName(p.rubric_name), fmtDate(p.date), `${marks(p.score)}/${marks(p.total_marks)}`, pct(p.pct)]),
-            }}
-          />
-        </>
-      ) : (
-        <EmptyState
-          title="Take another comparable test to see a trend."
-          body="Take another test of the same length, subjects and chapters to see whether your score moved."
-          action={<LinkButton href={routes.student.newTest}>{LABELS.newTest}</LinkButton>}
-        />
-      )}
-      {others > 0 ? (
-        <Notice tone="info" className="mt-3">
-          {plural(others, "other test")} of a different length, subjects or chapters, or incomplete, {others === 1 ? "is" : "are"} available in My Results.
-        </Notice>
-      ) : null}
-    </Panel>
-  );
 
   // When each subject was last assessed, with a neutral note for older evidence.
   const subjects = NEET_SUBJECTS.map((subject) => {
@@ -277,13 +225,92 @@ export function StudentProgressView() {
     return { subject, last, age, tests: covering.length, latestPct };
   });
 
+  // Until there are two comparable tests: each subject's score across the complete graded tests,
+  // practice included (a one-subject test's own score, the latest test's subject marks).
+  const complete = papers.filter((p) => !p.outcome_counts || !isPartialCounts(p.outcome_counts));
+  const bySubject = subjects
+    .map((s) => ({
+      subject: s.subject,
+      points: complete.flatMap((p) => {
+        if (p.submission_id === latest.submission_id) return s.latestPct !== null ? [{ p, y: s.latestPct }] : [];
+        const covered = NEET_SUBJECTS.filter((x) => coversSubject(p, x));
+        return covered.length === 1 && covered[0] === s.subject ? [{ p, y: p.pct }] : [];
+      }),
+    }))
+    .filter((s) => s.points.length);
+  // The chart orders its x axis (Test 1, Test 2, ...) by first appearance: the longest series goes first.
+  const most = Math.max(0, ...bySubject.map((s) => s.points.length));
+  bySubject.sort((a, b) => Number(b.points.length === most) - Number(a.points.length === most));
+
+  const scorePanel = series.length >= 2 && previous ? (
+    <Panel
+      id="score"
+      icon={TrendingUp}
+      title="Score over time"
+      description={<><span className="whitespace-nowrap tabular-nums">{shape}</span> · {latest.subjects.join(", ")} · Comparable tests only</>}
+    >
+      <LineChart
+        series={[{ name: "Score", series: 1, points: series.map((p, i) => ({ x: labels[i], y: Math.round(p.pct) })) }]}
+        yDomain={[0, 100]}
+        unit="%"
+        insight={
+          <>
+            <strong className="mb-1 flex flex-wrap items-center gap-2">
+              <TrendingUp aria-hidden className="size-3.5" strokeWidth={2} />
+              Trend insight
+            </strong>
+            {trendWords(latest.pct - previous.pct)} since <span className="whitespace-nowrap">{fmtDate(previous.date)}</span>: {marks(previous.score)} then, {marks(latest.score)} now. Different
+            questions each time, so small changes can be noise.
+          </>
+        }
+      />
+      <ChartTable
+        table={{
+          columns: ["Test", "Date", "Score", "%"],
+          rows: series.map((p) => [testName(p.rubric_name), fmtDate(p.date), `${marks(p.score)}/${marks(p.total_marks)}`, pct(p.pct)]),
+        }}
+      />
+      {others > 0 ? (
+        <Notice tone="info" className="mt-3">
+          {plural(others, "other test")} of a different length, subjects or chapters, or incomplete, {others === 1 ? "is" : "are"} available in My Results.
+        </Notice>
+      ) : null}
+    </Panel>
+  ) : (
+    <Panel id="score" icon={TrendingUp} title="Score over time" description="Each subject across your complete graded tests, practice included">
+      {most >= 2 ? (
+        <>
+          <LineChart
+            series={bySubject.map((s) => ({
+              name: s.subject,
+              series: subjectSlot(s.subject) ?? "context",
+              points: s.points.map((pt, i) => ({ x: `Test ${i + 1}`, y: Math.round(pt.y) })),
+            }))}
+            yDomain={[0, 100]}
+            unit="%"
+            insight={<>Each line is one subject on its own tests, oldest first. A score trend starts with a second test like your latest. Tests differ in length, so small changes can be noise.</>}
+          />
+          <ChartTable
+            table={{
+              columns: ["Subject", "Test", "Date", "%"],
+              rows: bySubject.flatMap((s) => s.points.map((pt) => [s.subject, testName(pt.p.rubric_name), fmtDate(pt.p.date), pct(pt.y)])),
+            }}
+          />
+        </>
+      ) : (
+        <p className="text-dense text-fg-muted">A score trend starts with a second test like your latest.</p>
+      )}
+      <LinkButton href={routes.student.newTest} className="mt-3">{LABELS.newTest}</LinkButton>
+    </Panel>
+  );
+
   const moved = result && before.data ? movedChapters(result, before.data) : [];
 
   const chaptersPanel = (
     <Panel
       icon={ChartColumn}
-      title="Chapter Coverage"
-      description={`${testName(latest.rubric_name)} · ${isFullPaper(latest) ? "Full test" : "Latest test"}`}
+      title="Chapter coverage"
+      description={isFullPaper(latest) ? "Your latest full test" : "Your latest test"}
     >
       <Notice tone="info" className="mb-3">Only assessed chapters have a result. Not assessed is not the same as weak.</Notice>
       {bands ? (
@@ -291,10 +318,10 @@ export function StudentProgressView() {
           {[
             { label: "70% or more", value: bands.secure, tone: "ok" as const },
             { label: "40 to 69%", value: bands.middle, tone: "warn" as const },
-            { label: "Below 40%", value: bands.weak, tone: "bad" as const },
+            { label: "Chapters below 40%", value: bands.weak, tone: "bad" as const },
           ].map((b) => (
-            <div key={b.label} className="flex min-w-0 flex-col-reverse items-center rounded-control border border-line-soft bg-surface p-2.5 text-center">
-              <dt className="mt-1"><Tag tone={b.tone}>{b.label}</Tag></dt>
+            <div key={b.label} className="flex min-w-0 flex-col-reverse items-center justify-end rounded-control border border-line-soft bg-surface p-2.5 text-center">
+              <dt className="mt-1"><Tag tone={b.tone} className="whitespace-normal">{b.label}</Tag></dt>
               <dd className="text-figure font-extrabold tabular-nums text-heading">{b.value}</dd>
             </div>
           ))}
@@ -305,15 +332,9 @@ export function StudentProgressView() {
         <ErrorState what="Could not load your latest report." onRetry={() => void report.reload()} retrying={report.loading} detail={errorMessage(report.error)} />
       )}
       {bands ? (
-        <div className="mt-3 space-y-1 text-dense text-fg-muted">
-          <p>
-            {plural(bands.assessed, "chapter")} assessed in {testName(latest.rubric_name)}
-            {bands.thin ? `; ${bands.thin} of them from fewer than 3 questions` : ""}.
-          </p>
-          <Link href={routes.student.report(latest.submission_id)} className={cn(link, tapTarget)}>
-            See each chapter in the report
-          </Link>
-        </div>
+        <Link href={routes.student.report(latest.submission_id)} className={cn(link, tapTarget, "mt-3 text-dense")}>
+          See each chapter in the report
+        </Link>
       ) : null}
     </Panel>
   );
@@ -323,7 +344,7 @@ export function StudentProgressView() {
       {header}
       <KpiBand
         label="Performance summary"
-        intro={{ title: "Your Trend", description: "Score over comparable tests and what moved", note: <>{testName(latest.rubric_name)} · <span className="whitespace-nowrap">{fmtDate(latest.date)}</span></> }}
+        intro={{ title: "Your trend", description: "Score over comparable tests and what moved", note: <>{testName(latest.rubric_name)} · <span className="whitespace-nowrap">{fmtDate(latest.date)}</span></> }}
         items={items}
       />
 
@@ -337,7 +358,7 @@ export function StudentProgressView() {
         {chaptersPanel}
       </div>
 
-      <Panel icon={ChartColumn} title="By Subject" description="Choose a subject for a new practice test on it.">
+      <Panel icon={ChartColumn} title="By subject" description="Choose a subject for a new practice test on it.">
         <ul className="divide-y divide-line-soft">
           {subjects.map((s) => (
             <li key={s.subject} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0">
@@ -365,7 +386,7 @@ export function StudentProgressView() {
       {previous ? (
           <Panel
             icon={ChartColumn}
-            title="Chapters That Moved"
+            title="Chapters that moved"
             description={<><span className="whitespace-nowrap">{fmtDate(previous.date)}</span> to <span className="whitespace-nowrap">{fmtDate(latest.date)}</span> · <span className="whitespace-nowrap tabular-nums">{MIN_QUESTIONS}+ questions</span> in both · <span className="whitespace-nowrap tabular-nums">{MOVED_PTS}+ points</span></>}
           >
             {!report.data && report.loading ? (

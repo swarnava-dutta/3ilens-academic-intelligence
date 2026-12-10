@@ -65,7 +65,19 @@ const labelText = cn(label, "text-xs text-heading");
  * URL search params, so views are shareable and survive reloads. Must be rendered inside
  * <Suspense>; renders nothing while /api/filters is loading or unavailable.
  */
-export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[]; className?: string }) {
+export function FilterBar({
+  show = ALL_FILTERS,
+  className,
+  allPapersLabel = "All papers",
+  defaultBatchId = null,
+}: {
+  show?: FilterKey[];
+  className?: string;
+  /** Label of the empty Paper option, i.e. what the page shows with no paper picked. */
+  allPapersLabel?: string;
+  /** The batch the page opens on (a faculty user's own): on its own it is not a filter to clear. */
+  defaultBatchId?: number | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -113,7 +125,7 @@ export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[
   );
   const active = show.some((key) => {
     const value = query[FILTER_PARAMS[key]];
-    return value !== null && value !== undefined && value !== "";
+    return value !== null && value !== undefined && value !== "" && !(key === "batch" && value === defaultBatchId);
   });
 
   return (
@@ -150,7 +162,7 @@ export function FilterBar({ show = ALL_FILTERS, className }: { show?: FilterKey[
             value={query.rubric_id ?? ""}
             onChange={(e) => setParam("test", e.target.value || null)}
           >
-            <option value="">All papers</option>
+            <option value="">{allPapersLabel}</option>
             {tests.map((t) => (
               <option key={t.rubric_id} value={t.rubric_id}>
                 {t.name} ({t.version})

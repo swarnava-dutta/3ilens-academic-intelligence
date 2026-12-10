@@ -5,7 +5,7 @@ import { ChartPie, ChartNoAxesColumn, Layers, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { DataTable, Donut, Histogram, LineChart } from "@/components/charts";
-import { EmptyState, link, nameLink, Notice, Panel, Tag, td, th, tr } from "@/components/ui";
+import { link, nameLink, Notice, Panel, Tag, td, th, tr } from "@/components/ui";
 import { pct1, plural } from "@/lib/format";
 import type { Cohort } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -39,7 +39,7 @@ export function DistributionPanel({ cohort, className }: { cohort: Cohort; class
     <Panel icon={ChartNoAxesColumn}
       id="distribution"
       className={cn("scroll-mt-4", className)}
-      title="Score Distribution"
+      title="Score distribution"
       description={`Students per score band${median !== null ? ` · Median ${pct1(median)} marked` : ""}`}
     >
       <div className="space-y-2">
@@ -81,7 +81,7 @@ export function SubjectPanel({ cohort, className }: { cohort: Cohort; className?
     <Panel icon={Layers}
       id="subjects"
       className={cn("scroll-mt-4", className)}
-      title="Subject Performance"
+      title="Subject performance"
       action={subjects.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all"}</button> : null}
       description={
         n > 0 && n < 3
@@ -160,7 +160,7 @@ export function AnswersPanel({
     <Panel icon={ChartPie}
       id="answers"
       className={cn("scroll-mt-4", className)}
-      title="Answer Outcomes"
+      title="Answer outcomes"
       action={
         <RevealLink href={href({ tab: "behaviour" })} tab="behaviour" onReveal={onReveal}>
           Exam behaviour
@@ -206,9 +206,26 @@ export function AnswersPanel({
   );
 }
 
+/** The batch's class tests (oldest first), whether they make a comparable trend, and the biggest
+ * paired changes; `shown` is false when there is nothing to compare yet. */
+export function progressOf(cohort: Cohort) {
+  const scope = cohort.scope;
+  const points =
+    scope && scope.batch_id !== null
+      ? (cohort.sittings ?? [])
+          .filter((s) => s.batch_id === scope.batch_id && s.is_class && s.average_pct !== null)
+          .sort((a, b) => (a.date < b.date ? -1 : 1))
+      : [];
+  const comparableTrend = points.length >= 2 && points.slice(1).every((s) => s.comparable_previous !== false);
+  const paired = cohort.paired_change ?? null;
+  const rows = (paired?.rows ?? []).filter((r) => r.comparable !== false && r.change !== null);
+  const biggest = [...rows].sort((a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0)).slice(0, 5);
+  return { points, comparableTrend, paired, biggest, shown: comparableTrend || biggest.length > 0 };
+}
+
 /**
  * Since the last test: the batch's class average test by test (two class tests or more), else the
- * students who sat a comparable earlier test, each with their change.
+ * students who sat a comparable earlier test, each with their change; nothing until one of those exists.
  */
 export function ProgressPanel({
   cohort,
@@ -223,16 +240,8 @@ export function ProgressPanel({
 }) {
   const staff = useStaffRoutes();
   const scope = cohort.scope;
-  const points =
-    scope && scope.batch_id !== null
-      ? (cohort.sittings ?? [])
-          .filter((s) => s.batch_id === scope.batch_id && s.is_class && s.average_pct !== null)
-          .sort((a, b) => (a.date < b.date ? -1 : 1))
-      : [];
-  const comparableTrend = points.length >= 2 && points.slice(1).every((s) => s.comparable_previous !== false);
-  const paired = cohort.paired_change ?? null;
-  const rows = (paired?.rows ?? []).filter((r) => r.comparable !== false && r.change !== null);
-  const biggest = [...rows].sort((a, b) => Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0)).slice(0, 5);
+  const { points, comparableTrend, paired, biggest, shown } = progressOf(cohort);
+  if (!shown) return null;
 
   let body: ReactNode;
   let description: ReactNode;
@@ -254,7 +263,7 @@ export function ProgressPanel({
         ]}
       />
     );
-  } else if (biggest.length) {
+  } else {
     description =
       paired && paired.paired > 1
         ? `${plural(paired.paired, "student")} against their last comparable test: ${paired.improved} up 5 or more, ${paired.declined} down 5 or more, ${paired.steady} steady.`
@@ -296,24 +305,13 @@ export function ProgressPanel({
         </table>
       </div>
     );
-  } else {
-    body = (
-      <EmptyState
-        title="Nothing to compare with yet."
-        body={
-          points.length === 1
-            ? `${scope?.batch_name ?? "This batch"} has one class test so far; the trend appears after the second.`
-            : "No student in this view has sat an earlier, comparable test."
-        }
-      />
-    );
   }
 
   return (
     <Panel icon={TrendingUp}
       id="since-last"
       className={cn("scroll-mt-4", className)}
-      title="Class Progress"
+      title="Class progress"
       description={description}
       action={
         <RevealLink href={href({ tab: "progress" })} tab="progress" onReveal={onReveal}>

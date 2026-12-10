@@ -11,7 +11,7 @@ export type HomeView = "exam" | "topics" | "roi" | "errors";
 export const VIEWS: readonly { key: HomeView; label: string; Icon: LucideIcon }[] = [
   { key: "exam", label: LABELS.exam, Icon: BookOpen },
   { key: "topics", label: LABELS.topics, Icon: ChartColumn },
-  { key: "roi", label: LABELS.priorities, Icon: LayoutGrid },
+  { key: "roi", label: LABELS.matrix, Icon: LayoutGrid },
   { key: "errors", label: LABELS.errors, Icon: TriangleAlert },
 ];
 

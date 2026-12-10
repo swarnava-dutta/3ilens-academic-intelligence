@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/components/shell/session-context";
 import { getPlanActions, PLAN_ACTIONS_EVENT, type PlanAction } from "@/lib/actions-api";
-import { getWeightage } from "@/lib/api";
+import { getFilters, getWeightage } from "@/lib/api";
 import { getMyResult, studentRequest } from "@/lib/me-api";
 import { getMyAssignments, getMyHistory, getMyPracticeTests, getMySubmissions, studentScope, type StudentIdentity } from "@/lib/student-api";
 import type { Result } from "@/lib/types";
-import { inFlight, latestPair } from "./format";
+import { inFlight, latestPair, paperNames } from "./format";
 
 const POLL_MS = 5000;
 
@@ -85,6 +85,14 @@ export function useSheets(me: StudentIdentity) {
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [busy, reload]);
   return state;
+}
+
+/** Key id -> paper name for the student's sheets (as My Results names them); empty when it cannot load. */
+export function usePaperNames(me: StudentIdentity) {
+  return useStudentResource(`${studentScope(me)}:paper-names`, useCallback(async () => {
+    const [filters, history] = await Promise.all([getFilters().catch(() => null), getMyHistory(me).catch(() => [])]);
+    return paperNames(filters?.tests ?? [], history);
+  }, [me])).data;
 }
 
 export function useHistory(me: StudentIdentity, refreshKey?: number) {

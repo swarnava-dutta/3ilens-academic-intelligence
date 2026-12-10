@@ -12,7 +12,7 @@ import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import type { AssignedTest, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { LABELS, accessOf, dueText, isOpen, todayIst } from "./format";
+import { LABELS, accessOf, dueText, isOpen, testTitle, todayIst } from "./format";
 import type { Pending } from "./home-panels";
 
 export type StudentActionState = {
@@ -152,14 +152,14 @@ export function MilestonePanel({
     body = (
       <>
         <div className="pb-3 text-center">
-          <p className="mx-auto max-w-[28ch] text-balance text-base font-bold text-heading">{next.title}</p>
+          <p className="mx-auto max-w-[28ch] text-balance text-base font-bold text-heading">{testTitle(next.title, next.test_id)}</p>
           <p className="mt-0.5 text-dense text-fg">{dueText(next.due_date, today)}</p>
           <p className="mt-0.5 text-xs text-fg-muted">
             From your teacher · <span className="whitespace-nowrap tabular-nums">{plural(next.total, "question")} · {next.duration_min} min</span>
           </p>
         </div>
         <LinkButton href={routes.student.take(next.test_id, next.assignment_id)} variant="primary" className="w-full">
-          {resume ? "Resume test" : "Take test"}
+          {resume ? "Resume test" : LABELS.startTest}
         </LinkButton>
       </>
     );
@@ -167,12 +167,12 @@ export function MilestonePanel({
     body = (
       <>
         <div className="pb-3 text-center">
-          <p className="text-base font-bold text-heading">Practice Checkpoint</p>
+          <p className="text-base font-bold text-heading">Practice checkpoint</p>
           <p className="mt-0.5 text-dense text-fg">Next: {first.topic}</p>
           <p className="mt-0.5 text-xs text-fg-muted">Online practice · {PRACTICE_QUESTIONS} questions</p>
         </div>
         <Button variant="primary" busy={busy} onClick={() => void checkpoint()} className="w-full">
-          Take test
+          {LABELS.startTest}
         </Button>
         {error ? (
           <p role="alert" className="mt-2 text-xs text-danger">

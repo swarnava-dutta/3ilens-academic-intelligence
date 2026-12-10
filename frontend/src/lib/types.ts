@@ -3005,6 +3005,7 @@ export interface StaffInput {
 
 export interface StaffPatchInput {
   name?: string;
+  email?: string;
   role?: StaffRole;
   branch_id?: number | null;
   subjects?: string[];

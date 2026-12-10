@@ -9,7 +9,7 @@ import { fmtISTDate, fmtMarks, fmtNumber, fmtPct1, fmtPctValue } from "../format
 import { realMinus } from "../patterns/shared";
 import { keyIsDraft, useRubric } from "../use-rubric";
 import { isPartialCounts } from "@/lib/attempt-scope";
-import { comparable } from "@/components/student/format";
+import { LABELS, comparable } from "@/components/student/format";
 import type { ExamMeta } from "@/lib/types";
 import { useReportView } from "../report-view-mode";
 import { BandChip, bandTone } from "./band-chip";
@@ -54,7 +54,7 @@ export function penaltyOf(result: Result): number {
  */
 export function ScoreBand({ result, className }: { result: Result; className?: string }) {
   const rubric = useRubric(result.rubric.id);
-  const { area } = useReportView();
+  const { area, mode } = useReportView();
   const score = result.total_score;
   const total = result.total_marks;
   const band = result.score_band;
@@ -65,7 +65,7 @@ export function ScoreBand({ result, className }: { result: Result; className?: s
   const partial = isPartialCounts(oc);
 
   const lead: KpiItem = {
-    label: "Observed score",
+    label: mode === "student" ? LABELS.score : "Observed score",
     icon: Award,
     value: fmtMarks(score),
     unit: `/${fmtMarks(total)}`,
@@ -250,6 +250,7 @@ export function ScoreHero({
   const band = result.score_band;
   const pctText = fmtPct1(score, total);
   const median = band?.batch_median_marks ?? batchMedian ?? null;
+  const { mode } = useReportView();
   return (
     <div className={cn("space-y-4", className)}>
       {band ? (
@@ -260,7 +261,7 @@ export function ScoreHero({
           table={{
             columns: ["Measure", "Marks"],
             rows: [
-              ["Observed score", `${fmtMarks(score)} (${pctText})`],
+              [mode === "student" ? LABELS.score : "Observed score", `${fmtMarks(score)} (${pctText})`],
               [
                 band.target_source === "batch_target" ? "Target (batch)" : "Target (On track line)",
                 `${fmtMarks(band.target_marks)} (${rulePct(band.target_pct)})`,

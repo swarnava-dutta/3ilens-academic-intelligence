@@ -10,7 +10,7 @@ import { routes } from "@/lib/routes";
 import { attemptsByTest } from "@/lib/student-api";
 import type { AssignedTest, Submission, TestSummary } from "@/lib/types";
 import { assignedTag } from "./due-panel";
-import { LABELS, accessOf, fmtDate, isOpen, marks, sheetStage, STAGE_LABEL, testName, todayIst } from "./format";
+import { LABELS, accessOf, awaitingRelease, fmtDate, isOpen, marks, sheetStage, STAGE_LABEL, testTitle, todayIst } from "./format";
 import { useAssignments, useMe, usePracticeTests, useSheets } from "./use-student";
 
 /** "Paper (PDF)": the printable paper with its answer sheet (never the key). */
@@ -23,7 +23,7 @@ function AttemptCell({ sheet }: { sheet: Submission }) {
   const stage = sheetStage(sheet);
   return (
     <div className="min-w-0">
-      {sheet.withheld ? (
+      {awaitingRelease(sheet) ? (
         <Tag>Awaiting release</Tag>
       ) : stage === "ready" ? (
         <p className="whitespace-nowrap text-dense tabular-nums">
@@ -64,7 +64,7 @@ export function StudentTestsView() {
     {
       key: "title",
       header: "Assessment",
-      cell: (r) => <div className="min-w-0 space-y-1"><p title={r.title} className="line-clamp-2 max-w-[22rem] break-words">{testName(r.title)}</p>{r.target === "students" ? <Tag tone="info">Assigned to you</Tag> : null}</div>,
+      cell: (r) => <div className="min-w-0 space-y-1"><p title={r.title} className="line-clamp-2 max-w-[22rem] break-words">{testTitle(r.title, r.test_id)}</p>{r.target === "students" ? <Tag tone="info">Assigned to you</Tag> : null}</div>,
       sortValue: (r) => r.title,
     },
     {
@@ -112,7 +112,7 @@ export function StudentTestsView() {
         <div className="flex flex-wrap items-center gap-2">
           {isOpen(r) ? (
             <LinkButton href={routes.student.take(r.test_id, r.assignment_id)} size="sm" variant="primary" className="relative z-10 min-w-[7.25rem] justify-center">
-              {accessOf(r) === "in_progress" ? "Resume" : "Start"}
+              {accessOf(r) === "in_progress" ? "Resume" : LABELS.startTest}
             </LinkButton>
           ) : null}
           {r.attempt && !r.attempt.result_withheld && r.attempt.submission_id !== null ? (
@@ -132,8 +132,7 @@ export function StudentTestsView() {
       key: "title",
       header: "Assessment",
       cell: (t) => {
-        // The same "(test N)" as My Results, so two tests on one chapter can be told apart.
-        const name = t.title.includes(`(test ${t.id})`) ? testName(t.title) : `${testName(t.title)} (test ${t.id})`;
+        const name = testTitle(t.title, t.id);
         return (
           <div className="min-w-0 space-y-1">
             <p title={name} className="line-clamp-2 max-w-[22rem] break-words font-semibold text-heading">{name}</p>
@@ -152,7 +151,7 @@ export function StudentTestsView() {
         const sheet = attempts.get(t.id);
         return sheet ? (
           t.delivery_format === "paper" && sheetStage(sheet) !== "ready" ? (
-            <Tag tone={sheet.withheld ? "neutral" : "info"}>{sheet.withheld ? "Awaiting release" : "Being graded"}</Tag>
+            <Tag tone={awaitingRelease(sheet) ? "neutral" : "info"}>{awaitingRelease(sheet) ? "Awaiting release" : "Being graded"}</Tag>
           ) : (
             <AttemptCell sheet={sheet} />
           )
@@ -171,18 +170,18 @@ export function StudentTestsView() {
         const sheet = attempts.get(t.id);
         return (
           <div className="flex flex-wrap items-center gap-2">
-            {sheet && !sheet.withheld && (t.delivery_format !== "paper" || sheetStage(sheet) === "ready") ? (
+            {sheet && !awaitingRelease(sheet) && (t.delivery_format !== "paper" || sheetStage(sheet) === "ready") ? (
               <LinkButton href={routes.student.report(sheet.id)} size="sm" className="relative z-10 min-w-[7.25rem] justify-center">
                 Open report
               </LinkButton>
             ) : !sheet && t.delivery_format !== "paper" ? (
               <LinkButton href={routes.student.take(t.id)} size="sm" variant="primary" className="relative z-10 min-w-[7.25rem] justify-center">
-                Start
+                {LABELS.startTest}
               </LinkButton>
             ) : null}
             {t.delivery_format === "paper" && (!sheet || sheetStage(sheet) !== "ready") ? (
-              <LinkButton href={routes.student.testUpload(t.id)} aria-label="Upload answer sheet" size="sm" icon={<FileUp className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />} className="relative z-10 min-w-[7.25rem] justify-center">
-                Upload sheet
+              <LinkButton href={routes.student.testUpload(t.id)} aria-label={`${LABELS.upload}: ${testTitle(t.title, t.id)}`} size="sm" icon={<FileUp className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />} className="relative z-10 min-w-[7.25rem] justify-center">
+                {LABELS.upload}
               </LinkButton>
             ) : null}
             <PaperLink testId={t.id} />
@@ -192,8 +191,13 @@ export function StudentTestsView() {
     },
   ];
 
-  const open = (assignments.data ?? []).filter(isOpen).length;
-  const assignedRows = assignments.data ? [...assignments.data].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")) : null;
+  // Tests still to take first (earliest due first), all of them in the preview; then the rest, newest first.
+  const due = (r: AssignedTest) => r.due_date ?? "9999";
+  const done = (r: AssignedTest) => r.attempt?.submitted_at ?? r.due_date ?? "";
+  const openRows = (assignments.data ?? []).filter(isOpen).sort((a, b) => due(a).localeCompare(due(b)));
+  const open = openRows.length;
+  const assignedRows = assignments.data ? [...openRows, ...assignments.data.filter((r) => !isOpen(r)).sort((a, b) => done(b).localeCompare(done(a)))] : null;
+  const assignedPreview = Math.max(4, open);
   const practiceRows = practice.data ? [...practice.data].sort((a, b) => b.created_at.localeCompare(a.created_at)) : null;
 
   const header = <PageHeader title={LABELS.assessments} description="Assigned assessments and your own practice · official NEET and AIPMT questions." primary={<>
@@ -214,19 +218,17 @@ export function StudentTestsView() {
         title="From your teacher"
         description={
           assignments.data?.length
-            ? `${open ? `${plural(open, "test")} to take` : "No tests open"} · by due date`
+            ? open ? `${plural(open, "test")} to take, listed first` : "No tests open"
             : "Assessments assigned to your batch or to you."
         }
-        action={assignments.data?.length ? <Tag tone={open ? "info" : "neutral"}>{plural(assignments.data.length, "assessment")}</Tag> : undefined}
         flush
       >
         <div id="teacher-assessments" className="min-w-0">
         <DataTable
           columns={assignedColumns}
-          rows={allAssigned ? assignedRows : assignedRows?.slice(0, 4)}
+          rows={allAssigned ? assignedRows : assignedRows?.slice(0, assignedPreview)}
           rowKey={(r) => r.assignment_id}
           caption="Tests from your teacher"
-          defaultSort={{ key: "due", dir: "asc" }}
           onSortChange={() => setAllAssigned(true)}
           loading={!assignments.data && assignments.loading}
           error={
@@ -242,9 +244,9 @@ export function StudentTestsView() {
           empty={<p className="text-dense text-fg-muted">No test is assigned to you right now.</p>}
         />
         </div>
-        {assignedRows && assignedRows.length > 4 ? (
+        {assignedRows && assignedRows.length > assignedPreview ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-3 py-2 sm:px-4">
-            <p className="text-xs text-fg-muted">{allAssigned ? assignedRows.length : 4} of {assignedRows.length} assessments</p>
+            <p className="text-xs text-fg-muted">{allAssigned ? assignedRows.length : assignedPreview} of {assignedRows.length} assessments</p>
             <Button size="sm" variant="quiet" className="min-h-11" icon={allAssigned ? ChevronUp : ChevronDown} aria-expanded={allAssigned} aria-controls="teacher-assessments" onClick={() => setAllAssigned((value) => !value)}>
               {allAssigned ? "Show fewer" : "View all"}
             </Button>

@@ -10,9 +10,10 @@ import { cn } from "@/lib/utils";
 import { fmt, fmtDate, fmtShortDate } from "./format";
 import { dayText, Disclosure, SMALL_GROUP } from "./owner-ui";
 import { AXIS, GRID, MUTED, Plot, SURFACE, useChart } from "@/components/charts/core";
+import { Disclosure as Fold } from "@/components/ui/disclosure";
 import { btn } from "@/components/ui/styles";
-import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
+import { trendByGroup, type TrendGroup } from "./scope";
 import { EmptyNote } from "./states";
 
 /** The chart series colours in fixed order; dashed lines distinguish repeated colours. */
@@ -63,9 +64,12 @@ interface Series {
   shape: Shape;
   dash?: string;
   points: TrendPoint[];
+  /** Two or more whole-class sittings, so a line joins them (else the legend shows a marker only). */
+  joined: boolean;
   /** Newest whole-class sitting (else the newest sitting). */
   last: TrendPoint;
 }
+
 
 const isMain = (p: TrendPoint) => p.main !== false;
 const dayMs = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).getTime();
@@ -79,16 +83,19 @@ function tip(p: TrendPoint): string {
 /**
  * Every sitting per batch on a time axis (x proportional to the date). Lines join only main
  * (3+ student) sittings of a batch; smaller sittings are hollow markers on their own. The legend
- * names each batch with its latest whole-class value. Below md the list view is shown by default.
+ * names each batch with its latest whole-class value. With `groups` (batch id to branch) the chart
+ * draws one series per branch instead, its batches averaged per date; the table still lists every
+ * sitting. Below md the list view is shown by default.
  */
-export function TrendChart({ trend }: { trend: TrendPoint[] }) {
+export function TrendChart({ trend, groups }: { trend: TrendPoint[]; groups?: Map<number, TrendGroup> }) {
   const [view, setView] = useState<"auto" | "chart" | "table">("auto");
   const [all, setAll] = useState(false);
   const c = useChart();
   const PW = c.w - M.left - M.right;
 
   const { series, t0, t1 } = useMemo(() => {
-    const valid = (trend ?? []).filter((p) => p && typeof p.average_pct === "number" && p.date);
+    const raw = (trend ?? []).filter((p) => p && typeof p.average_pct === "number" && p.date);
+    const valid = groups ? trendByGroup(raw, groups) : raw;
     const byBatch = new Map<number, TrendPoint[]>();
     for (const p of valid) {
       const list = byBatch.get(p.batch_id) ?? [];
@@ -108,12 +115,14 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
         shape: "circle" as Shape,
         dash: i >= SERIES.length ? `${4 + Math.floor(i / SERIES.length) * 2} 3` : undefined,
         points,
+        joined: mains.length > 1,
         last: mains[mains.length - 1] ?? points[points.length - 1],
       };
     });
     const times = valid.map((p) => dayMs(p.date));
     return { series, t0: Math.min(...times), t1: Math.max(...times) };
-  }, [trend]);
+  }, [trend, groups]);
+  const unit = groups ? "branch" : "batch";
 
   const span = t1 - t0;
   const x = (iso: string) => M.left + (span <= 0 ? PW / 2 : ((dayMs(iso) - t0) / span) * PW);
@@ -147,7 +156,7 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date) || a.batch_name.localeCompare(b.batch_name));
   const rows = all ? ordered : ordered.slice(0, 5);
-  const hasSmall = (trend ?? []).some((p) => !isMain(p));
+  const hasSmall = series.some((s) => s.points.some((p) => !isMain(p)));
 
   if (series.length === 0) {
     return <EmptyNote>Sittings appear once a batch has graded sheets on at least one test.</EmptyNote>;
@@ -174,7 +183,7 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
         {series.map((s) => (
           <li key={s.batchId} className="inline-flex items-center gap-1.5">
             <svg width="22" height="12" aria-hidden>
-              <line x1="1" y1="6" x2="21" y2="6" style={{ stroke: s.color }} strokeWidth="1.7" strokeDasharray={s.dash} />
+              {s.joined ? <line x1="1" y1="6" x2="21" y2="6" style={{ stroke: s.color }} strokeWidth="1.7" strokeDasharray={s.dash} /> : null}
               <Marker shape={s.shape} x={11} y={6} color={s.color} r={3.5} />
             </svg>
             <span className="font-medium text-heading">{s.name}</span>
@@ -197,7 +206,7 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
       <Plot
         chart={c}
         h={H}
-        label={`Average percentage per sitting for ${series.length} batches from ${fmtDate(new Date(t0).toISOString())} to ${fmtDate(new Date(t1).toISOString())}. ${series
+        label={`Average percentage per sitting for ${series.length} ${unit === "branch" ? "branches" : "batches"} from ${fmtDate(new Date(t0).toISOString())} to ${fmtDate(new Date(t1).toISOString())}. ${series
           .map((s) => `${s.name}: latest ${pct1(s.last.average_pct)} on ${dayText(s.last.date)}`)
           .join("; ")}. Use the arrow keys to read each sitting; the table view lists every value.`}
       >
@@ -247,17 +256,18 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
         })}
       </Plot>
       </div>
-      <Notice className="mt-2" title="How to read this chart">
-        {series[0].name}: latest {pct1(series[0].last.average_pct)} on {dayText(series[0].last.date)}. {" "}
-        Each line joins one batch&apos;s whole-class sittings ({SMALL_GROUP}+ students) in time order. The sittings can be
-        different papers sat by different students, so read a line as indicative, not as one group&apos;s trajectory.
-        Hover a point, or focus the chart and use the arrow keys, for the test, date and group size. Nearby points on the same date are spread horizontally for readability.
-      </Notice>
+      <Fold summary="About this chart" className="mt-2">
+        <p className="pb-1 text-xs text-fg-muted">
+          Each line joins one {unit}&apos;s whole-class sittings ({SMALL_GROUP}+ students) in time order{groups ? ", its batches averaged per date" : ""}. The sittings can be
+          different papers sat by different students, so read a line as indicative, not as one group&apos;s trajectory.
+          Hover a point, or focus the chart and use the arrow keys, for the test, date and group size. Nearby points on the same date are spread horizontally for readability.
+        </p>
+      </Fold>
     </div>
   );
 
   return (
-    <Panel title="Performance trend" icon={ChartNoAxesCombined} description="Average % of maximum marks per sitting (one test in one batch), on a time axis." action={
+    <Panel title="Performance trend" icon={ChartNoAxesCombined} description={groups ? "Average % of maximum marks per branch and date (its batches' sittings combined), on a time axis." : "Average % of maximum marks per sitting (one test in one batch), on a time axis."} action={
       <div className="flex flex-wrap items-center gap-2">
         {view === "auto" ? (
           <>

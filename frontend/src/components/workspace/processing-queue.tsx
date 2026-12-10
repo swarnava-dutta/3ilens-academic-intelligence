@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CircleCheck, CircleX, ClipboardCheck, Files, LoaderCircle, RefreshCw } from "lucide-react";
 import { FilterBar, useDashboardFilters } from "@/components/shared/filter-bar";
 import { btn, EmptyState, ErrorState, iconBtn, Notice, Panel, PanelSkeleton, Skeleton, Tab, TabList, TabPanel, Tabs, th } from "@/components/ui";
-import { errorCode, errorMessage, retrySubmission } from "@/lib/api";
+import { errorCode, errorMessage, getFilters, retrySubmission } from "@/lib/api";
 import type { Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { countByFilter, FILTER_LABEL, hasAnswersToConfirm, isReadyToRelease, matchesFilter, needsTeacher, SHEET_STATE_LABEL, sheetCount, sheetStage, type QueueFilter } from "./format";
@@ -82,6 +82,9 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
   const [releaseNotice, setReleaseNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [actions, setActions] = useState<Record<number, RowAction>>({});
+  // rubric_id -> paper name (the Paper filter's names); refetched when a sheet with a new paper appears.
+  const [papers, setPapers] = useState<Map<number, string>>(new Map());
+  const paperIds = [...new Set(queue.submissions?.map((s) => s.rubric_id))].sort().join();
 
   const setFilter = useCallback((next: QueueTab) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -121,6 +124,19 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
       window.removeEventListener("hashchange", fromHash);
     };
   }, [setFilter]);
+
+  useEffect(() => {
+    if (!paperIds) return;
+    let cancelled = false;
+    getFilters()
+      .then((f) => {
+        if (!cancelled) setPapers(new Map(f.tests.map((t) => [t.rubric_id, t.name.replace(/\s+v\d+(?:\.\d+)*$/i, "").trim()])));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [paperIds]);
 
   const counts = submissions ? { ...countByFilter(submissions), RELEASED: submissions.filter((s) => s.status === "COMPLETED" && s.release_status === "RELEASED").length } : null;
   const visible = submissions?.filter((s) =>
@@ -175,17 +191,19 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
       titleId="queue-title"
       title="Processing and review queue"
       icon={Files}
+      // Phones: refresh stays beside the title instead of taking its own row.
+      className="max-sm:[&>div:first-child]:flex-nowrap max-sm:[&>div:first-child>div:last-child]:basis-auto max-sm:[&>div:first-child>div:last-child]:pt-0"
       action={
-          <button
-            type="button"
-            onClick={manualRefresh}
-            disabled={refreshing}
-            className={cn(iconBtn, "max-[700px]:size-11!")}
-            aria-label="Refresh the list now"
-            title="Refresh the list now"
-          >
-            <RefreshCw className={cn("size-4 shrink-0", refreshing && "motion-safe:animate-spin")} strokeWidth={1.75} aria-hidden />
-          </button>
+        <button
+          type="button"
+          onClick={manualRefresh}
+          disabled={refreshing}
+          className={cn(iconBtn, "max-[700px]:size-11!")}
+          aria-label="Refresh the list now"
+          title="Refresh the list now"
+        >
+          <RefreshCw className={cn("size-4 shrink-0", refreshing && "motion-safe:animate-spin")} strokeWidth={1.75} aria-hidden />
+        </button>
       }
       description={
         <span aria-live="polite">
@@ -220,11 +238,11 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
 
       <Tabs value={filter} onValueChange={(v) => setFilter(v as QueueTab)}>
         <div className="px-3 pb-3">
-          <TabList label="Show sheets by status" className="min-w-0 max-[700px]:grid! max-[700px]:grid-cols-2! max-[700px]:gap-2">
+          <TabList label="Show sheets by status" className="min-w-0">
             {FILTERS.map(({ value, label }) => {
               const count = counts?.[value];
               return (
-                <Tab key={value} value={value} icon={FILTER_ICONS[value]} className="max-[700px]:min-h-11! max-[700px]:flex-col! max-[700px]:gap-1! max-[700px]:px-1.5!">
+                <Tab key={value} value={value} icon={FILTER_ICONS[value]}>
                   <span className="inline-flex max-w-full flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
                     {label}
                     <span className={cn("inline-flex shrink-0 items-center rounded-tag px-1.5 py-0.5 text-xs font-medium tabular-nums", filter === value ? "bg-secondary-foreground/15 text-secondary-foreground" : "bg-border-soft text-fg-muted")}>
@@ -299,7 +317,7 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
             <div className="min-w-0">
             <div className="relative max-w-full overflow-x-auto rounded-b-panel">
               <table className="w-full border-collapse text-left">
-                <caption className="sr-only">Answer sheets with their evidence, processing status, score and review actions.</caption>
+                <caption className="sr-only">Answer sheets with their paper and file, processing status, score and review actions.</caption>
                 <thead>
                   <tr>
                     {QUEUE_COLUMNS.filter((c) => showStatus || c !== "Status").map((c, i) => (
@@ -314,6 +332,7 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
                     <QueueRow
                       key={s.id}
                       submission={s}
+                      paper={papers.get(s.rubric_id) ?? null}
                       now={fetchedAt}
                       action={actions[s.id]}
                       onRetry={(row) => void retry(row)}

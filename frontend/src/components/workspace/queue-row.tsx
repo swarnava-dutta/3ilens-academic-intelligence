@@ -19,8 +19,8 @@ import { SheetStateTag } from "./sheet-state";
 
 /** The last column holds the row's actions; its header is for screen readers only. */
 export const QUEUE_COLUMNS = ["Student", "Paper / evidence", "Status", "Score", "Uploaded", "Actions"];
-/** Columns hidden on phones (the status tag moves under the student name there). */
-export const DESKTOP_ONLY = new Set(["Paper / evidence", "Status", "Uploaded"]);
+/** Columns hidden on phones (the paper moves under the student name; score and status to the line below). */
+export const DESKTOP_ONLY = new Set(["Paper / evidence", "Status", "Score", "Uploaded"]);
 /** Kept for callers; no column waits for 1536 px any more. */
 export const WIDE_ONLY = new Set<string>();
 /** Shown from 1280 px; below that the upload time sits under the file name. */
@@ -43,6 +43,7 @@ export interface RowAction {
 
 export function QueueRow({
   submission: s,
+  paper,
   now,
   action,
   onRetry,
@@ -50,6 +51,8 @@ export function QueueRow({
   showStatus = true,
 }: {
   submission: Submission;
+  /** The paper's name (the answer key it was graded with); null while unknown. */
+  paper: string | null;
   now: number | null;
   action: RowAction | undefined;
   onRetry: (submission: Submission) => void;
@@ -99,14 +102,27 @@ export function QueueRow({
     ? `Voice${duration ? ` ${duration}` : ""}${s.voice_question ? `, Q${s.voice_question}` : ""}`
     : null;
   const fileFacts = [
+    paper ? s.original_filename : null,
     voiceText,
     s.page_count ? `${s.page_count} ${s.page_count === 1 ? "page" : "pages"}` : null,
     languages.length ? (s.language_hints ?? []).join(" and ").toUpperCase() : null,
   ].filter(Boolean);
   const reportHref = staffReportHref(staff, s.id);
   const studentIdentity = `#${s.id}${s.student_ref && s.student_ref !== s.student_name ? `, ${s.student_ref}` : ""}`;
+  const fileTitle = s.file_sha256 ? `${s.original_filename}\nSHA-256 ${shortHash(s.file_sha256, 12)}` : s.original_filename;
   const confirmCount = s.low_confidence_answers ?? 0;
   const confirmTitle = `${confirmCount} ${confirmCount === 1 ? "answer needs" : "answers need"} confirmation before you release the report.`;
+
+  // Phones show the score on the line under the name, so the student column keeps its width.
+  const score = completed && s.total_score !== null ? (
+    <span className="tabular-nums">
+      <span className="text-sm font-semibold text-heading">
+        {Number.isInteger(s.total_score) ? s.total_score : s.total_score.toFixed(1)}
+      </span>
+      <span className="text-xs text-fg-muted">/{s.total_marks}</span>
+      {pct !== null ? <span className="ml-1.5 hidden text-xs text-fg-muted sm:inline">{pct}%</span> : null}
+    </span>
+  ) : null;
 
   return (
     <>
@@ -118,25 +134,25 @@ export function QueueRow({
       >
         <td className={cn(CELL, "w-full max-w-0 pl-4 md:w-auto md:max-w-[20rem]")}>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <Link href={reportHref} className={cn(nameLink, "line-clamp-2 min-w-0 max-w-full break-words text-sm max-[700px]:min-h-11 max-sm:w-full")} title={s.student_name}>
+            <Link href={reportHref} className={cn(nameLink, "line-clamp-2 min-w-0 max-w-full break-words text-sm max-[700px]:min-h-11 max-sm:w-full")} title={`${s.student_name} (${studentIdentity})`}>
               {s.student_name}
             </Link>
             {s.is_demo ? <Tag title="Sample row made for the demo; it was not read or graded">Sample</Tag> : null}
           </div>
-          <div className="mt-0.5 truncate text-xs tabular-nums text-fg-muted" title={studentIdentity}>
+          <div className="mt-0.5 truncate text-xs tabular-nums text-fg-muted max-md:hidden" title={studentIdentity}>
             {studentIdentity}
+          </div>
+          <div className="mt-0.5 truncate text-xs text-fg-muted md:hidden" title={paper ?? fileTitle}>
+            {paper ?? s.original_filename}
           </div>
           {stage ? <p className="mt-1 text-xs text-fg-muted md:hidden">{stage}</p> : null}
         </td>
 
         <td className={cn(CELL, "max-w-[16rem]", DESKTOP_CELL)}>
-          <span
-            className="block truncate text-heading"
-            title={s.file_sha256 ? `${s.original_filename}\nSHA-256 ${shortHash(s.file_sha256, 12)}` : s.original_filename}
-          >
-            {s.original_filename}
+          <span className="block truncate text-heading" title={paper ?? fileTitle}>
+            {paper ?? s.original_filename}
           </span>
-          <span className="mt-0.5 block text-xs text-fg-muted">
+          <span className="mt-0.5 block text-xs text-fg-muted [overflow-wrap:anywhere]" title={paper ? fileTitle : undefined}>
             {fileFacts.join(" · ")}
             <span className="xl:hidden" title={exact}>
               {fileFacts.length ? " · " : ""}
@@ -165,20 +181,12 @@ export function QueueRow({
           </td>
         ) : null}
 
-        <td className={cn(CELL, "w-px whitespace-nowrap text-right")}>
-          {completed && s.total_score !== null ? (
+        <td className={cn(CELL, "w-px whitespace-nowrap text-right", DESKTOP_CELL)}>
+          {score ? (
             <div className="flex flex-col items-end gap-1">
-              <span className="tabular-nums">
-                <span className="text-sm font-semibold text-heading">
-                  {Number.isInteger(s.total_score) ? s.total_score : s.total_score.toFixed(1)}
-                </span>
-                <span className="text-xs text-fg-muted">/{s.total_marks}</span>
-                {pct !== null ? <span className="ml-1.5 hidden text-xs text-fg-muted sm:inline">{pct}%</span> : null}
-              </span>
-              <span className="hidden md:inline-flex">
-                {/* An incomplete attempt (under half answered) gets no risk band: too little was answered. */}
-                {s.partial_attempt ? <Tag>Incomplete attempt</Tag> : <UrgencyBadge urgency={s.urgency} size="sm" />}
-              </span>
+              {score}
+              {/* An incomplete attempt (under half answered) gets no risk band: too little was answered. */}
+              {s.partial_attempt ? <Tag>Incomplete attempt</Tag> : <UrgencyBadge urgency={s.urgency} size="sm" />}
             </div>
           ) : (
             <span className="text-fg-muted" aria-label="No score yet">
@@ -192,7 +200,7 @@ export function QueueRow({
         </td>
 
         <td className={cn(CELL, "w-px whitespace-nowrap pr-4 text-right")}>
-          <div className="inline-flex flex-col items-end justify-end gap-1 sm:flex-row sm:items-center">
+          <div className="inline-flex items-center justify-end gap-1">
             {completed ? (
               <>
                 <Link href={reportHref} className={cn(btn.secondary, "px-2 text-xs max-[700px]:h-11!")} aria-label={`${reportAction} for ${s.student_name}`}>
@@ -241,8 +249,9 @@ export function QueueRow({
       </tr>
 
       <tr className={cn("md:hidden", !flagged && "border-b border-border-soft last:border-b-0")}>
-        <td colSpan={3} className="px-4 pt-0 pb-3">
+        <td colSpan={2} className="px-4 pt-0 pb-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {score}
             {answersToConfirm
               ? <Tag tone="warn" icon={TriangleAlert} title={confirmTitle} className="shrink-0 whitespace-nowrap">Needs your check</Tag>
               : showStatus ? <SheetStateTag submission={s} /> : null}

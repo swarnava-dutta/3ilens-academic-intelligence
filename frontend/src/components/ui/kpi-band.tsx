@@ -33,14 +33,18 @@ const CHANGE_TONE: Record<KpiChangeTone, string> = {
 /** Word units longer than six characters get their own line; short words stay beside the figure. */
 const wordUnit = (unit: ReactNode) => typeof unit === "string" && /^[A-Za-z]/.test(unit);
 
+/** A word in place of a figure ("Pre-MVP"): smaller and allowed to wrap, so a phone card never clips it. */
+const wordValue = (value: ReactNode) => typeof value === "string" && /[A-Za-z]/.test(value) && !/\d/.test(value);
+
 function Figure({ item, size, labelId }: { item: KpiItem; size: "hero" | "figure"; labelId: string }) {
   const figureId = `${labelId}-figure`;
   const unitIsWord = wordUnit(item.unit);
   const unitOnOwnLine = unitIsWord && typeof item.unit === "string" && item.unit.length > 6;
+  const word = wordValue(item.value);
   const body = (
     <>
-      <span className="whitespace-nowrap tabular-nums">
-        <span className={cn(size === "hero" ? "text-hero" : "text-figure", "font-extrabold tracking-[-0.04em]")}>{item.value}</span>
+      <span className={cn("tabular-nums", word ? "break-words" : "whitespace-nowrap")}>
+        <span className={cn(word ? "text-xl" : size === "hero" ? "text-hero" : "text-figure", "font-extrabold tracking-[-0.04em]")}>{item.value}</span>
         {item.unit && !unitOnOwnLine ? <span className={unitIsWord ? "ml-1 text-base font-bold text-heading" : "ml-0.5 text-sm font-normal text-fg-muted"}>{item.unit}</span> : null}
       </span>
       {item.unit && unitOnOwnLine ? (

@@ -77,9 +77,9 @@ export function OutcomeChip({ status, change, className }: { status: OutcomeStat
   );
 }
 
-/** The roster's Action cell: the last action since the latest paper, else "None yet". Warn text only
- * for an at-risk student with nothing logged (the rows Act on first is about); an older action is
- * shown as quiet context. */
+/** The roster's Action cell: the last action since the latest paper, else the Log intervention button
+ * (the Status cell already says at risk; the button says nothing is logged), with an older action as
+ * quiet context. */
 export function ActionStatus({
   row,
   onLog,
@@ -104,28 +104,20 @@ export function ActionStatus({
   if (row.latest.urgency === "on_track") {
     return <span className="text-dense text-fg-muted">{compact ? "On track, no action needed" : "Not needed"}</span>;
   }
-  const urgent = row.latest.urgency === "at_risk";
   const older = row.actions.count > 0 && last ? `Earlier: ${last.topic}, ${fmtDay(last.applied_at)}` : null;
   return (
     <span className="flex flex-col items-start gap-0.5">
-      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span
-          className={cn("text-dense", urgent ? "font-medium text-warn-700" : "text-fg-muted")}
-          title={`No action logged since the latest paper (uploaded ${fmtDay(row.latest.date)})`}
+      {onLog ? (
+        <button
+          type="button"
+          onClick={onLog}
+          className={cn(btn.secondary, "h-11 px-2.5 text-xs lg:h-8")}
+          aria-label={`Log intervention for ${row.student_name}`}
+          title={`No action yet since the latest paper (uploaded ${fmtDay(row.latest.date)})`}
         >
-          {compact ? "No action since latest paper" : "None yet"}
-        </span>
-        {onLog ? (
-          <button
-            type="button"
-            onClick={onLog}
-            className={cn(btn.secondary, "h-11 px-2.5 text-xs lg:h-8")}
-            aria-label={`Log intervention for ${row.student_name}`}
-          >
-            Log intervention
-          </button>
-        ) : null}
-      </span>
+          Log intervention
+        </button>
+      ) : null}
       {older ? <span className="text-xs text-fg-muted">{older}</span> : null}
     </span>
   );

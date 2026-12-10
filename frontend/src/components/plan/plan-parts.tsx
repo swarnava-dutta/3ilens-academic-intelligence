@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { Check, CircleCheck } from "lucide-react";
 import { fmtISTDate } from "@/components/report/format";
 import { matchPending, usePlanActions } from "@/components/report/pending-actions";
@@ -10,7 +11,7 @@ import type { PlanAction as StudentAction } from "@/lib/actions-api";
 import type { PlanAction, Result, StudyPlan } from "@/lib/types";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
-import { LABELS } from "@/components/student/format";
+import { LABELS, todayIst } from "@/components/student/format";
 
 /** Plan step names in the demo's words (the same verbs as the report's focus list). */
 export const STEP_LABEL: Record<PlanAction, string> = {
@@ -88,37 +89,24 @@ export interface SubjectHours {
   subject: string;
   hours: number;
   share: number;
-  topics: number;
 }
 
-/** This week's planned hours by subject (the focus topics' allocated hours), in NEET subject order. */
+/** This week's planned hours by subject (the plan's allocated hours), in NEET subject order. */
 export function subjectHours(plan: StudyPlan): { rows: SubjectHours[]; planned: number; spare: number } {
-  const by = new Map<string, { hours: number; topics: number }>();
-  for (const t of plan.focus) {
-    if (!(t.allocated_hours > 0)) continue;
-    const row = by.get(t.subject) ?? { hours: 0, topics: 0 };
-    row.hours += t.allocated_hours;
-    row.topics += 1;
-    by.set(t.subject, row);
-  }
-  const planned = [...by.values()].reduce((sum, r) => sum + r.hours, 0);
+  const by = new Map<string, number>();
+  for (const t of plan.focus) if (t.allocated_hours > 0) by.set(t.subject, (by.get(t.subject) ?? 0) + t.allocated_hours);
+  const planned = [...by.values()].reduce((sum, h) => sum + h, 0);
   const rows = [...by]
-    .map(([subject, r]) => ({ subject, hours: r.hours, topics: r.topics, share: planned > 0 ? (100 * r.hours) / planned : 0 }))
+    .map(([subject, hours]) => ({ subject, hours, share: planned > 0 ? (100 * hours) / planned : 0 }))
     .sort((a, b) => bySubjectOrder(a.subject, b.subject));
   return { rows, planned, spare: Math.max(0, plan.study_hours - planned) };
 }
 
-/** Subject, planned hours this week and share of the planned time. */
-export function StudyTimeTable({
-  plan,
-  compact = false,
-  caption = "Planned study hours by subject this week",
-}: {
-  plan: StudyPlan;
-  /** Leaves out the topic count (a narrow dashboard panel). */
-  compact?: boolean;
-  caption?: string;
-}) {
+/**
+ * Subject, planned hours this week and share of the planned time. No chapter count: the hours follow
+ * the plan's own allocation, which can rank chapters differently from the priorities list.
+ */
+export function StudyTimeTable({ plan, caption = "Planned study hours by subject this week" }: { plan: StudyPlan; caption?: string }) {
   const { rows } = subjectHours(plan);
   const columns: DataTableColumn<SubjectHours>[] = [
     {
@@ -144,7 +132,6 @@ export function StudyTimeTable({
       ),
     },
   ];
-  if (!compact) columns.push({ key: "topics", header: "Topics", align: "right", hideBelow: "md", cell: (r) => r.topics });
   return (
     <DataTable
       stack="never"
@@ -158,20 +145,23 @@ export function StudyTimeTable({
   );
 }
 
-/** Topics to spend less time on: the plan's deprioritised list, then the areas kept warm. */
-export function deprioritised(result: Result): { topic: string; note: string }[] {
-  const out: { topic: string; note: string }[] = [];
+/**
+ * Chapters to spend less time on: the plan's deprioritised list, then the areas kept warm. The reason
+ * (low return for the time) is the panel's description; only a kept-warm chapter notes its result.
+ */
+export function deprioritised(result: Result): { topic: string; note: string | null }[] {
+  const out: { topic: string; note: string | null }[] = [];
   // A chapter on the priority list is never also one to drop.
   const seen = new Set((result.focus_topics?.rows ?? []).map((r) => r.topic.trim().toLowerCase()));
-  const add = (topic: string, note: string) => {
+  const add = (topic: string, note: string | null) => {
     const k = topic.trim().toLowerCase();
     if (!k || seen.has(k)) return;
     seen.add(k);
     out.push({ topic, note });
   };
-  for (const d of result.study_plan.deprioritised) add(d.topic, "low return for the time");
-  for (const k of result.focus_topics?.keep_warm ?? []) add(k.topic, `maintenance (${Math.round(k.mastery)}%)`);
-  for (const t of result.study_plan.topics) if (t.quadrant === "no_action") add(t.topic, "maintenance");
+  for (const d of result.study_plan.deprioritised) add(d.topic, null);
+  for (const k of result.focus_topics?.keep_warm ?? []) add(k.topic, `already ${Math.round(k.mastery)}%`);
+  for (const t of result.study_plan.topics) if (t.quadrant === "no_action") add(t.topic, null);
   return out;
 }
 
@@ -187,7 +177,7 @@ export function DeprioritiseList({ result, limit = 4, className }: { result: Res
     <ul className="list-disc space-y-1.5 pl-4 text-dense leading-relaxed text-fg marker:text-warning-fill">
       {topics.map((d) => (
         <li key={d.topic} className="wrap-anywhere">
-          <span className="font-semibold text-heading">{d.topic}</span> <span className="text-fg-muted">· {d.note}</span>
+          <span className="font-semibold text-heading">{d.topic}</span>{d.note ? <span className="text-fg-muted"> · {d.note}</span> : null}
         </li>
       ))}
     </ul>
@@ -198,7 +188,7 @@ export function DeprioritiseList({ result, limit = 4, className }: { result: Res
       {remaining.length ? (
         <details className="mt-2">
           <summary className="min-h-11 cursor-pointer rounded-control py-3 text-xs font-semibold text-heading underline decoration-kpi-icon/45 underline-offset-2 hover:text-primary sm:min-h-0 sm:py-0">
-            Show {remaining.length} more {remaining.length === 1 ? "topic" : "topics"}
+            Show {remaining.length} more {remaining.length === 1 ? "chapter" : "chapters"}
           </summary>
           <div className="mt-2">{list(remaining)}</div>
         </details>
@@ -210,24 +200,38 @@ export function DeprioritiseList({ result, limit = 4, className }: { result: Res
 /**
  * The ranked checklist of the latest report's priorities: rank circles (a tick once done), the
  * chapter, why it is a priority and what to study, with Do it now and Do it later on each open row.
+ * A row already kept for later shows its date and its own controls (Do it now, Change date); their
+ * ids go to `onMatched`, so the page's pending list can leave them out.
  */
 export function PlanChecklist({
   result,
   limit = 5,
   actions = true,
+  onMatched,
   className,
 }: {
   result: Result;
   limit?: number;
   actions?: boolean;
+  onMatched?: (ids: number[]) => void;
   className?: string;
 }) {
   const studentKey = result.submission.student_ref ?? "";
   const planned = usePlanActions(studentKey, true);
+  const [today] = useState(todayIst);
   const focus = result.focus_topics;
   const chapterLevel = focus?.level === "chapter";
   const target = focus?.target_pct ?? 85;
-  const rows = (focus?.rows ?? []).slice(0, limit);
+  const rows = (focus?.rows ?? []).slice(0, limit).map((row, i) => {
+    const draft = focusRowAction(row, chapterLevel, result.submission.id, i + 1, result.study_plan);
+    const done = doneFor(planned.data?.done, draft.chapter, draft.subject, result.submission.id);
+    const kept = !done && actions && studentKey ? matchPending(planned.data?.pending, draft) : null;
+    return { row, draft, done, kept };
+  });
+  const matched = rows.flatMap((r) => (r.kept ? [r.kept.id] : [])).join(",");
+  useEffect(() => {
+    onMatched?.(matched ? matched.split(",").map(Number) : []);
+  }, [matched, onMatched]);
   if (!rows.length) {
     return (
       <p className={cn("text-dense text-fg-muted", className)}>
@@ -237,10 +241,7 @@ export function PlanChecklist({
   }
   return (
     <ol className={cn("divide-y divide-line-soft", className)}>
-      {rows.map((row, i) => {
-        const draft = focusRowAction(row, chapterLevel, result.submission.id, i + 1, result.study_plan);
-        const done = doneFor(planned.data?.done, draft.chapter, draft.subject, result.submission.id);
-        const kept = matchPending(planned.data?.pending, draft);
+      {rows.map(({ row, draft, done, kept }, i) => {
         const subject = row.subject && row.subject !== row.topic ? `${row.subject} · ` : "";
         const thin = row.low_evidence ? ` · from ${row.n} ${row.n === 1 ? "question" : "questions"}` : "";
         return (
@@ -265,10 +266,18 @@ export function PlanChecklist({
                 </Tag>
               ) : actions && studentKey ? (
                 kept ? (
-                  // The action itself (Do it now, Change date) is in Pending actions on the same page.
-                  <p className="mt-2 text-xs text-fg-muted">
-                    {kept.due_date ? <>Planned for <time dateTime={kept.due_date} className="whitespace-nowrap tabular-nums">{fmtISTDate(kept.due_date)}</time></> : "Planned without a date"}
-                  </p>
+                  // Kept for later: its date and controls live here, not again in Pending actions.
+                  <div className="mt-2 space-y-1">
+                    <p className="text-xs text-fg-muted">
+                      {kept.due_date ? (
+                        <>
+                          {kept.due_date < today ? "Overdue, planned for" : "Planned for"}{" "}
+                          <time dateTime={kept.due_date} className="whitespace-nowrap tabular-nums">{fmtISTDate(kept.due_date)}</time>
+                        </>
+                      ) : "Planned without a date"}
+                    </p>
+                    <PlanActionButtons key={kept.id} studentKey={studentKey} action={kept} />
+                  </div>
                 ) : (
                   <PlanActionButtons
                     studentKey={studentKey}

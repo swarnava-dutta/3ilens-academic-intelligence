@@ -51,7 +51,7 @@ export function CohortErrorCard({
   return (
     <div className="space-y-4">
       <PageHeader title={title} />
-      <Panel icon={TriangleAlert} title="Results Unavailable">
+      <Panel icon={TriangleAlert} title="Results unavailable">
         <ErrorState
           what="Could not load the class results."
           hint="The page keeps trying on its own. If it stays down, ask your admin to check the server."
@@ -68,7 +68,7 @@ export function CohortErrorCard({
 export function CohortEmpty({ reading }: { reading: number }) {
   const staff = useStaffRoutes();
   return (
-    <Panel icon={ClipboardList} title="No Graded Sheets Yet">
+    <Panel icon={ClipboardList} title="No graded sheets yet">
       <EmptyState
         title="Upload the question paper and the answer sheets in Intake."
         body={

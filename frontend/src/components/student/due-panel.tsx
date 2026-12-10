@@ -8,7 +8,7 @@ import { errorMessage } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import type { AssignedTest } from "@/lib/types";
-import { accessOf, dueBucket, dueText, fmtDate, isOpen, todayIst } from "./format";
+import { LABELS, accessOf, dueBucket, dueText, fmtDate, isOpen, testTitle, todayIst } from "./format";
 import type { StudentActionState } from "./home-side";
 
 type Loaded<T> = { data: T | null; error: unknown; loading: boolean; reload: () => void };
@@ -40,17 +40,18 @@ export function assignedTag(row: AssignedTest, today: string): { label: string; 
 function AssignedRow({ row, today }: { row: AssignedTest; today: string }) {
   const access = accessOf(row);
   const status = assignedTag(row, today);
+  const name = testTitle(row.title, row.test_id);
   return (
     <li className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 py-2.5 first:pt-0 last:pb-0">
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-dense font-semibold text-heading" title={row.title}>{row.title}</p>
+        <p className="line-clamp-2 text-dense font-semibold text-heading" title={name}>{name}</p>
         <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-fg-muted">
           <Tag tone={status.tone}>{status.label}</Tag>
           {access === "open" ? <span className="whitespace-nowrap">{plural(row.total, "question")} · {row.duration_min} min</span> : null}
         </p>
       </div>
-      <LinkButton href={routes.student.take(row.test_id, row.assignment_id)} size="sm">
-        {access === "in_progress" ? "Resume" : "Start"}
+      <LinkButton href={routes.student.take(row.test_id, row.assignment_id)} size="sm" aria-label={`${access === "in_progress" ? "Resume" : LABELS.startTest}: ${name}`}>
+        {access === "in_progress" ? "Resume" : LABELS.startTest}
       </LinkButton>
     </li>
   );

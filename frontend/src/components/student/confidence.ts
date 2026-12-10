@@ -86,10 +86,12 @@ export function assessConfidence(
   ).length < 30);
   const level: ConfidenceLevel = thin ? "Limited" : limits.length === 0 ? "High" : limits.length === 1 ? "Moderate" : "Limited";
   const next =
-    full.length < 2
-      ? "Take another full-length test to add evidence."
-      : age > RECENT_DAYS
-        ? "Take a new test: your latest evidence is over a month old."
-        : "Keep testing every week or two.";
+    full.length === 0
+      ? "Take a full-length test to add evidence."
+      : full.length === 1
+        ? "Take another full-length test to add evidence."
+        : age > RECENT_DAYS
+          ? "Take a new test: your latest evidence is over a month old."
+          : "Keep testing every week or two.";
   return { level, short: compactLimits[0] ?? `${full.length} full-length tests graded`, limits, supports, next };
 }

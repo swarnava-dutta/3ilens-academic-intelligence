@@ -1,14 +1,16 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { RefreshCw, Target, Users } from "lucide-react";
+import { Download, LoaderCircle, RefreshCw, SlidersHorizontal, Target, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHealth } from "@/components/app-shell";
 import { FilterBar, useDashboardFilters } from "@/components/shared/filter-bar";
+import { Popover } from "@/components/shared/popover";
 import { URGENCY_LABELS } from "@/components/shared/urgency-badge";
 import { useSession } from "@/components/shell/session-context";
+import { Dialog } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { btn, focusRing, panel } from "@/components/ui/styles";
@@ -20,7 +22,7 @@ import type { RosterRow, StudentRoster } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { demoTagFor } from "./bits";
 import { downloadCsv } from "./export-csv";
-import { ExportMenu, useExportScope, type ExportItems } from "./export-menu";
+import { ExportList, ExportMenu, useExportScope, type ExportItems } from "./export-menu";
 import { isoDay, studentParam, versionedNames } from "./format";
 import { LogActionDialog, type LogTarget } from "./log-action-dialog";
 import { normalizeRoster } from "./normalize-roster";
@@ -71,6 +73,7 @@ export function StudentsView() {
   const [logTarget, setLogTarget] = useState<LogTarget | null>(null);
   const [actionsRefresh, setActionsRefresh] = useState(0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [scopeSheet, setScopeSheet] = useState(false);
   const closeToast = useCallback(() => setToast(null), []);
   const opener = useRef<HTMLElement | null>(null);
   // "Show all" belongs to one filter state: any filter / sort / scope change starts short again
@@ -171,7 +174,7 @@ export function StudentsView() {
   const { batches } = useHealth();
   const exportScope = useExportScope(
     batchId === null ? null : (batches?.find((b) => b.id === batchId)?.name ?? rows[0]?.batch.name ?? `Batch ${batchId}`),
-    rubricId === null ? "all papers" : (rows.find((r) => r.latest)?.latest?.short_name ?? "the chosen paper"),
+    rubricId === null ? "latest papers" : (rows.find((r) => r.latest)?.latest?.short_name ?? "the chosen paper"),
     branchId,
   );
   const zipUrl = bundleZipUrl({ batch_id: batchId, rubric_id: rubricId, branch_id: branchId });
@@ -188,6 +191,33 @@ export function StudentsView() {
   const scoped = batchId !== null || rubricId !== null || demoExcluded;
   const statusWords: string[] = Object.values(URGENCY_LABELS);
   const narrowing = describeNarrowing(params).map((p) => (statusWords.includes(p) ? p.toLowerCase() : p));
+  const filterProps = {
+    allPapersLabel: "Latest paper each",
+    defaultBatchId: user.role === "faculty" ? user.batchId : null,
+  };
+  const sampleToggle = mixed || demoExcluded ? (
+    <label className="inline-flex h-11 items-center gap-2 text-sm font-semibold text-heading sm:h-9">
+      <input
+        type="checkbox"
+        checked={!demoExcluded}
+        onChange={(e) => setParams({ demo: e.target.checked ? null : "exclude", student: null })}
+        className={cn("size-4 rounded-tag border-border-strong accent-primary", focusRing)}
+      />
+      Show sample students
+    </label>
+  ) : null;
+  const refreshButton = (
+    <button
+      type="button"
+      className={cn(btn.secondary, "w-11 shrink-0 px-0 sm:w-9")}
+      onClick={() => setNonce((n) => n + 1)}
+      disabled={loading}
+      aria-label="Refresh"
+      title="Refresh"
+    >
+      <RefreshCw className={cn("size-4", loading && "animate-spin motion-reduce:animate-none")} strokeWidth={1.75} aria-hidden />
+    </button>
+  );
 
   return (
     <div className="space-y-3.5">
@@ -204,38 +234,32 @@ export function StudentsView() {
         <Tab value="students" icon={Users}>Students</Tab>
         <Tab value="topics" icon={Target}>Chapters to re-teach</Tab>
       </TabList>
-      {/* The demo's filter bar: one white card with the scope selects and the page's tools. */}
-      <div className={cn(panel, "flex flex-col gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-end print:hidden")}>
-        <FilterBar show={["batch", "test"]} className="min-w-0 sm:flex-1" />
-        {mixed || demoExcluded ? (
-          <label className="inline-flex h-11 items-center gap-2 text-sm font-semibold text-heading sm:h-9">
-            <input
-              type="checkbox"
-              checked={!demoExcluded}
-              onChange={(e) => setParams({ demo: e.target.checked ? null : "exclude", student: null })}
-              className={cn("size-4 rounded-tag border-border-strong accent-primary", focusRing)}
-            />
-            Show sample students
-          </label>
-        ) : null}
+      {/* The demo's filter bar: one white card with the scope selects and the page's tools; on phones one
+          scope button that opens the selects in a sheet, as on the Dashboard. */}
+      <div className={cn(panel, "hidden gap-3 p-3 sm:flex sm:flex-row sm:flex-wrap sm:items-end print:hidden")}>
+        <FilterBar show={["batch", "test"]} {...filterProps} className="min-w-0 sm:flex-1" />
+        {sampleToggle}
         <div className="flex items-center gap-2 sm:ml-auto">
           <ExportMenu scope={exportScope} items={exportItems} />
-          <button
-            type="button"
-            className={cn(btn.secondary, "w-11 px-0 sm:w-9")}
-            onClick={() => setNonce((n) => n + 1)}
-            disabled={loading}
-            aria-label="Refresh"
-            title="Refresh"
-          >
-            <RefreshCw
-              className={cn("size-4", loading && "animate-spin motion-reduce:animate-none")}
-              strokeWidth={1.75}
-              aria-hidden
-            />
-          </button>
+          {refreshButton}
         </div>
       </div>
+      <div className="flex min-w-0 gap-2 sm:hidden print:hidden">
+        <button type="button" onClick={() => setScopeSheet(true)} aria-haspopup="dialog" aria-expanded={scopeSheet}
+          className={cn(btn.secondary, "h-auto min-h-11 min-w-0 flex-1 justify-start py-2 text-left")}>
+          {loading ? <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden /> : <SlidersHorizontal className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}
+          <span className="min-w-0 truncate" title={exportScope}>{exportScope}</span>
+        </button>
+        <Popover label={<span className="sr-only">Export</span>} chevron={false} buttonClassName={cn(btn.secondary, "size-11 px-0")}
+          icon={<Download className="size-4" strokeWidth={1.75} aria-hidden />}>
+          {(close) => <ExportList scope={exportScope} items={exportItems} close={close} />}
+        </Popover>
+        {refreshButton}
+      </div>
+      <Dialog open={scopeSheet} onClose={() => setScopeSheet(false)} title="Batch and paper" variant="drawer"
+        footer={<button type="button" onClick={() => setScopeSheet(false)} className={cn(btn.primary, "min-h-11 w-full")}>Show students</button>}>
+        {scopeSheet ? <div className="grid gap-4"><FilterBar show={["batch", "test"]} {...filterProps} />{sampleToggle}</div> : null}
+      </Dialog>
 
       <TabPanel value="students" className="space-y-3.5 pt-0">
       {failure ? (

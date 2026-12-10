@@ -3251,6 +3251,7 @@ class StaffInput(BaseModel):
 
 class StaffPatchInput(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+    email: RecipientEmail | None = None
     role: Literal["faculty", "academic_head"] | None = None
     branch_id: int | None = Field(default=None, gt=0)
     subjects: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]] | None = Field(default=None, max_length=30)

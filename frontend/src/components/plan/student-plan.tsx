@@ -1,21 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Ban, CalendarDays, Clock, FileText, ListChecks, Target } from "lucide-react";
 import { fmtISTDate, plannedMinutesText } from "@/components/report/format";
 import { PendingActions } from "@/components/report/pending-actions";
+import { assessConfidence } from "@/components/student/confidence";
 import { useMe } from "@/components/student/use-student";
 import { DataTable, EmptyState, ErrorState, KpiBand, Notice, Panel, PanelSkeleton, btn, link, type DataTableColumn } from "@/components/ui";
+import type { PlanAction } from "@/lib/actions-api";
 import { errorMessage } from "@/lib/api";
-import { isPartialCounts } from "@/lib/attempt-scope";
 import { getMyResult } from "@/lib/me-api";
 import { routes } from "@/lib/routes";
 import { getMyHistory, type StudentIdentity } from "@/lib/student-api";
 import type { CalendarActivity, HistoryEntry, Result, StudyPlan } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { cn } from "@/lib/utils";
-import { LABELS, testName } from "@/components/student/format";
+import { LABELS, fmtDate, latestPair, papersOnly, testName, todayIst } from "@/components/student/format";
 import { DeprioritiseList, PlanChecklist, StudyTimeTable, fmt1, subjectHours } from "./plan-parts";
 
 /** Evidence older than this is described as "Last assessed on …" with a retest suggested. */
@@ -90,26 +91,34 @@ function WeekTable({ plan }: { plan: StudyPlan }) {
   );
 }
 
-/** The latest marked paper (oral checks are not a paper) and its report. */
+/**
+ * The paper the plan stands on (the same as the dashboard and progress: the latest full paper, else
+ * the latest complete one; oral checks are not a paper), its report and the graded history.
+ */
 async function latestReport(
   me: StudentIdentity,
-): Promise<{ entry: HistoryEntry; result: Result | null; ageDays: number; partialOnly: boolean } | null> {
+): Promise<{ history: HistoryEntry[]; entry: HistoryEntry; result: Result | null; ageDays: number; partialOnly: boolean } | null> {
   const history = await getMyHistory(me);
-  const papers = history.filter((h) => h.input_kind !== "voice").sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  const entry = papers.find((h) => !isPartialCounts(h.outcome_counts));
-  if (!entry && papers[0]) return { entry: papers[0], result: null, ageDays: 0, partialOnly: true };
+  const entry = latestPair(history).latest;
+  const last = papersOnly(history).at(-1);
+  if (!entry && last) return { history, entry: last, result: null, ageDays: 0, partialOnly: true };
   if (!entry) return null;
   const res = await getMyResult(entry.submission_id);
   const result = res.kind === "ready" ? res.result : null;
   const assessed = result?.report_meta.executed_at || entry.date;
-  return { entry, result, ageDays: Math.floor((Date.now() - Date.parse(assessed)) / 86_400_000), partialOnly: false };
+  return { history, entry, result, ageDays: Math.floor((Date.now() - Date.parse(assessed)) / 86_400_000), partialOnly: false };
 }
 
 /** Pending actions in a panel of the page's own look (the list itself is the shared one). */
-function PendingPanel({ studentKey, className }: { studentKey: string; className?: string }) {
+function PendingPanel({ studentKey, className, excludeIds, sourceOf }: {
+  studentKey: string;
+  className?: string;
+  excludeIds?: number[];
+  sourceOf?: (a: PlanAction) => string | null;
+}) {
   return (
     <Panel id="pending-actions" icon={ListChecks} title={LABELS.pending} description="Kept for later, by date." className={cn("scroll-mt-[calc(var(--shell-top)+1rem)]", className)}>
-      <PendingActions studentKey={studentKey} panel={false} showCompleted note />
+      <PendingActions studentKey={studentKey} panel={false} showCompleted note excludeIds={excludeIds} sourceOf={sourceOf} />
     </Panel>
   );
 }
@@ -125,18 +134,21 @@ export function StudentPlan() {
   const key = me.studentKey ?? "";
   const fetcher = useCallback(() => latestReport(me), [me]);
   const { data, error, loading, reload } = useAsync(fetcher);
+  const [today] = useState(todayIst);
+  // Pending actions already shown on a priority row (with their controls) are left out of the list.
+  const [onRows, setOnRows] = useState<number[]>([]);
 
   if (data === null && loading) return <PanelSkeleton rows={4} label="Loading your plan" />;
   if (data === null && error) return <ErrorState what="Could not load your study plan." onRetry={() => void reload()} retrying={loading} detail={errorMessage(error)} />;
   if (!data || !data.result) {
     return (
       <div className="space-y-3">
-        <Panel icon={Target} title="Personal preparation plan" description={PLAN_DESCRIPTION} tone="plan">
+        <Panel icon={Target} title={LABELS.priorities} description={PLAN_DESCRIPTION} tone="plan">
           <EmptyState
             title={data?.partialOnly ? "Take a full test to build your plan." : data ? "Your latest paper is not marked yet." : "No plan yet."}
             body={
               data?.partialOnly
-                ? "Your plan rests on little evidence. Take a full test first so the priorities mean more."
+                ? "Your tests so far were incomplete attempts. A plan is built from a test with at least half of it answered."
                 : data
                   ? "The plan is built from it once its report is ready."
                   : "A plan is built from your first marked test or uploaded paper: what to practise first, and when."
@@ -156,7 +168,7 @@ export function StudentPlan() {
                     {LABELS.newTest}
                   </Link>
                   <Link href={`${routes.student.upload}#upload`} className={btn.secondary}>
-                    Upload a solved paper
+                    {LABELS.upload}
                   </Link>
                 </>
               )
@@ -168,25 +180,33 @@ export function StudentPlan() {
     );
   }
 
-  const { entry, result, ageDays: age } = data;
+  const { history, entry, result, ageDays: age } = data;
   const plan = result.study_plan;
   const assessed = result.report_meta.executed_at || entry.date;
   const counts = result.outcome_counts;
   const answered = counts.attempted ?? Math.max(0, counts.full + counts.partial + counts.zero - (counts.bonus ?? 0));
-  const thin = answered < 30 || answered < counts.total_questions - (counts.bonus ?? 0);
-  const hasWeek = !thin && plan.weekly_calendar.some((d) => d.blocks.length);
+  const scorable = counts.total_questions - (counts.bonus ?? 0);
+  // The same evidence rule as the dashboard and Performance Trend.
+  const confidence = assessConfidence(history, result, today);
+  const limited = confidence?.level === "Limited";
+  const hasWeek = !limited && plan.weekly_calendar.some((d) => d.blocks.length);
   const test = testName(entry.rubric_name);
   const focusRows = result.focus_topics?.rows ?? [];
   const { spare } = subjectHours(plan);
+  const sourceOf = (a: PlanAction): string | null => {
+    if (a.submission_id == null || a.submission_id === entry.submission_id) return null;
+    const from = history.find((h) => h.submission_id === a.submission_id);
+    return from ? `From ${testName(from.rubric_name)}, ${fmtDate(from.date)}` : "From an earlier report";
+  };
 
   return (
     <div className="space-y-3">
-      {thin ? (
+      {limited ? (
         <Notice tone="info" action={<Link href={`${routes.student.newTest}?kind=mock`} className={cn(link, "whitespace-nowrap")}>{LABELS.newTest}</Link>}>
-          Your plan rests on little evidence. Take a full test first so the priorities mean more.
+          Confidence in assessment: Limited.{answered < scorable ? ` You answered ${answered} of ${scorable} questions.` : ""} {confidence.next}
         </Notice>
       ) : null}
-      {age > DATED_DAYS ? (
+      {!limited && age > DATED_DAYS ? (
         <Notice tone="info" action={<Link href={`${routes.student.newTest}?kind=mock`} className={cn(link, "whitespace-nowrap")}>{LABELS.newTest}</Link>}>
           Last assessed on {fmtISTDate(assessed)}. A new test brings these priorities up to date.
         </Notice>
@@ -195,18 +215,14 @@ export function StudentPlan() {
       <KpiBand
         label="Study plan summary"
         items={[
-          { label: "Weekly study time", value: fmt1(plan.study_hours), unit: <span>h</span>, caption: "Available each week", icon: Clock },
+          { label: LABELS.studyTime, value: fmt1(plan.study_hours), unit: <span>h</span>, caption: "Available each week", icon: Clock },
           { label: LABELS.priorities, value: focusRows.length, caption: "Ranked by marks you can gain", icon: Target },
           { label: "Last assessed", value: <span className="text-lg">{fmtISTDate(assessed)}</span>, caption: <span className="line-clamp-2" title={entry.rubric_name}>{test}</span>, icon: FileText },
         ]}
       />
 
       <div className="grid min-w-0 gap-3">
-        <Panel
-          icon={Clock}
-          title="Study Time Optimization"
-          description="Planned hours this week, split by subject from your preparation priorities."
-        >
+        <Panel icon={Clock} title="Study time optimization" description="Planned hours this week, by subject.">
           <StudyTimeTable plan={plan} />
           <p className="mt-2.5 max-w-prose text-xs text-fg-muted">
             {spare >= 0.5 ? <><span className="whitespace-nowrap tabular-nums">{fmt1(spare)} h left free</span> · </> : null}
@@ -216,11 +232,11 @@ export function StudentPlan() {
 
         <Panel
           icon={Target}
-          title="Personal preparation plan"
+          title={LABELS.priorities}
           tone="plan"
           description={PLAN_DESCRIPTION}
         >
-          <PlanChecklist result={result} limit={5} />
+          <PlanChecklist result={result} limit={5} onMatched={setOnRows} />
           <p className="mt-3 text-dense">
             <Link href={`${routes.student.report(result.submission.id)}#focus`} className={link}>
               See every priority on the report
@@ -230,13 +246,13 @@ export function StudentPlan() {
 
         <div aria-label="What to drop and what is pending" className="grid min-w-0 items-start gap-3 min-[701px]:grid-cols-2">
           <div className="grid min-w-0 content-start gap-3">
-            <Panel icon={Ban} title="What to Deprioritize" tone="warn">
+            <Panel icon={Ban} title="What to deprioritize" description="Low return for the time." tone="warn">
               <DeprioritiseList result={result} limit={5} />
             </Panel>
 
-            {/* No blocks: the notice at the top (little evidence) or the plan above already says why. */}
+            {/* No blocks: the notice at the top (limited evidence) or the plan above already says why. */}
             {hasWeek ? (
-              <Panel icon={CalendarDays} title="This Week" description={`About ${plannedMinutesText(plan.planned_minutes_total ?? 0)} · from your latest report`}>
+              <Panel icon={CalendarDays} title="This week" description={`About ${plannedMinutesText(plan.planned_minutes_total ?? 0)} · from your latest report`}>
                 <WeekTable plan={plan} />
                 <Notice tone="info" className="mt-3">
                   Minutes weigh each chapter&apos;s share of NEET marks, so they can differ from your priorities. Change dates on pending actions; the week follows your test.
@@ -244,7 +260,7 @@ export function StudentPlan() {
               </Panel>
             ) : null}
           </div>
-          {key ? <PendingPanel studentKey={key} /> : null}
+          {key ? <PendingPanel studentKey={key} excludeIds={onRows} sourceOf={sourceOf} /> : null}
         </div>
       </div>
     </div>

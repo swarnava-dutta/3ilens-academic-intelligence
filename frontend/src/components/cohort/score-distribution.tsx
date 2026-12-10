@@ -23,7 +23,7 @@ export function ScoreDistribution({
   const modal = max > 0 ? rows.find((b) => b.count === max) : undefined;
 
   return (
-    <Panel icon={ChartNoAxesColumn} titleId="cohort-dist-title" title="Score Distribution" description={`${plural(total, "graded sheet")} · By score band`} className={className}>
+    <Panel icon={ChartNoAxesColumn} titleId="cohort-dist-title" title="Score distribution" description={`${plural(total, "graded sheet")} · By score band`} className={className}>
 
 
       {rows.length === 0 ? (

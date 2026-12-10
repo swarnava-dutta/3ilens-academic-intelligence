@@ -33,6 +33,8 @@ const slug = (value: string) => value.replace(/[^A-Za-z0-9_-]/g, "_");
 /**
  * ARIA tabs (arrow keys, Home and End move and select). Controlled with `value` + `onValueChange`,
  * or uncontrolled with `defaultValue`. At most seven tabs, and none that repeats a rail destination.
+ * Tabs switch the view (one panel at a time); links to sections that are all on screen use the
+ * lighter `jumpList` / `jumpLink` instead, so the tab look always means "this hides the rest".
  */
 export function Tabs({
   value,

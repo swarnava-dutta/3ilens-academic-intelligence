@@ -142,7 +142,7 @@ export function BehaviourTab({ cohort }: { cohort: Cohort }) {
 
   if (!attempt && !fatigue && !transfer) {
     return (
-      <Panel icon={Activity} title="Exam Behaviour">
+      <Panel icon={Activity} title="Exam behaviour">
         <EmptyState
           title="Nothing to show on exam behaviour here."
           body="This view has no multiple-choice questions and no recall-against-application pairs."
@@ -171,7 +171,7 @@ export function BehaviourTab({ cohort }: { cohort: Cohort }) {
       <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[701px]:grid-cols-2">
         {attempt ? (
           <Panel icon={MinusCircle}
-            title="Negative Marking"
+            title="Negative marking"
             description={`${formatNumber(attempt.negative_marks_total)} marks lost · ${plural(attempt.wrong, "wrong answer")}${
               n > 1 ? ` · ${formatNumber(attempt.negative_per_student)} per student` : ""
             } · ${pct1(attempt.accuracy_attempted)} right when attempted`}
@@ -265,7 +265,7 @@ export function BehaviourTab({ cohort }: { cohort: Cohort }) {
 
         {fatigue ? (
           <Panel icon={Clock}
-            title="Paper Fatigue"
+            title="Paper fatigue"
             description={`${nOf(fatigue.flagged_count, fatigue.students_profiled)} flagged · Graded paper evidence`}
           >
             <div className="space-y-3">
@@ -280,7 +280,7 @@ export function BehaviourTab({ cohort }: { cohort: Cohort }) {
         ) : null}
 
         {transfer ? (
-          <Panel icon={Brain} title="Recall & Application" description="Accuracy by question level"
+          <Panel icon={Brain} title="Recall & application" description="Accuracy by question level"
             action={bloom.length > FIRST ? <button type="button" aria-expanded={allBloom} onClick={() => setAllBloom((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{allBloom ? "Show fewer" : "View all levels"}</button> : null}>
             <div className="space-y-4">
               {bloom.length ? (

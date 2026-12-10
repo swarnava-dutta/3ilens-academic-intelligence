@@ -177,10 +177,10 @@ export function AssignPanel({ test, state, ownBatch = null, onAssigned, onToast,
       },
     },
     {
-      key: "link", header: "Test link", align: "right", cell: (a) => (
+      key: "link", header: "Actions", align: "right", stackFull: true, cell: (a) => (
         <div className="flex flex-wrap justify-end gap-1">
           <Button size="sm" variant="quiet" icon={Pencil} disabled={busy || Boolean(disabledReason)} onClick={() => edit(a)} aria-label={`Edit assignment for ${assignmentTargetLabel(a)}`} className="relative z-10">Edit</Button>
-          <Button size="sm" variant="quiet" icon={Link2} onClick={() => copy(a)} className="relative z-10">Copy link</Button>
+          <Button size="sm" variant="quiet" icon={Link2} onClick={() => copy(a)} aria-label={`Copy link for ${assignmentTargetLabel(a)}`} className="relative z-10">Copy link</Button>
         </div>
       ),
     },

@@ -75,11 +75,11 @@ function AtRiskTable({ students, signal }: { students: OwnerAtRiskStudent[]; sig
   const id = rowId(signal.key) + "-students";
   return (
     <div className="min-w-0 space-y-3">
-      <div id={id}><DataTable columns={columns} rows={rows} rowKey={(s) => s.submission_id} caption="At-risk students with no action since their latest test" /></div>
+      <div id={id}><DataTable columns={columns} rows={rows} rowKey={(s) => s.submission_id} caption="At-risk students with no action yet since their latest test" /></div>
       {pending.length > 5 ? <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls={id}>{all ? "Show fewer" : "View all " + pending.length + " students"}</Disclosure> : null}
       <Notice>
         Open the report and choose Log intervention, or log it from Students. A student leaves this list once an intervention is logged.
-        {signal.href ? <><Link href={signal.href} className={cn(link, "ml-1")}>All at-risk students</Link>{actioned ? " (includes the " + actioned + " already actioned)" : ""}</> : null}
+        {signal.href ? <><Link href={signal.href} className={cn(link, "ml-1")}>All at-risk students</Link>{actioned ? ` (includes ${actioned} with an intervention)` : ""}</> : null}
       </Notice>
     </div>
   );
@@ -95,7 +95,7 @@ function ReleaseList({ release }: { release: OwnerRelease }) {
           key={b.batch_id}
           className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border-soft py-2 last:border-b-0"
         >
-          <Link href={staff.students({ batch_id: b.batch_id })} className={cn(nameLink, "inline-flex min-h-11 items-center sm:min-h-0")}>
+          <Link href={`${staff.intake({ status: "COMPLETED", batch_id: b.batch_id })}#queue-completed`} className={cn(nameLink, "inline-flex min-h-11 items-center sm:min-h-0")} aria-label={`Release ${b.batch_name}'s reports in Intake & review`}>
             {b.batch_name}
           </Link>
           <span className="min-w-0 flex-1 text-fg-muted">{b.lead ?? "No faculty lead set"}</span>
@@ -151,6 +151,7 @@ function SignalRow({
   onOpenTab: (tab: DetailTarget) => void;
   rank: number;
 }) {
+  const staff = useStaffRoutes();
   const sev = SEVERITY[signal.severity] ?? SEVERITY.info;
   const id = rowId(signal.key);
   const hrefTarget = signal.href?.match(/[?&]tab=(cost|interventions)(?:[&#]|$)/)?.[1];
@@ -191,6 +192,13 @@ function SignalRow({
     );
   }
 
+  // Releasing happens in Intake & review, so the backlog row always offers that route too.
+  const releaseCta = signal.key === "release_backlog" ? (
+    <Link href={`${staff.intake({ status: "COMPLETED" })}#queue-completed`} className={cn(btn.quiet, !cta && "-ml-3")}>
+      Open ready-to-release in Intake &amp; review
+    </Link>
+  ) : null;
+
   return (
     <li id={id} className="border-t border-border-soft first:border-t-0">
       <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 px-3 py-3">
@@ -202,7 +210,7 @@ function SignalRow({
           <p className="mt-1 text-dense font-semibold text-heading">{plain(signal.title)}</p>
           {signal.detail ? <p className="mt-0.5 text-xs text-fg-muted">{plain(signal.detail)}</p> : null}
         </div>
-        {cta ? <div className="col-start-2 min-w-0 [&>a]:h-auto [&>a]:min-h-11 [&>a]:whitespace-nowrap [&>a]:text-left [&>a]:text-xs [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-nowrap [&>button]:text-left [&>button]:text-xs">{cta}</div> : null}
+        {cta || releaseCta ? <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-4 [&>a]:h-auto [&>a]:min-h-11 [&>a]:whitespace-nowrap [&>a]:text-left [&>a]:text-xs [&>button]:h-auto [&>button]:min-h-11 [&>button]:whitespace-nowrap [&>button]:text-left [&>button]:text-xs">{cta}{releaseCta}</div> : null}
       </div>
       {expandLabel ? (
         <div id={`${id}-detail`} hidden={!expanded} className="min-w-0 overflow-x-auto px-3 pb-3">

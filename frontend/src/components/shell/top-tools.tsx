@@ -6,7 +6,7 @@ import { createContext, Suspense, useContext } from "react";
 import { signOut } from "@/lib/auth/actions";
 import { Button, Select } from "@/components/ui";
 import { Menu, type MenuEntry } from "@/components/ui/menu";
-import { accountLinks, branchScoped } from "./nav-config";
+import { accountLinks, branchScoped, navGroups } from "./nav-config";
 import type { SessionUser } from "./session-context";
 import { useStaffRoutes } from "./staff-area";
 import { BranchSelect, useOwnerScope, withBranchScope } from "./branch-scope";
@@ -30,7 +30,11 @@ export function TopTools({ mobile = false }: { mobile?: boolean }) {
   const student = user.role === "student";
   const { account, help } = accountLinks(user.role);
   const href = (path: string) => scope.enabled ? withBranchScope(path, scope.branchId) : path;
+  // Destinations the phone tab bar leaves out (Performance Trend) keep a permanent entry here.
+  const offTabs: MenuEntry[] = mobile ? navGroups(user.role).flat().filter((item) => item.phoneTab === false).map(({ href, label, Icon }) => ({ label, href, icon: Icon })) : [];
   const items: MenuEntry[] = [
+    ...offTabs,
+    ...(offTabs.length ? ["separator" as const] : []),
     ...(user.role === "admin" ? [] : [{ label: account.label, href: href(account.href), icon: Settings }]),
     { label: student ? "Help" : "Support & data rights", href: href(help), icon: CircleHelp },
     ...(!student ? [{ label: "How 3iLens works", href: href(staff.journey), icon: Route }] : []),

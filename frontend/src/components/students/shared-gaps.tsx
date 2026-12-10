@@ -78,7 +78,7 @@ export function SharedGaps({
   return (
     <Panel
       icon={BookOpen}
-      title="Shared Weak Chapters"
+      title="Shared weak chapters"
       description={description}
       action={
         graded > 0 && topics.length > 0 ? (
