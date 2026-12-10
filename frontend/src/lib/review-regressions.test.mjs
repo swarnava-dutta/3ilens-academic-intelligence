@@ -332,7 +332,8 @@ test("F12_refresh_failure_keeps_received_upload_rows_and_report_links", async ()
     "@/lib/sheets-api": { uploadTestSheet: async () => row },
     // The refresh after the upload fails; the last received rows stay in the data.
     "./use-student": { useMe: () => me, useSheets: () => idle([row], new Error("offline")) },
-    "@/components/workspace/intake/use-single-intake": { useSingleIntake: () => sheet } });
+    "@/components/workspace/intake/use-single-intake": { useSingleIntake: () => sheet },
+    "@/components/report/question-paper-upload": { QuestionPaperUpload: "QuestionPaperUpload", needsQuestionPaper: () => false } });
   const { TestSheetUpload } = load("components/student/test-sheet-upload.tsx");
   const render = () => runtime.run(() => TestSheetUpload({ testId: 12 }));
   propsOf(render(), "Checkbox")[0].onChange({ target: { checked: true } });

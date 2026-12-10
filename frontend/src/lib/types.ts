@@ -22,8 +22,9 @@ export type SubmissionStatus =
 /**
  * Why a HUMAN_REVIEW_REQUIRED sheet was held: the sheet or a page below the OCR threshold, no rubric
  * question answered although the pages read clearly (usually the wrong rubric), fewer than half
- * answered, another paper / the wrong rubric (same-paper or shape check), or the same paper in
- * another code / set.
+ * answered, another paper / the wrong rubric (same-paper or shape check), the same paper in
+ * another code / set, or no questions in the answer key and none read from the sheet (upload the
+ * question paper).
  */
 export type ReviewReason =
   | "low_confidence"
@@ -31,7 +32,8 @@ export type ReviewReason =
   | "no_answers"
   | "mostly_blank"
   | "paper_mismatch"
-  | "paper_reordered";
+  | "paper_reordered"
+  | "questions_missing";
 
 /** >=70% on track, 55-70% needs attention, <55% at risk; one level worse when 2+ topics < 40%. */
 export type Urgency = "on_track" | "needs_attention" | "at_risk";

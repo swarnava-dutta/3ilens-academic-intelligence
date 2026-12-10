@@ -49,6 +49,13 @@ export function getMyHistoryScoped(studentScope?: string): Promise<HistoryEntry[
   return studentScope ? studentRequest(`${studentScope}:history`, fetcher) : fetcher();
 }
 
+/** POST /api/me/submissions/{id}/question-paper through the student relay (a paper's chapters take minutes to read). */
+export async function addMyQuestionPaper(id: number | string, file: File): Promise<Submission> {
+  const form = new FormData();
+  form.append("file", file);
+  return (await site.post<Submission>(`/student/api/submissions/${encodedId(id)}/question-paper`, form, { timeout: 600_000 })).data;
+}
+
 export async function setMyShare(id: number | string, shared: boolean): Promise<Submission> {
   return (await site.post<Submission>(`/student/api/submissions/${encodedId(id)}/share`, { shared })).data;
 }

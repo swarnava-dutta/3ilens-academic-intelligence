@@ -119,7 +119,7 @@ export function stageNote(sub: Submission): string {
     case "scoring":
       return "Marking each answer against the key.";
     case "needs_input":
-      return `${reviewReasonText(sub.review_reason)} ${sub.origin === "student" ? "Check the answers yourself or upload it again." : "Your teacher checks it against your pages; nothing is needed from you."}`;
+      return needsInputNote(sub);
     case "ready":
       return sub.origin === "student" ? "Your own practice: marks are shown at once." : "Released by your teacher.";
     case "failed":
@@ -127,8 +127,17 @@ export function stageNote(sub: Submission): string {
   }
 }
 
+/** Why a held sheet waits and what happens next (the question paper is needed whoever uploaded the sheet). */
+export function needsInputNote(sub: Pick<Submission, "review_reason" | "origin">): string {
+  const next = sub.review_reason === "questions_missing"
+    ? "Upload the question paper so the report can show strong and weak chapters."
+    : sub.origin === "student" ? "Check the answers yourself or upload it again." : "Your teacher checks it against your pages; nothing is needed from you.";
+  return `${reviewReasonText(sub.review_reason)} ${next}`;
+}
+
 export function reviewReasonText(reason: Submission["review_reason"]): string {
   switch (reason) {
+    case "questions_missing": return "No questions were found in the answer key or on the answer sheet.";
     case "paper_mismatch": return "This sheet does not seem to match the paper or key it was uploaded with.";
     case "paper_reordered": return "The questions are in a different order from the key (another set or code).";
     case "no_answers": return "No answers could be found on the pages.";

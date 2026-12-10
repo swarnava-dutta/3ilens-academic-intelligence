@@ -306,7 +306,8 @@ def test_printed_paper_with_the_wrong_rubric_is_held_then_rerun(upload, fake_ai,
 
     content = {**load_genetics_rubric(), "name": "Physics short answers"}
     content["questions"] = [
-        {**content["questions"][0], "question": n, "topic": f"Topic {n}", "prompt": f"Explain device {n}"}
+        {**content["questions"][0], "question": n, "topic": f"Topic {n}", "chapter": f"Topic {n}",
+         "prompt": f"Explain device {n}"}
         for n in range(1, 9)
     ]
     created = client.post("/api/rubrics", json={"content": content, "approved": False})

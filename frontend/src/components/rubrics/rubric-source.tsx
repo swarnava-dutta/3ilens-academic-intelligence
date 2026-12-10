@@ -90,8 +90,8 @@ export function RubricSourceControl({ state, disabled, audience = "staff", bare 
             note={state.filesNote}
             disabled={disabled}
             hint={audience === "student"
-              ? "PDF, Word, image or text. Your own answers go in the sheet upload."
-              : "PDF, Word, image, text or JSON. Add both when the key is a separate file; drafting starts at once."}
+              ? "One or both: PDF, Word, image or text. The question paper lets your report show strong and weak chapters. Your own answers go in the sheet upload."
+              : "One or both: PDF, Word, image, text or JSON. The question paper lets reports show strong and weak chapters; drafting starts at once."}
             label={(file) => fileRoleLabel(state, file)}
             onAdd={state.addFiles}
             onRemove={state.removeFile}
@@ -101,6 +101,12 @@ export function RubricSourceControl({ state, disabled, audience = "staff", bare 
                 {audience === "student"
                   ? "If this is your ticked copy, add the paper's answer key too. Your chosen options must not be used as the correct answers."
                   : "Is this a student's ticked copy? Add the answer key too, or the ticked options may be read as the key."}
+            </Notice>
+          ) : null}
+          {state.sources.key && (!state.sources.paper || state.sources.role === "answer_key") ? (
+            <Notice tone="info">
+              This answer key has no questions. Add the question paper too, unless the answers are ticked on the printed
+              question paper itself. Without questions the sheet waits for the question paper before it is graded.
             </Notice>
           ) : null}
           {/* Not when the file was read as the answer key itself (a key alone has no ticks to read). */}

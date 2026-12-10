@@ -36,6 +36,7 @@ const REASONS: ReviewReason[] = [
   "mostly_blank",
   "paper_mismatch",
   "paper_reordered",
+  "questions_missing",
 ];
 const KINDS: InterventionKind[] = ["nudge", "study_focus", "class_intervention", "custom"];
 const OUTCOMES: OutcomeStatus[] = ["pending", "improved", "flat", "declined", "not_assessed"];

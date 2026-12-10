@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { CircleAlert, CircleX, Hourglass, LoaderCircle, UserCheck, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { reviewReasonText } from "@/components/student/format";
+import { needsInputNote } from "@/components/student/format";
+import { QuestionPaperUpload, needsQuestionPaper } from "./question-paper-upload";
 import { ReviewEditor } from "./review-editor";
 import { PageHeader, Stepper, btn, panel, type Step } from "@/components/ui";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,7 @@ export function StudentStatusView({ pending, breadcrumbs }: { pending: ResultPen
   const explanation = withheld
     ? "Your teacher reviews the marks before you see them. This page shows the report once it is released."
     : state === "needs_input"
-      ? `${reviewReasonText(s.review_reason)} ${own ? "Check the answers yourself or upload it again." : "Your teacher checks it against your pages; nothing is needed from you."}`
+      ? needsInputNote(s)
       : EXPLAIN[state];
 
   const look: { Icon: LucideIcon; ring: string } = withheld
@@ -69,8 +70,12 @@ export function StudentStatusView({ pending, breadcrumbs }: { pending: ResultPen
         ? { Icon: CircleAlert, ring: "bg-warn-50 text-warn-700" }
         : { Icon: Hourglass, ring: "bg-accent-50 text-kpi-icon" };
   const title = withheld ? "Marked: waiting for your teacher" : PROCESSING_LABEL[state];
+  // Held for the question paper: adding it is the one next step (no re-upload, no self-check).
+  const questions = !withheld && state === "needs_input" && needsQuestionPaper({ ...s, status });
+  // Demo rows have no stored sheet to grade again.
+  const paperUpload = questions && !s.is_demo;
   // One primary action: upload again (failed, or own practice that needs input), else back to the list.
-  const uploadAgain = state === "failed" || (own && state === "needs_input");
+  const uploadAgain = state === "failed" || (own && state === "needs_input" && !questions);
 
   return (
     <div>
@@ -99,18 +104,19 @@ export function StudentStatusView({ pending, breadcrumbs }: { pending: ResultPen
           </p>
           <p className="text-center text-xs text-fg-muted">Most sheets are graded within a few minutes. If this page has not changed for a day, ask your teacher.</p>
           {reviewing ? <ReviewEditor submission={s} self onChanged={() => window.location.reload()} /> : null}
+          {paperUpload ? <QuestionPaperUpload submissionId={s.id} student variant="primary" onDone={() => window.location.reload()} className="items-center text-center" /> : null}
           <div className="flex flex-wrap justify-center gap-2">
             {uploadAgain ? (
               <Link href={routes.student.upload} className={btn.primary}>
                 Upload it again
               </Link>
             ) : null}
-            {own && state === "needs_input" && !withheld ? (
+            {own && state === "needs_input" && !withheld && !questions ? (
               <button type="button" className={btn.secondary} onClick={() => setReviewing((open) => !open)} aria-expanded={reviewing}>
                 Check the answers yourself
               </button>
             ) : null}
-            <Link href={routes.student.reports} className={uploadAgain ? btn.secondary : btn.primary}>
+            <Link href={routes.student.reports} className={uploadAgain || paperUpload ? btn.secondary : btn.primary}>
               Back to My Results
             </Link>
           </div>

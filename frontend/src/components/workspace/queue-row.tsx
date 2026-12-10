@@ -4,7 +4,9 @@ import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
 import { CircleX, FileDown, FileText, Loader2, Mic, MoreHorizontal, RotateCcw, TriangleAlert } from "lucide-react";
 import { useOcrThreshold } from "@/components/app-shell";
+import { QuestionPaperUpload, needsQuestionPaper } from "@/components/report/question-paper-upload";
 import { UrgencyBadge } from "@/components/shared/urgency-badge";
+import { reviewReasonText } from "@/components/student/format";
 import { btn, Menu, nameLink, Tag } from "@/components/ui";
 import { reportPdfUrl } from "@/lib/api";
 import { formatConfidence, formatDateTime } from "@/lib/format";
@@ -44,12 +46,15 @@ export function QueueRow({
   now,
   action,
   onRetry,
+  onChanged,
   showStatus = true,
 }: {
   submission: Submission;
   now: number | null;
   action: RowAction | undefined;
   onRetry: (submission: Submission) => void;
+  /** Reload the queue (after the question paper was added to a held sheet). */
+  onChanged: () => void;
   /**
    * False when every row in view has the same state: the Status column is left out and the panel
    * says the state once.
@@ -257,7 +262,15 @@ export function QueueRow({
                 <CircleX className="mt-0.5 size-4 shrink-0 text-danger" strokeWidth={1.75} aria-hidden />
               )}
               <div className="min-w-0 [overflow-wrap:anywhere]">
-                {review && hold === "no_answers" ? (
+                {review && needsQuestionPaper(s) ? (
+                  <div className="text-heading">
+                    <p>
+                      <span className="font-medium">{reviewReasonText(s.review_reason)}</span>{" "}
+                      <span className="text-fg-muted">Not graded yet.{s.is_demo ? "" : " Upload the question paper so the report can show strong and weak chapters."}</span>
+                    </p>
+                    {s.is_demo ? null : <QuestionPaperUpload submissionId={s.id} onDone={onChanged} label={`Upload question paper for ${s.student_name}`} className="mt-2" />}
+                  </div>
+                ) : review && hold === "no_answers" ? (
                   <p className="text-heading">
                     <span className="font-medium">No answer matched the key, so the sheet was not graded.</span>{" "}
                     <span className="text-fg-muted">

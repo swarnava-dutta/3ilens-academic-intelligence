@@ -378,7 +378,8 @@ def test_upload_with_custom_rubric_json_creates_a_new_rubric(upload, fake_ai, cl
         "name": "Physics - Kinematics",
         "subject": "physics",
         "questions": [
-            {"question": 2, "topic": "Projectile Motion", "subject": "physics", "max_marks": 3,
+            {"question": 2, "topic": "Projectile Motion", "chapter": "Motion in a Plane", "subject": "physics",
+             "max_marks": 3,
              "expected_answer": "R = u^2 sin 2θ / g", "grading_criteria": ["formula", "substitution"],
              "effort_hours": 2},
             {"question": 1, "topic": "Equations of Motion", "subject": "Physics", "max_marks": 2,

@@ -50,7 +50,7 @@ export function KeyFilesDrop({
         accept={PAPER_ACCEPT}
         multiple
         disabled={disabled}
-        prompt="Drop the answer key or the question paper"
+        prompt="Drop the question paper and its answer key"
         hint={files.length >= MAX_KEY_FILES ? "Two files at most: another one replaces the answer key file." : hint}
         chooseLabel="Choose file"
         onFiles={(picked) => onAdd(picked.map((p) => p.file))}

@@ -37,7 +37,7 @@ export function cn(...inputs: ClassValue[]) {
  * "paper" = another paper / the wrong rubric, or another code / set of the paper (error_message is
  * the check's sentence); "confidence" = the sheet or a page below the OCR threshold; "no_answers" =
  * no rubric question has an answer although the pages read clearly (usually the wrong rubric);
- * "other" = another reason in error_message (a mostly blank sheet).
+ * "other" = another reason in error_message (a mostly blank sheet, or no questions to grade by chapter).
  */
 export type ReviewHold = "paper" | "confidence" | "no_answers" | "other";
 
@@ -55,6 +55,7 @@ export function reviewHold(
     case "no_answers":
       return "no_answers";
     case "mostly_blank":
+    case "questions_missing":
       return "other";
   }
   // Older API builds (no review_reason): read the stored sentence and numbers.

@@ -476,9 +476,10 @@ FocusLevelLit = Literal["chapter", "subject"]
 FocusActionLit = Literal["learn", "drill", "review"]
 SubjectDiagnosisLit = Literal["skipping", "wrong_answers", "mixed", "solid"]
 EffortSourceKindLit = Literal["matrix", "rubric", "placeholder"]
-# Why a HUMAN_REVIEW_REQUIRED sheet was held (pipeline.review_decision).
+# Why a HUMAN_REVIEW_REQUIRED sheet was held (pipeline.review_decision; questions_missing: pipeline.questions_missing).
 ReviewReasonLit = Literal[
-    "low_confidence", "low_page_confidence", "no_answers", "mostly_blank", "paper_mismatch", "paper_reordered"
+    "low_confidence", "low_page_confidence", "no_answers", "mostly_blank", "paper_mismatch", "paper_reordered",
+    "questions_missing",
 ]
 
 URGENCIES: tuple[str, ...] = get_args(UrgencyLit)

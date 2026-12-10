@@ -356,6 +356,17 @@ export async function reevaluateSubmission(id: number, input: ReevaluateInput = 
 }
 
 /**
+ * The question paper for a sheet held with review_reason questions_missing (202): its chapters are
+ * read and the sheet is graded again from its stored reading. 422 questions_not_found, 409
+ * not_waiting_for_questions, 503 ai_not_configured.
+ */
+export async function addQuestionPaper(id: number, file: File): Promise<Submission> {
+  const form = new FormData();
+  form.append("file", file);
+  return (await api.post<Submission>(`/api/submissions/${id}/question-paper`, form, { timeout: RUBRIC_PARSE_TIMEOUT_MS })).data;
+}
+
+/**
  * Full re-run of a HUMAN_REVIEW_REQUIRED or FAILED sheet from the stored upload (202): the sheet
  * is read again from the start (the stored reading is reused when this exact file was already read
  * with these questions), then the paper check and grading - with the same key, or with `rubric`, a

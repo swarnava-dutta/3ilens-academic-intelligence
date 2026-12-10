@@ -317,6 +317,7 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
                       now={fetchedAt}
                       action={actions[s.id]}
                       onRetry={(row) => void retry(row)}
+                      onChanged={() => void refreshAll()}
                       showStatus={showStatus}
                     />
                   ))}

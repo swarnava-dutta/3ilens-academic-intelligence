@@ -1,10 +1,11 @@
 """Pipeline operations (API_CONTRACT.md "Pipeline operations").
 
-Student rename, DLQ re-drive, re-evaluation without OCR, faculty OCR review / rescan / re-run, page images, model
-invocations, cost roll-ups, intake-batch progress, rubric versions and the previews of a rubric's
-source files. Errors are coded (errors.ApiError); internal file paths never leave the server.
+Student rename, DLQ re-drive, re-evaluation without OCR, faculty OCR review / rescan / re-run, the question
+paper of a key without questions, page images, model invocations, cost roll-ups, intake-batch progress,
+rubric versions and the previews of a rubric's source files. Errors are coded (errors.ApiError);
+internal file paths never leave the server.
 
-Every endpoint that queues a sheet again (retry, reevaluate, review, rescan, rerun) moves it to
+Every endpoint that queues a sheet again (retry, reevaluate, review, rescan, rerun, question-paper) moves it to
 PENDING with one conditional UPDATE (_claim: WHERE id AND status IN the allowed states) after its
 checks pass and before it touches a file, so of two concurrent requests one wins and the other gets
 409 invalid_state without side effects.
@@ -105,6 +106,10 @@ DEFAULT_RESCAN_REVIEWER = "Faculty reviewer"
 RERUN_ARTIFACTS = (pipeline.REVIEWED_OCR_FILE, pipeline.DEAD_LETTER_FILE, pipeline.RUN_FILE)
 ACTIVE_STATUSES = (SubmissionStatus.PENDING, SubmissionStatus.PROCESSING)
 HELD_OR_FAILED = (SubmissionStatus.HUMAN_REVIEW_REQUIRED, SubmissionStatus.FAILED)
+QUESTIONS_MISSING_DETAIL = (
+    "No questions were found in the answer key or on the answer sheet. Upload the question paper so the report "
+    "can show strong and weak chapters."
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -441,6 +446,9 @@ def _apply_review(
     allowed = (SubmissionStatus.HUMAN_REVIEW_REQUIRED, SubmissionStatus.COMPLETED)
     if sub.status not in allowed:
         raise _invalid_state(sub, "HUMAN_REVIEW_REQUIRED or COMPLETED")
+    if sub.review_reason == pipeline.REVIEW_QUESTIONS_MISSING:
+        # Grading it now would give a report without strong and weak chapters.
+        raise ApiError(409, QUESTIONS_MISSING_DETAIL, "questions_missing")
     completed = sub.status == SubmissionStatus.COMPLETED
     own_review = reviewer is not None
     reviewer = " ".join((reviewer if reviewer is not None else body.reviewer).split())
@@ -770,6 +778,85 @@ def _remove_artifacts(sub: StudentSubmission, names: tuple[str, ...]) -> None:
         except OSError as exc:
             logger.exception("Could not remove %s of submission %s", name, sub.id)
             raise HTTPException(500, "Could not clear the earlier run's files - see the backend logs.") from exc
+
+
+# --------------------------------------------------------------------------- #
+# Question paper of a key without questions (review_reason questions_missing)
+# --------------------------------------------------------------------------- #
+@router.post("/api/submissions/{submission_id}/question-paper", status_code=202, response_model=SubmissionOut)
+def upload_question_paper(
+    submission_id: int, background_tasks: BackgroundTasks, db: DbSession,
+    file: Annotated[UploadFile | None, File()] = None,
+) -> SubmissionOut:
+    return _apply_question_paper(result_view.get_submission(db, submission_id), file, background_tasks, db)
+
+
+@router.post("/api/me/submissions/{submission_id}/question-paper", status_code=202, response_model=SubmissionOut)
+def upload_own_question_paper(
+    submission_id: int, background_tasks: BackgroundTasks, db: DbSession,
+    viewer: Annotated[internal_auth.StudentViewer, Depends(internal_auth.student_viewer)],
+    file: Annotated[UploadFile | None, File()] = None,
+) -> SubmissionOut:
+    sub = db.get(StudentSubmission, submission_id)
+    if sub is None or not visibility.owns(sub, viewer.student_key, viewer.is_demo):
+        raise ApiError(404, "Submission not found.", "unknown_submission")
+    return _apply_question_paper(sub, file, background_tasks, db)
+
+
+def _apply_question_paper(
+    sub: StudentSubmission, file: UploadFile | None, background_tasks: BackgroundTasks, db: Session
+) -> SubmissionOut:
+    """A sheet held as questions_missing gets its question paper: upload's file checks and limits,
+    then the paper is kept in the sheet's artifacts (pipeline.QUESTION_PAPER) and the sheet is
+    queued at once - a long paper takes minutes to read. The evaluation-only run (reason
+    "question_paper") reads each question's chapter from the paper and re-grades the sheet from its
+    stored reading, or holds it as questions_missing again (pipeline._question_paper_stage).
+    409 not_waiting_for_questions / no_transcript; 503 ai_not_configured."""
+    if sub.status != SubmissionStatus.HUMAN_REVIEW_REQUIRED or sub.review_reason != pipeline.REVIEW_QUESTIONS_MISSING:
+        raise ApiError(409, f"Submission {sub.id} is not waiting for its question paper.", "not_waiting_for_questions")
+    if file is None or not file.filename:
+        raise uploads.unprocessable("Attach the question paper (PDF, Word or a photo).", "missing_file")
+    _require_ai()
+    if results_store.read_artifact(sub.id, pipeline.OCR_FILE) is None:
+        raise ApiError(
+            409, f"Submission {sub.id} has no stored OCR transcript to re-use - re-scan it instead.", "no_transcript"
+        )
+    settings = get_settings()
+    display = uploads.display_filename(file.filename)
+    path, mime_type, _size, _sha256 = uploads.store_upload(file, display, settings)
+    try:
+        if uploads.is_audio_mime(mime_type):
+            raise ApiError(415, uploads.UNSUPPORTED_DETAIL, "unsupported_signature")
+        description, _pages = uploads.inspect_document(path, mime_type, settings)
+        _claim(db, sub, (SubmissionStatus.HUMAN_REVIEW_REQUIRED,), "HUMAN_REVIEW_REQUIRED")
+        paper_dir = results_store.job_dir(sub.id) / pipeline.QUESTION_PAPER
+        try:
+            paper_dir.mkdir(parents=True, exist_ok=True)
+            for old in paper_dir.glob(f"{pipeline.QUESTION_PAPER}.*"):
+                old.unlink()
+            path.replace(paper_dir / f"{pipeline.QUESTION_PAPER}{path.suffix}")
+        except OSError as exc:
+            db.rollback()
+            logger.exception("Could not save the question paper for submission %s", sub.id)
+            raise HTTPException(500, "Could not save the question paper - see the backend logs.") from exc
+    except BaseException:
+        uploads.discard(path)
+        raise
+    append_log(
+        sub, "Queue",
+        f"Question paper {display} ({description}) received - queued to read each question's chapter from it and "
+        "grade by chapter (evaluation only: the stored reading of the answer sheet is re-used).",
+    )
+    sub.current_step = "Queued"
+    sub.error_message = None
+    sub.last_error_code = None
+    sub.review_reason = None
+    sub.updated_at = utcnow()
+    db.commit()
+    background_tasks.add_task(
+        pipeline.process_submission, sub.id, mode=pipeline.MODE_EVALUATION_ONLY, reason=pipeline.QUESTION_PAPER
+    )
+    return result_view.submission_out(sub)
 
 
 # --------------------------------------------------------------------------- #

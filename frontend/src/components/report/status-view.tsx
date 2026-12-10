@@ -21,6 +21,8 @@ import { ReviewEditor } from "./review-editor";
 import { SourcesPanel } from "./sources-panel";
 import { SubmissionDetailsCard } from "./submission-details";
 import { rubricLabel as formatRubricLabel, useRubric } from "./use-rubric";
+import { QuestionPaperUpload, needsQuestionPaper } from "./question-paper-upload";
+import { reviewReasonText } from "@/components/student/format";
 
 /** How older builds held a sheet with no answers (the mean of zero answer confidences). */
 const STALE_ZERO_HOLD = "OCR confidence 0.00 is below";
@@ -78,6 +80,7 @@ function HumanReviewPanel({
   // Demo rows have no stored upload to re-run.
   const canRerun = !s.is_demo;
   const rerunLeads = canRerun && (hold === "paper" || hold === "no_answers");
+  const questions = needsQuestionPaper(s);
   // An older build held this legible sheet as "OCR confidence 0.00" (the mean of no answers); the
   // audit trail keeps that line above the start-up re-check that recorded the real reason. Only
   // explained for the holds that re-check can set (no answers, another paper), and only when the
@@ -90,7 +93,7 @@ function HumanReviewPanel({
       <div>
         <div className="min-w-0">
           <p className="text-dense text-warn-700">
-            {hold === "paper" ? "Paper check" : hold === "no_answers" ? "Answer key check" : "Low reading confidence"}
+            {hold === "paper" ? "Paper check" : hold === "no_answers" ? "Answer key check" : questions ? "Question paper needed" : "Low reading confidence"}
           </p>
           {hold !== "confidence" ? (
             <HoldReason
@@ -98,6 +101,7 @@ function HumanReviewPanel({
               reason={reason}
               voice={voice}
               reordered={s.review_reason === "paper_reordered"}
+              questions={questions}
               staleZero={staleZero}
               noFlaggedPages={flagged.length === 0}
               canRerun={canRerun}
@@ -125,6 +129,7 @@ function HumanReviewPanel({
               {pending.detail ? <p className="mt-2 text-sm text-fg-muted">System note: {pending.detail}</p> : null}
             </>
           )}
+          {questions && canRerun ? <QuestionPaperUpload submissionId={s.id} onDone={onChanged} className="mt-4" /> : null}
           {rerunLeads ? (
             <RerunControl
               lead
@@ -182,11 +187,14 @@ function HumanReviewPanel({
         </FactTile>
       </div>
 
-      <div className="mt-6 border-t border-line pt-5">
-        <ReviewEditor submission={s} onChanged={onChanged} reviewer={reviewer} onReviewerChange={setReviewer} />
-      </div>
+      {/* Held for the question paper: approving or correcting is refused (409), the upload is the next step. */}
+      {questions ? null : (
+        <div className="mt-6 border-t border-line pt-5">
+          <ReviewEditor submission={s} onChanged={onChanged} reviewer={reviewer} onReviewerChange={setReviewer} />
+        </div>
+      )}
 
-      {canRerun && !rerunLeads ? (
+      {canRerun && !rerunLeads && !questions ? (
         <RerunControl
           className="mt-4"
           submission={s}
@@ -216,6 +224,7 @@ function HoldReason({
   reason,
   voice,
   reordered,
+  questions,
   staleZero,
   noFlaggedPages,
   canRerun,
@@ -226,6 +235,8 @@ function HoldReason({
   reason: string;
   voice: boolean;
   reordered: boolean;
+  /** Held for the question paper (review_reason questions_missing). */
+  questions: boolean;
   /** The audit trail has an older build's "OCR confidence 0.00" line for this sheet (no answers). */
   staleZero: boolean;
   /** No page is below the threshold now (flagged_pages empty). */
@@ -277,6 +288,12 @@ function HoldReason({
     next = reordered
       ? `${redo("the question paper of its code / set")} If the numbering matches this key after all, approve the transcript further down to score it with this key.`
       : `${redo("its own question paper")} If this is the right key, approve the transcript further down to score it with this key anyway.`;
+  } else if (questions) {
+    lead = `${reviewReasonText("questions_missing")} It was not scored and no marks were published.`;
+    // Demo rows have no upload button.
+    next = canRerun ? "Upload the question paper so the report can show strong and weak chapters." : "";
+    // The lead says it; the server's sentence repeats it.
+    quote = "";
   } else {
     lead = "This sheet was held before grading, so no marks were published.";
     next = `Review the transcript below, then approve or correct it to grade, or request a ${voice ? "new recording" : "rescan"}.`;
@@ -291,7 +308,7 @@ function HoldReason({
           as 0% confident.{noFlaggedPages ? " No page was below the threshold." : ""}
         </p>
       ) : null}
-      <DetailDisclosure summary="Next Step">{next}</DetailDisclosure>
+      {next ? <DetailDisclosure summary="Next Step">{next}</DetailDisclosure> : null}
     </div>
   );
 }

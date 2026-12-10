@@ -20,6 +20,8 @@ What a run does (mode "full"):
      only a sheet whose answers mostly did not map (a typed answer sheet's text is its answers)
   -> review gate (review_decision; FR-2.4: another paper, no answers on legible pages, the sheet or
      any page below the threshold, or a mostly blank sheet -> faculty review, with a review_reason)
+  -> questions check (questions_missing; every run, evaluation-only too: a key with no questions and
+     a reading with chapters for fewer than half of them -> held until the question paper is uploaded)
   -> grading (AI call 2) -> deterministic insights -> persistence (results_store).
 A voice answer (FR-2.8, input_kind "voice") replaces pre-processing + OCR with speech-to-text
 (OpenAI, a PoC stand-in) and maps the transcript onto the rubric questions - with no AI call when
@@ -63,6 +65,7 @@ import provenance
 import results_store
 import rubric_store
 import typed_sheets
+import uploads
 import voice
 from ai_schemas import EvaluationOutput, ModelUsage, OcrAnswer, OcrResult, QuestionGrade, Transcript
 from config import DOCX_MIME, Settings, get_settings
@@ -116,6 +119,18 @@ REVIEW_NO_ANSWERS = "no_answers"                    # no rubric question answere
 REVIEW_MOSTLY_BLANK = "mostly_blank"                # fewer than half the rubric questions answered
 REVIEW_PAPER_MISMATCH = "paper_mismatch"            # another paper / not this paper's rubric
 REVIEW_PAPER_REORDERED = "paper_reordered"          # the same paper, another code / set
+REVIEW_QUESTIONS_MISSING = "questions_missing"      # no questions in the key, none read from the sheet
+QUESTIONS_MISSING_MESSAGE = (
+    "Questions missing: the answer key has no questions and none were read from the answer sheet - upload the "
+    "question paper to grade it by chapter."
+)
+# The run reason of a sheet whose question paper was uploaded (POST .../question-paper), and the folder
+# and file name the paper is kept under in the sheet's artifacts (question_paper/question_paper.<ext>).
+QUESTION_PAPER = "question_paper"
+QUESTION_PAPER_UNREAD_MESSAGE = (
+    "No questions could be read from that question paper - upload the full question paper (PDF, Word or a clear "
+    "photo)."
+)
 RECHECK_PREFIX = "Re-checked with the updated review rules (no AI call): "
 TEXT_LAYER_MIME_TYPES = ("application/pdf", DOCX_MIME)        # uploads with a text layer to check
 
@@ -413,7 +428,8 @@ def process_submission(submission_id: int, *, mode: str = MODE_FULL, reason: str
 
     mode "full" (upload, retry, rescan) or "evaluation_only" (faculty review, re-evaluation:
     re-uses the stored transcript, no pre-processing / OCR / confidence gate). reason labels the
-    run ("upload", "retry", "review", "reevaluate", "rescan") in run.json and the log."""
+    run ("upload", "retry", "review", "reevaluate", "rescan", QUESTION_PAPER: read the uploaded question
+    paper first) in run.json and the log."""
     if mode not in MODES:
         logger.error("Unknown pipeline mode %r for submission %s - using 'full'", mode, submission_id)
         mode = MODE_FULL
@@ -547,11 +563,24 @@ def _run(db: Session, submission_id: int, mode: str, reason: str) -> None:
                 error_message=None, last_error_code=None, review_reason=None,
             )
             _write_artifact(job.job_dir, RUN_FILE, _run_info(job))
+            if reason == QUESTION_PAPER:
+                step = "OCR & Parse"
+                _question_paper_stage(job)
             answers = _stored_answers(job)
 
         # ---- Step 5: rubric evaluation (AI call 2) ---------------------------------- #
         step = "Rubric Evaluation"
         rubric = sub.rubric
+        # The marks reader's chapters live in ocr.json (also after a faculty review or re-evaluation).
+        chapters = (results_store.read_artifact(sub.id, OCR_FILE) or {}).get("question_chapters")
+        if questions_missing(rubric.content, chapters):
+            message = QUESTION_PAPER_UNREAD_MESSAGE if reason == QUESTION_PAPER else QUESTIONS_MISSING_MESSAGE
+            _record(
+                db, sub, "Human review", message,
+                status=SubmissionStatus.HUMAN_REVIEW_REQUIRED, current_step="Human review",
+                error_message=message, review_reason=REVIEW_QUESTIONS_MISSING,
+            )
+            return
         all_mcq = _all_mcq(rubric.content)
         medium = "speech" if is_voice else "handwriting"
         _record(
@@ -576,9 +605,7 @@ def _run(db: Session, submission_id: int, mode: str, reason: str) -> None:
             "Computing topic mastery and Preparation ROI = (weightage x gain potential) / effort hours.",
             current_step="Insights & ROI",
         )
-        # The marks reader's chapters live in ocr.json (also after a faculty review or re-evaluation).
-        stored = results_store.read_artifact(sub.id, OCR_FILE) or {}
-        content = chapter_rubric(rubric.content, stored.get("question_chapters"))
+        content = chapter_rubric(rubric.content, chapters)
         report = _validated_report(insights.build_evaluation_report(content, answers, evaluation))
         n_priorities = len(report["roi_recommendations"])
         _record(
@@ -663,17 +690,78 @@ def chapter_rubric(content: dict[str, Any], chapters: dict[Any, Any] | None) -> 
     Scoring is unchanged and the stored rubric is never written. Else `content` itself."""
     chapters = chapters if isinstance(chapters, dict) else {}
     by_number = {n: str(name) for key, name in chapters.items() if (n := mcq_marks._number(key)) and name}
-    questions = content.get("questions") if isinstance(content, dict) else None
-    if (
-        not by_number or not isinstance(questions, list) or paper_match._rubric_texts(content)[0]
-        or any(isinstance(q, dict) and q.get("chapter") for q in questions)
-    ):
+    if not by_number or not _without_questions(content):
         return content
     copied = []
-    for q in questions:
+    for q in content["questions"]:
         name = by_number.get(mcq_marks._number(q.get("question"))) if isinstance(q, dict) else None
         copied.append({**q, "topic": name, "chapter": name} if name else q)
     return {**content, "questions": copied}
+
+
+def _has_area(q: Any) -> bool:
+    """A rubric question that names its area: a chapter, or a topic other than its subject or General
+    (a key-only draft's topics are just the NEET section, e.g. Physics)."""
+    if not isinstance(q, dict):
+        return False
+    topic = str(q.get("topic") or "").strip().lower()
+    return bool(q.get("chapter")) or topic not in {"", "general", str(q.get("subject") or "").strip().lower()}
+
+
+def _without_questions(content: dict[str, Any] | None) -> bool:
+    """A key with no question text and no question naming its area (a key-only rubric)."""
+    questions = content.get("questions") if isinstance(content, dict) else None
+    return (
+        isinstance(questions, list) and not paper_match._rubric_texts(content)[0]
+        and not any(_has_area(q) for q in questions)
+    )
+
+
+def questions_missing(content: dict[str, Any] | None, chapters: dict[Any, Any] | None) -> bool:
+    """A report needs the questions (at least each one's chapter) to show strong and weak areas: True
+    for a key without questions (_without_questions) whose reading gave a chapter for fewer than half
+    of its questions - the sheet is held (questions_missing) until the question paper is uploaded."""
+    if not _without_questions(content):
+        return False
+    questions = [q for q in chapter_rubric(content, chapters)["questions"] if isinstance(q, dict)]
+    return sum(1 for q in questions if q.get("chapter")) * 2 < len(questions)
+
+
+def _question_paper_stage(job: _Job) -> None:
+    """The question paper uploaded for a sheet held as questions_missing (POST .../question-paper, kept
+    as QUESTION_PAPER/QUESTION_PAPER.<ext>): each question's NCERT chapter read from its pages by the
+    marks reader's chapter mode, merged into question_chapters in ocr.json (the stored reading of the
+    answer sheet is kept). The questions check before grading then decides: grade by chapter, or hold
+    the sheet again (QUESTION_PAPER_UNREAD_MESSAGE)."""
+    db, sub = job.db, job.sub
+    paper_dir = job.job_dir / QUESTION_PAPER
+    path = next(iter(sorted(paper_dir.glob(f"{QUESTION_PAPER}.*"))), None)
+    if path is None:
+        return  # nothing to read: the sheet is held again
+    pages = preprocessing.preprocess_document(
+        path, uploads.sniff_mime(path.read_bytes()[:8192]) or "", paper_dir, log=lambda _message: None
+    )
+    provider, model = vision_model()
+    _record(
+        db, sub, "OCR & Parse",
+        f"Question paper: reading the chapter of every question on its {len(pages)} page(s) with the {provider} "
+        f"vision model ({model}).",
+        current_step="Reading the question paper",
+    )
+    paper = _ai_call(
+        job, "OCR & Parse", "Question paper chapters",
+        lambda on_usage: mcq_marks.read_marked_options(pages, sub.rubric.content, on_usage=on_usage),
+    )
+    stored = results_store.read_artifact(sub.id, OCR_FILE) or {}
+    stored["question_chapters"] = {
+        **(stored.get("question_chapters") or {}), **{str(n): name for n, name in paper.question_chapters.items()}
+    }
+    _write_artifact(job.job_dir, OCR_FILE, stored)
+    _record(
+        db, sub, "OCR & Parse",
+        f"Question paper: chapters read for {len(paper.question_chapters)} of "
+        f"{len(_rubric_numbers(sub.rubric.content))} questions.",
+    )
 
 
 def _all_mcq(content: dict[str, Any] | None) -> bool:

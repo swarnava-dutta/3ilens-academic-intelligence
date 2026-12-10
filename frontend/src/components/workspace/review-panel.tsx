@@ -28,6 +28,7 @@ export function reviewReasonShort(s: Submission, threshold: number): string {
     const answers = s.low_confidence_answers ?? 0;
     return `${answers} ${answers === 1 ? "answer" : "answers"} to confirm before release`;
   }
+  if (s.review_reason === "questions_missing") return "No questions: upload the question paper";
   const hold = reviewHold(s, threshold);
   const gate = Math.round(threshold * 100);
   if (hold === "paper") {

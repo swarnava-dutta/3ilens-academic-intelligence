@@ -9,6 +9,7 @@ import { Breadcrumbs, Button, Checkbox, EmptyState, ErrorState, Field, FieldGrou
 import { DEFAULT_MAX_PDF_PAGES, MAX_UPLOAD_BYTES } from "@/components/workspace/format";
 import { useSingleIntake } from "@/components/workspace/intake/use-single-intake";
 import { PaperDownload } from "@/components/tests/paper-download";
+import { QuestionPaperUpload, needsQuestionPaper } from "@/components/report/question-paper-upload";
 import { errorMessage, errorStatus } from "@/lib/api";
 import { getMyTest } from "@/lib/attempts-api";
 import { routes } from "@/lib/routes";
@@ -220,7 +221,7 @@ export function TestSheetUpload({ testId }: { testId: number }) {
         <div className="space-y-3">
           {/* A failed refresh keeps the last received rows and their report links. */}
           {sheets.error ? <ErrorState what={current.length ? "Could not refresh your uploads. The last received rows are shown below." : "Could not refresh your uploads."} detail={errorMessage(sheets.error)} onRetry={() => void sheets.reload()} retrying={sheets.loading} /> : null}
-          <ul className="divide-y divide-line-soft">{current.filter((row) => row.status !== "COMPLETED").slice(0, 3).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p></li>)}</ul>
+          <ul className="divide-y divide-line-soft">{current.filter((row) => row.status !== "COMPLETED").slice(0, 3).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p>{needsQuestionPaper(row) ? <QuestionPaperUpload submissionId={row.id} student onDone={() => void sheets.reload()} label={`Upload question paper for ${row.original_filename}`} className="mt-2" /> : null}</li>)}</ul>
           {current.filter((row) => row.status !== "COMPLETED").length > 3 ? <p className="text-dense text-fg-muted">View all uploads in progress in My Results.</p> : null}
           {current.length > 0 && current.every((row) => row.status === "COMPLETED") ? <p role="status" className="text-dense text-fg-muted">Grading is complete. Your reports are in My Results.</p> : null}
         </div>

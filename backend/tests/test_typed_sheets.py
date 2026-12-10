@@ -26,7 +26,9 @@ DOCX_MAIN = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 
 
 def _mcq(number: int, correct: str = "B") -> dict[str, Any]:
-    return {"question": number, "topic": "Ray Optics", "subject": "Physics", "max_marks": 4, "question_type": "mcq",
+    # A chapter per question: a key with neither question text nor chapters is held (pipeline.questions_missing).
+    return {"question": number, "topic": "Ray Optics", "chapter": "Ray Optics and Optical Instruments",
+            "subject": "Physics", "max_marks": 4, "question_type": "mcq",
             "options": ["one", "two", "three", "four"], "correct_option": correct, "expected_answer": f"Option {correct}",
             "grading_criteria": [f"4 marks: option {correct}"], "effort_hours": 1}
 

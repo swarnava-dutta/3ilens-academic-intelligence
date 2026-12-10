@@ -4,6 +4,7 @@ import Link from "next/link";
 import { BookOpenCheck, FileText, History, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DocPreview } from "@/components/preview/doc-preview";
+import { QuestionPaperUpload, needsQuestionPaper } from "@/components/report/question-paper-upload";
 import { RubricDraftWorkbench, RubricSourceControl, RubricSourceToggle } from "@/components/rubrics/rubric-source";
 import { useRubricSource } from "@/components/rubrics/use-rubric-source";
 import { useHealth } from "@/components/shell/health";
@@ -354,7 +355,7 @@ export function StudentUploadView() {
             <>
               {open.length ? (
                 <ul className="divide-y divide-line-soft">
-                  {open.slice(0, 6).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{awaitingRelease(row) ? "Awaiting teacher release" : STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p></li>)}
+                  {open.slice(0, 6).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{awaitingRelease(row) ? "Awaiting teacher release" : STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p>{needsQuestionPaper(row) && !row.is_demo ? <QuestionPaperUpload submissionId={row.id} student onDone={() => void reload()} label={`Upload question paper for ${row.original_filename}`} className="mt-2" /> : null}</li>)}
                 </ul>
               ) : <p className="text-dense text-fg-muted">{mine.length ? "Grading is complete. Your reports are in My Results." : "Nothing in review. Sheets you upload stay here until their report is ready."}</p>}
               {open.length > 6 ? <p className="text-dense text-fg-muted">{open.length - 6} more in review. See all in My Results.</p> : null}
