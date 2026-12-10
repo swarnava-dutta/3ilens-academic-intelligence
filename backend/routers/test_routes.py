@@ -44,9 +44,9 @@ import practice_tests
 import qp_pdf
 import question_bank
 import uploads
-from database import BankQuestion, Batch, PlanAction, PracticeTest, StudentSubmission, TestAssignment, TestAttempt, TestAttemptSession, get_db
+from database import BankQuestion, Batch, EvaluationResult, PlanAction, PracticeTest, StudentSubmission, TestAssignment, TestAttempt, TestAttemptSession, get_db
 from database import TestAssignmentRecipient as Recipient
-from hashing import STUDENT_REF_MAX, sha256_json, student_ref_for
+from hashing import STUDENT_REF_MAX, sha256_json, student_key, student_ref_for
 from internal_auth import StudentViewer, optional_student_viewer
 from errors import ApiError
 from routers import question_bank_routes
@@ -122,7 +122,7 @@ def _key(rows: list[BankQuestion], include_solutions: bool = False) -> dict[str,
 
 def _policy(row: TestAssignment) -> dict[str, Any]:
     return {"delivery_mode": row.delivery_mode or "online", "max_attempts": row.max_attempts or 1,
-            "duration_min": row.duration_min, "result_visibility": row.result_visibility or "after_release"}
+            "duration_min": row.duration_min, "result_visibility": row.result_visibility if row.result_visibility in ("after_release", "immediate") else "after_release"}
 
 
 def _reaches(viewer: StudentViewer) -> ColumnElement[bool]:
@@ -137,14 +137,16 @@ def _reaches(viewer: StudentViewer) -> ColumnElement[bool]:
     return or_(*reach) if reach else false()
 
 
-def _recipients(db: Session, rows: list[TestAssignment]) -> dict[int, list[str]]:
+def _recipients(db: Session, rows: list[TestAssignment], keys: dict[str, str] | None = None) -> dict[int, list[str]]:
     """Emails of the student-list rows, in the order added; one read, none when every row is a batch's."""
     ids = [row.id for row in rows if row.batch_id is None]
     out: dict[int, list[str]] = {}
     if ids:
-        for assignment_id, email in db.execute(select(Recipient.assignment_id, Recipient.email).where(
+        for assignment_id, email, key in db.execute(select(Recipient.assignment_id, Recipient.email, Recipient.student_key).where(
             Recipient.assignment_id.in_(ids)).order_by(Recipient.id)):
             out.setdefault(assignment_id, []).append(email)
+            if keys is not None and key:
+                keys[email] = key
     return out
 
 
@@ -165,34 +167,67 @@ def _check_taken(db: Session, test_id: int, emails: list[str], *, skip: int | No
                        "in another student list; edit that assignment instead.", "already_assigned_students")
 
 
-def _assignment_stats(db: Session, rows: list[TestAssignment]) -> dict[int, dict[str, int]]:
-    stats = {row.id: dict(started=0, submitted=0, expired=0, printed_sheets=0) for row in rows}
+def _assignment_stats(db: Session, rows: list[TestAssignment], emails: dict[int, list[str]] | None = None,
+                      recipient_keys: dict[str, str] | None = None) -> dict[int, dict[str, Any]]:
+    stats = {row.id: dict(started=0, submitted=0, expired=0, printed_sheets=0, eligible=None, not_started=[]) for row in rows}
     if not stats:
         return stats
+    recipient_keys = recipient_keys if recipient_keys is not None else {}
+    if emails is None:
+        emails = _recipients(db, rows, recipient_keys)
     ids = list(stats)
+    seen = {row.id: set() for row in rows}
     sessions = list(db.scalars(select(TestAttemptSession).where(TestAttemptSession.assignment_id.in_(ids))))
     practice_tests.expire_sessions(db, sessions)
     for session in sessions:
+        seen[session.assignment_id].add(session.student_key)
         field = {"in_progress": "started", "submitted": "submitted", "expired": "expired"}.get(session.status)
         if field:
             stats[session.assignment_id][field] += 1
-    for assignment_id, count in db.execute(select(TestAttempt.assignment_id, func.count()).where(
+    for attempt in db.execute(select(TestAttempt.assignment_id, TestAttempt.student_name, TestAttempt.roll_no,
+                                     StudentSubmission.student_ref).outerjoin(
+        StudentSubmission, StudentSubmission.id == TestAttempt.submission_id).where(
         TestAttempt.assignment_id.in_(ids), TestAttempt.session_id.is_(None)
-    ).group_by(TestAttempt.assignment_id)):
-        stats[assignment_id]["submitted"] += count
-    for assignment_id, count in db.execute(select(StudentSubmission.assignment_id, func.count()).where(
-        StudentSubmission.assignment_id.in_(ids), StudentSubmission.status == "COMPLETED",
-        (StudentSubmission.origin.is_(None)) | (StudentSubmission.origin != "assignment"),
-        visibility.staff_visible_clause(),
-    ).group_by(StudentSubmission.assignment_id)):
-        stats[assignment_id]["printed_sheets"] = count
+    )):
+        stats[attempt.assignment_id]["submitted"] += 1
+        seen[attempt.assignment_id].add(attempt.student_ref or student_ref_for(attempt.student_name, attempt.roll_no))
+    batch_ids = {row.batch_id for row in rows if row.batch_id is not None}
+    roster: dict[int, dict[str, str]] = {}
+    for sheet in db.execute(select(StudentSubmission.assignment_id, StudentSubmission.batch_id,
+                                   StudentSubmission.student_ref, StudentSubmission.student_name,
+                                   StudentSubmission.status, StudentSubmission.origin, EvaluationResult.total_marks)
+                            .outerjoin(EvaluationResult, EvaluationResult.submission_id == StudentSubmission.id)
+                            .where(or_(StudentSubmission.assignment_id.in_(ids), StudentSubmission.batch_id.in_(batch_ids)),
+                                   visibility.staff_visible_clause()).order_by(StudentSubmission.id)):
+        key = student_key(sheet)
+        if sheet.status == "COMPLETED" and sheet.total_marks and sheet.total_marks > 0:
+            roster.setdefault(sheet.batch_id, {})[key] = sheet.student_name
+        if sheet.assignment_id in stats:
+            seen[sheet.assignment_id].add(key)
+            if sheet.status == "COMPLETED" and sheet.origin != "assignment":
+                stats[sheet.assignment_id]["printed_sheets"] += 1
+    for row in rows:
+        if row.batch_id is not None:
+            eligible = roster.get(row.batch_id, {})
+            missing = [name for key, name in eligible.items() if key not in seen[row.id]]
+        else:
+            eligible = emails.get(row.id, [])
+            missing = [email for email in eligible if not (
+                {email, student_ref_for(email), recipient_keys.get(email)} & seen[row.id]
+            )]
+        stats[row.id]["eligible"] = len(eligible)
+        stats[row.id]["not_started"] = sorted(missing, key=str.casefold)[:50]
     return stats
 
 
 def _assignment_out(db: Session, row: TestAssignment, batch: Batch | None,
-                    stats: dict[str, int] | None = None, emails: list[str] | None = None) -> AssignmentOut:
+                    stats: dict[str, Any] | None = None, emails: list[str] | None = None) -> AssignmentOut:
     if stats is None:
-        stats = _assignment_stats(db, [row])[row.id]
+        recipient_keys: dict[str, str] = {}
+        recipients = _recipients(db, [row], recipient_keys)
+        stats = _assignment_stats(db, [row], recipients, recipient_keys)[row.id]
+        if emails is None:
+            emails = recipients.get(row.id, [])
     return AssignmentOut(id=row.id, test_id=row.test_id, batch_id=row.batch_id,
                          batch_name=batch.name if batch else None,
                          target="batch" if row.batch_id is not None else "students",
@@ -276,7 +311,10 @@ def create_test(body: TestInput, db: DbSession, include_key: bool = False,
 @router.get("/api/tests", response_model=list[TestSummary])
 def list_tests(
     db: DbSession, viewer: Viewer, origin: TestOriginLit | None = None, student_key: StudentKeyQuery = None,
+    branch_id: int | None = None,
 ) -> list[TestSummary]:
+    """branch_id (the owner's branch picker) keeps only that branch's batch assignments, and drops tests
+    assigned elsewhere only; unassigned tests are shared by every branch."""
     query = select(PracticeTest).order_by(PracticeTest.id.desc())
     if origin == "staff":
         query = query.where((PracticeTest.origin.is_(None)) | (PracticeTest.origin == "staff"))
@@ -290,11 +328,19 @@ def list_tests(
         .where(TestAssignment.test_id.in_([test.id for test in tests]))
         .order_by(TestAssignment.due_date, TestAssignment.id)
     ).all()
+    if branch_id is not None:
+        elsewhere = {row.test_id for row, _batch in rows}
+        rows = [(row, batch) for row, batch in rows if batch is not None and batch.branch_id == branch_id]
+        elsewhere -= {row.test_id for row, _batch in rows}
+        tests = [test for test in tests if test.id not in elsewhere]
     assigned: dict[int, list[AssignmentOut]] = {}
-    stats = _assignment_stats(db, [row for row, _batch in rows])
-    emails = {} if viewer else _recipients(db, [row for row, _batch in rows])
+    recipient_keys: dict[str, str] = {}
+    emails = _recipients(db, [row for row, _batch in rows], recipient_keys)
+    stats = _assignment_stats(db, [row for row, _batch in rows], emails, recipient_keys)
     for row, batch in rows:
-        assigned.setdefault(row.test_id, []).append(_assignment_out(db, row, batch, stats[row.id], emails.get(row.id, [])))
+        own_stats = {**stats[row.id], "not_started": []} if viewer else stats[row.id]
+        assigned.setdefault(row.test_id, []).append(_assignment_out(db, row, batch, own_stats,
+                                                                  [] if viewer else emails.get(row.id, [])))
     return [
         TestSummary(id=t.id, title=t.title, kind=t.kind, total=len(t.qids), created_at=t.created_at,
                     assignments=assigned.get(t.id, []), origin=t.origin or "staff", student_key=t.student_key,
@@ -495,8 +541,9 @@ def list_assignments(test_id: int, db: DbSession) -> list[AssignmentOut]:
         select(TestAssignment, Batch).outerjoin(Batch, Batch.id == TestAssignment.batch_id)
         .where(TestAssignment.test_id == test_id).order_by(TestAssignment.due_date, TestAssignment.id)
     ).all()
-    stats = _assignment_stats(db, [row for row, _batch in rows])
-    emails = _recipients(db, [row for row, _batch in rows])
+    recipient_keys: dict[str, str] = {}
+    emails = _recipients(db, [row for row, _batch in rows], recipient_keys)
+    stats = _assignment_stats(db, [row for row, _batch in rows], emails, recipient_keys)
     return [_assignment_out(db, row, batch, stats[row.id], emails.get(row.id, [])) for row, batch in rows]
 
 
@@ -557,10 +604,12 @@ def _eligible(db: Session, row: TestAssignment, viewer: StudentViewer | None) ->
     if viewer is None:
         raise ApiError(403, "Only students can attempt an assignment.", "students_only")
     if row.batch_id is None:
-        if not (viewer.email and db.scalar(select(Recipient.id).where(
-            Recipient.assignment_id == row.id, Recipient.email == viewer.email))):
+        recipient = db.scalar(select(Recipient).where(
+            Recipient.assignment_id == row.id, Recipient.email == viewer.email)) if viewer.email else None
+        if recipient is None:
             raise ApiError(403, "This test was assigned to named students. Sign in with the email your teacher used.",
                            "not_eligible")
+        recipient.student_key = viewer.student_key
     elif row.batch_id != viewer.batch_id:
         target, own = db.get(Batch, row.batch_id), db.get(Batch, viewer.batch_id) if viewer.batch_id else None
         raise ApiError(403, f"This test is for batch {target.name} ({row.batch_id}); your batch is "

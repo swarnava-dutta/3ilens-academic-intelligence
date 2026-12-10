@@ -125,7 +125,7 @@ function StaffGenerator({ initialObjective, initialChapter }: { initialObjective
     window.scrollTo({ top: 0 });
   }
 
-  const crumbs = <Breadcrumbs items={[{ label: "Assessment planning", href: staff.tests }, { label: "Generate candidate paper" }]} />;
+  const crumbs = <Breadcrumbs items={[{ label: "Assessment planning", href: staff.tests }, { label: "New test paper" }]} />;
 
   if (test && result) {
     return (
@@ -144,7 +144,7 @@ function StaffGenerator({ initialObjective, initialChapter }: { initialObjective
           notice={<PreviewNotice />}
           actions={
             <Button variant="primary" icon={Plus} onClick={newTest} className="max-w-full whitespace-nowrap">
-              New Test
+              New test paper
             </Button>
           }
         />
@@ -170,9 +170,9 @@ function StaffGenerator({ initialObjective, initialChapter }: { initialObjective
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader
-        title="Generate candidate paper"
+        title="New test paper"
         className="[&_h1]:max-w-[38ch] [&_h1]:text-balance"
-        description={<p className="max-w-reading">Build a full mock or chapter practice from official NEET and AIPMT past papers.</p>}
+        description={<p className="max-w-reading">Build a full mock or chapter practice.</p>}
         breadcrumbs={crumbs}
         controls={
           <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
@@ -182,9 +182,6 @@ function StaffGenerator({ initialObjective, initialChapter }: { initialObjective
           </div>
         }
       />
-      <Notice tone="info">
-        Questions come from official NEET/AIPMT past papers. Approving a paper does not validate official exam content.
-      </Notice>
       {tryError ? (
         <Notice tone="bad" title="Could Not Make Test">
           {tryError}

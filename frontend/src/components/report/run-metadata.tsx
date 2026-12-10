@@ -92,17 +92,12 @@ export function RunMetadataTable({ result }: { result: Result }) {
           <Row label="Academic release">
             {release.status === "RELEASED" ? (
               <DetailTag tone="ok">
-                RELEASED - {release.reviewed_by ?? "faculty"}
+                Released - {release.reviewed_by ?? "faculty"}
                 {release.reviewed_at ? `, ${fmtIST(release.reviewed_at)}` : ""}
               </DetailTag>
             ) : (
               <DetailTag tone="warn">
-                {/* V5 wording; zero-width spaces let the code wrap at underscores, not mid-word. */}
-                PROVISIONAL —{" "}
-                {(rubric.source === "saved_test" ? "VERIFIED_BANK_KEY" : rubric.status === "AUTHOR_DRAFT" ? "AUTHOR_DRAFT_TEACHER_REVIEW_PENDING" : "TEACHER_REVIEW_PENDING").replaceAll(
-                  "_",
-                  "_\u200b",
-                )}
+                {(result.submission.low_confidence_answers ?? 0) > 0 ? "Needs your check" : "Ready to release"}
               </DetailTag>
             )}
           </Row>

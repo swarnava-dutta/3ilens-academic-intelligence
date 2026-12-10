@@ -66,7 +66,7 @@ export function AboutData({
   return (
     <Panel id="about-data" icon={Database} title="About This Data" className="scroll-mt-4"
       description="Sheets not counted · Answer key · Reading quality · Cost · Rules"
-      action={<button type="button" aria-expanded={open} aria-controls="cohort-data-details" onClick={() => onToggle(!open)} className={cn(link, "min-h-11 sm:min-h-0")}>{open ? "Hide Details" : "View Details"}</button>}>
+      action={<button type="button" aria-expanded={open} aria-controls="cohort-data-details" onClick={() => onToggle(!open)} className={cn(link, "min-h-11 sm:min-h-0")}>{open ? "Hide details" : "View details"}</button>}>
       <div id="cohort-data-details" hidden={!open}>
       <div className="space-y-5 border-t border-line-soft px-4 py-4 text-sm text-fg">
         {demo > 0 ? (

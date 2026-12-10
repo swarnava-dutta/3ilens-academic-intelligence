@@ -16,6 +16,8 @@ import { fmt } from "./format";
 import { ageText, ChangeText, clockText, dayText, Disclosure, plain } from "./owner-ui";
 import type { OwnerTab } from "./owner-tabs";
 
+type DetailTarget = OwnerTab | "cost" | "interventions";
+
 /** Severity is carried by a tag with a state icon (never by colour alone, never by a side stripe). */
 const SEVERITY: Record<OwnerSignalSeverity, { label: string; tone: Tone; icon: LucideIcon }> = {
   act: { label: "Act now", tone: "bad", icon: TriangleAlert },
@@ -23,13 +25,13 @@ const SEVERITY: Record<OwnerSignalSeverity, { label: string; tone: Tone; icon: L
   good: { label: "Good news", tone: "ok", icon: TrendingUp },
   info: { label: "For info", tone: "neutral", icon: Info },
 };
-const VISIBLE_URGENT = 4;
 /** Signals whose call to action switches a tab on this page instead of leaving it. */
-const TAB_CTA: Record<string, { tab: OwnerTab; label: string }> = {
+const TAB_CTA: Record<string, { tab: DetailTarget; label: string }> = {
   progress: { tab: "progress", label: "See progress" },
   under_attempting: { tab: "behaviour", label: "See exam behaviour" },
   over_attempting: { tab: "behaviour", label: "See exam behaviour" },
   cost: { tab: "cost", label: "See cost" },
+  interventions: { tab: "interventions", label: "Show interventions" },
 };
 
 export interface AttentionHandle {
@@ -37,16 +39,9 @@ export interface AttentionHandle {
   open: (key: string) => void;
 }
 
-/** First 4 act/check rows plus the best good-news row; the rest behind "Show N more". */
+/** Keep the payload's priority order, with three decisions before the disclosure. */
 function split(signals: OwnerSignal[]): { visible: OwnerSignal[]; rest: OwnerSignal[] } {
-  const urgent = signals.filter((s) => s.severity === "act" || s.severity === "check");
-  const good = signals.find((s) => s.severity === "good");
-  const shown = new Set([...urgent.slice(0, VISIBLE_URGENT), ...(good ? [good] : [])].map((s) => s.key));
-  for (const signal of signals) {
-    if (shown.size >= 5) break;
-    shown.add(signal.key);
-  }
-  return { visible: signals.filter((s) => shown.has(s.key)), rest: signals.filter((s) => !shown.has(s.key)) };
+  return { visible: signals.slice(0, 3), rest: signals.slice(3) };
 }
 
 function rowId(key: string) {
@@ -83,7 +78,7 @@ function AtRiskTable({ students, signal }: { students: OwnerAtRiskStudent[]; sig
       <div id={id}><DataTable columns={columns} rows={rows} rowKey={(s) => s.submission_id} caption="At-risk students with no action since their latest test" /></div>
       {pending.length > 5 ? <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls={id}>{all ? "Show fewer" : "View all " + pending.length + " students"}</Disclosure> : null}
       <Notice>
-        Open the report and log a nudge or a study focus, or log it from Students. A student leaves this list once an action is logged.
+        Open the report and choose Log intervention, or log it from Students. A student leaves this list once an intervention is logged.
         {signal.href ? <><Link href={signal.href} className={cn(link, "ml-1")}>All at-risk students</Link>{actioned ? " (includes the " + actioned + " already actioned)" : ""}</> : null}
       </Notice>
     </div>
@@ -153,12 +148,13 @@ function SignalRow({
   onToggle: () => void;
   atRisk: OwnerAtRiskStudent[];
   release: OwnerRelease | null;
-  onOpenTab: (tab: OwnerTab) => void;
+  onOpenTab: (tab: DetailTarget) => void;
   rank: number;
 }) {
   const sev = SEVERITY[signal.severity] ?? SEVERITY.info;
   const id = rowId(signal.key);
-  const tabCta = TAB_CTA[signal.key] ?? null;
+  const hrefTarget = signal.href?.match(/[?&]tab=(cost|interventions)(?:[&#]|$)/)?.[1];
+  const tabCta = TAB_CTA[signal.key] ?? (hrefTarget === "cost" ? TAB_CTA.cost : hrefTarget === "interventions" ? TAB_CTA.interventions : null);
 
   let body: ReactNode = null;
   let expandLabel: string | null = null;
@@ -228,7 +224,7 @@ export const AttentionList = forwardRef<
     atRisk: OwnerAtRiskStudent[];
     release: OwnerRelease | null;
     generatedAt: string;
-    onOpenTab: (tab: OwnerTab) => void;
+    onOpenTab: (tab: DetailTarget) => void;
     className?: string;
   }
 >(function AttentionList({ signals, atRisk, release, generatedAt, onOpenTab, className }, ref) {
@@ -273,7 +269,7 @@ export const AttentionList = forwardRef<
     <Panel
       id="owner-attention"
       titleId="owner-attention-title"
-      title="Next Actions"
+      title="Needs your decision"
       icon={ListTodo}
       tone="plan"
       description={
@@ -314,7 +310,7 @@ export const AttentionList = forwardRef<
                 onClick={toggleAll}
                 className={cn(btn.quiet, "-ml-3")}
               >
-                {showAll ? "Show fewer" : `Show ${rest.length} more`}
+                {showAll ? "Show fewer" : `Show all (${signals.length})`}
               </button>
               <span ref={announce} aria-live="polite" className="sr-only" />
             </div>

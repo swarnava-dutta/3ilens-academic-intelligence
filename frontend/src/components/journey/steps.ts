@@ -292,7 +292,7 @@ export const JOURNEY_STEPS: JourneyStep[] = [
       text:
         "Branded student and cohort PDFs plus a ZIP of every report. WhatsApp delivery is simulated: each attempt is recorded as BLOCKED / NOT sent with a signed, time-limited download link - no message is ever sent. LMS export API (JSON / CSV, API key) implemented: read-only, released results only by default, keys stored hashed.",
       href: (staff) => staff.integrations,
-      linkLabel: "Open LMS export",
+      linkLabel: "Open technical settings",
     },
   },
   {

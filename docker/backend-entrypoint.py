@@ -171,6 +171,11 @@ def main() -> int:
             if error:
                 print(error, file=sys.stderr, flush=True)
             return seed.returncode if seed.returncode > 0 else 1
+        demo_seed = BACKEND_DIR.parent / "scripts" / "seed_demo_institute.py"
+        if os.environ.get("SEED_DEMO_INSTITUTE") == "1" and demo_seed.exists():
+            # Optional synthetic demo (branches, faculty, demo students); idempotent, adds rows only.
+            demo = subprocess.run([sys.executable, str(demo_seed)], cwd=BACKEND_DIR, capture_output=True, text=True)
+            print("Demo institute seeded." if demo.returncode == 0 else f"Demo seed failed: {demo.stderr.strip()[-300:]}", flush=True)
         os.chdir(BACKEND_DIR)
         os.environ["WEB_CONCURRENCY"] = "1"
         os.environ["UVICORN_WORKERS"] = "1"

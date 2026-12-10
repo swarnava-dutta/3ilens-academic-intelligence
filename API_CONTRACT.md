@@ -23,6 +23,89 @@ Code layout: core routes in `main.py`; AI + analytics in `routers/analytics_rout
 
 ## Routes
 
+### Multi-branch organisation and owner monitoring
+
+`branches` stores `id`, `institution_id` (FK), `name`, `city`, `created_at`.
+`staff` stores `id`, `institution_id` (FK), nullable `branch_id` (FK), `name`, lower-cased
+`email` (unique per institution), `role` (`faculty` or `academic_head`), `subjects` (JSON
+string array), `created_at`. Staff records are monitored people; adding a record does not
+create a sign-in account. Batches gain nullable `branch_id` and `faculty_id` FKs.
+Linked batches always retain their staff member's name in `faculty_lead`, including after
+staff renames. Clearing `faculty_id` preserves the free-text lead unless it is also cleared.
+The nullable additions migrate through `init_db` without changing existing rows.
+
+Organisation routes accept optional `institution_id`; omission selects the first institution.
+IDs in another institution are treated as unknown. `faculty_count` counts staff of role `faculty`.
+
+| Route | Body / query | Response |
+| --- | --- | --- |
+| `GET /api/branches` | `institution_id?` | `BranchOut[]` |
+| `POST /api/branches` | `{ name, city }` | 201 `BranchOut` |
+| `PATCH /api/branches/{id}` | `{ name?, city? }` | `BranchOut` |
+| `GET /api/staff` | `branch_id?`, `institution_id?` | `StaffOut[]` |
+| `POST /api/staff` | `{ name, email, role, branch_id, subjects }` | 201 `StaffOut`; 409 `staff_email_taken` |
+| `PATCH /api/staff/{id}` | `{ name?, role?, branch_id?, subjects? }` | `StaffOut` |
+| `PATCH /api/batches/{id}` | Existing fields plus `branch_id?`, `faculty_id?`; null clears either link | `BatchOut` |
+
+`BranchOut = { id, name, city, batch_ids: int[], faculty_count, student_count }`.
+`StaffOut = { id, name, email, role, branch_id, branch_name, subjects: str[], batch_ids: int[] }`.
+`BatchOut` / TypeScript `Batch` gains nullable `branch_id`, `branch_name`, `faculty_id`.
+Errors: 404 `unknown_institution`, `unknown_branch`, `unknown_staff`, `unknown_batch`;
+422 for invalid or blank names/cities, invalid emails/roles/subjects, or null required patch fields.
+
+`GET /api/owner/dashboard?institution_id=&branch_id=` scopes all existing figures and lists to
+the selected branch's batches. Unattributed institution/global spend is excluded from a branch
+scope. Unknown or foreign branches return 404 `unknown_branch`. The existing `faculty` table
+is preserved. New fields:
+
+- `scope_branch_id`: applied branch or null.
+- `branches: BranchStats[]`, always **all branches of the institution**, including empty branches:
+  `{ id, name, city, batches, faculty_count, students, graded, avg_pct, at_risk, released,
+  release_pending, median_release_hours, interventions_logged, interventions_improved, last_test_date }`.
+- `faculty_perf: FacultyStats[]`, staff in scope plus unmatched free-text batch leads:
+  `{ staff_id, name, branch_id, branch_name, batches, students, graded, avg_pct, at_risk, released,
+  median_release_hours, interventions_logged, interventions_improved, last_active }`.
+  Student/score/release figures describe their led batches; interventions describe actions they
+  authored. `last_active` is the latest completed sheet, release, or intervention activity.
+- `delivery: { reports_delivered, reports_pending, students_with_report, students_total }`.
+  Delivered means a **released report available to the student**, not a WhatsApp send (delivery
+  remains simulated). Counts are released/provisional graded sheets, distinct students with at
+  least one released report, and distinct students with any staff-visible sheet in scope.
+
+Organisation statistics reuse the existing latest-complete-result and urgency helpers. Counts of
+students are distinct student keys, scores are latest-result percentages, release counts are
+sheets, release time runs from completion (or result creation) to review, improved interventions
+reuse observational follow-up outcomes. Empty scores, release medians and activity dates are null.
+`last_test_date` is an ISO IST date; `last_active` is an ISO UTC timestamp.
+
+`GET /api/cohort` accepts `branch_id` alongside existing filters, for both legacy and
+`per_student=true` payloads; histories, same-test batch comparisons and intervention counts stay
+inside that branch. A batch outside the branch returns 422 `batch_branch_mismatch`. Cohort PDF
+and report ZIP endpoints accept the same branch option and use the same student set.
+
+`POST /api/interventions` additionally accepts nullable ISO `due_date`.
+`PATCH /api/interventions/{id}` accepts `{ status?, due_date?, decision_note?, retest_test_id? }`
+and returns `InterventionRecord`. `status` is `assigned`, `retest_assigned`, `continue`, `revised`,
+or `closed`; legacy null reads as `assigned`. Closing requires a nonblank effective
+`decision_note` (422 `decision_note_required`). Dates, notes and retest links can be cleared
+with null. Unknown/private interventions return 404 `unknown_intervention`; unknown or
+student-owned retests return 404 `unknown_test`. Records gain those four fields.
+
+`AssignmentOut` adds `eligible: int | null` and `not_started: str[]`. Batch eligibility is the
+distinct student keys with staff-visible graded sheets in that batch; named-student eligibility
+is the recipient count. `not_started` lists names/emails with neither a session/legacy attempt
+nor any assignment sheet, sorted case-insensitively and capped at 50. No roster means eligible 0.
+A nullable internal `test_assignment_recipients.student_key` records the signed-in key associated
+with a recipient email, so starts with account keys can be matched. Student-facing test reads
+omit recipient emails and return an empty `not_started` list. Tracking uses a fixed number of
+bulk scoped reads without fetching legacy attempt answers; the two old aggregate reads now
+carry slim identities so they support both counts and missing-student lists.
+
+Frontend clients in `lib/org-api.ts`: `getBranches`, `createBranch`, `updateBranch`, `getStaff`,
+`createStaff`, `updateStaff`, `updateIntervention`, plus `updateBatch` re-export.
+`getOwnerDashboard(institutionId, { branchId })` and `getCohortView({ branchId })` support the
+branch filter; the cohort query also accepts `branch_id` alongside its existing snake-case fields.
+
 ### Core (`main.py`)
 
 | Method & path | Response | Notes |
@@ -370,7 +453,7 @@ creation/approval/assignment follows blueprint I22-I25, a proposal awaiting clie
 | Method & path | Body / query | Response and errors |
 |---|---|---|
 | `POST /api/tests` | `TestInput`: existing `MockTestInput` pattern/blueprint, seed, chapter/difficulty/year filters, exclusions and bank flags; `title`, `origin=staff\|student` (default staff), `student_key`, `objective?`, `delivery_format=online\|paper?`, `exclude_seen=false`, `action_id?`, `prior_submission_id?`. | 200 `TestOut`. Staff tests start `draft`; own student tests start `approved`. `objective` defaults to `full_mock` for mock or `practice` for blueprint; allowed baseline/full_mock/unit_test/topic_diagnostic/reassessment/practice. `exclude_seen` excludes previous created tests, attempts and sessions for the key. 422 `invalid_request` (student origin needs key; at most 200 questions; only A-D), `not_enough_questions` with widening guidance. `include_key=true` is staff opt-in, never `for=student`. |
-| `GET /api/tests?origin=&student_key=` | Optional origin/key filters. | 200 `TestSummary[]`, newest first, assignments by due date; `origin=staff` excludes students' own tests. A trusted student viewer receives empty assignment `student_emails` lists. |
+| `GET /api/tests?origin=&student_key=&branch_id=` | Optional origin/key/branch filters. | 200 `TestSummary[]`, newest first, assignments by due date; `origin=staff` excludes students' own tests. `branch_id` keeps only that branch's batch assignments and drops tests assigned only elsewhere; unassigned tests stay. A trusted student viewer receives empty assignment `student_emails` lists. |
 | `GET /api/tests/{id}?include_key=true&for=student` | Key opt-in; `for=student` strips key and solutions. | 200 `TestOut`, questions with four option slots; 404 `unknown_test`. Staff key-bearing read is session-gated by `/institute/api/tests/{id}`. With a trusted student viewer (the web handler `/student/api/tests/{id}`) the read is always student-audience and only the viewer's own practice or a test assigned to the viewer's batch or naming the viewer's email is served; any other id is 404 `unknown_test`. |
 | `POST /api/tests/{id}/approve` | `TestApproveInput {reviewer_name}`. | 200 `TestSummary`, approved/locked with reviewer/time; repeated approval preserves the original sign-off. 404 `unknown_test`; 422 `invalid_reviewer`/body. |
 | `GET /api/tests/{id}/paper.pdf` | None. | 200 PDF: cover, instructions, questions and answer-sheet bubbles, code/version. 404 `unknown_test`. Student download is session-gated by the web app (`/student/api/tests/{id}/paper.pdf`): own practice or a test assigned to the viewer's batch or naming the viewer's email is served (otherwise 404 `unknown_test`), and a timed online assignment's paper opens only once it can no longer be started (on-paper delivery, past due, or attempts used): otherwise 403 `paper_online_only`. |

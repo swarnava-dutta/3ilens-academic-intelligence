@@ -1,10 +1,11 @@
 "use client";
 
-import type { RefObject } from "react";
-import { FileArchive, FileDown, LoaderCircle, MessageCircle, RefreshCw, Share2 } from "lucide-react";
+import { useState, type RefObject } from "react";
+import { Download, FileArchive, FileDown, LoaderCircle, MessageCircle, MoreHorizontal, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useHealth } from "@/components/app-shell";
+import { useSearchParams } from "next/navigation";
 import { menuItem, Popover } from "@/components/shared/popover";
-import { btn, field, label as labelCls, link, Notice } from "@/components/ui";
+import { btn, Dialog, field, label as labelCls, link, Notice } from "@/components/ui";
 import { cohortViewBundleUrl, cohortViewPdfUrl, type CohortViewQuery } from "@/lib/api";
 import { plural } from "@/lib/format";
 import type { Cohort, CohortSitting } from "@/lib/types";
@@ -44,7 +45,7 @@ function optionLabel(t: TestOption): string {
 
 /**
  * The page's context controls, on the canvas next to the title: batch and test (visible labels),
- * the batch's exam date, and the Share menu. While a new scope loads, a spinner says so.
+ * the batch's exam date, and the Export menu. While a new scope loads, a spinner says so.
  */
 export function ScopeBar({
   cohort,
@@ -73,6 +74,9 @@ export function ScopeBar({
   onOpenKey?: () => void;
 }) {
   const { batches } = useHealth();
+  const searchParams = useSearchParams();
+  const branch = Number(searchParams.get("branch_id"));
+  const branchId = Number.isInteger(branch) && branch > 0 ? branch : null;
   const scope = cohort.scope;
   const sittings = cohort.sittings ?? [];
   const options = testOptions(sittings, params.batchId);
@@ -88,143 +92,91 @@ export function ScopeBar({
   const latestClass = options.find((o) => o.is_class);
   const isLatest = scope?.mode === "sitting" && latestClass !== undefined && latestClass.test_id === scope.test_id;
   const n = scope?.students ?? 0;
-  const query: CohortViewQuery = { batch_id: params.batchId, test_id: params.view === "all" ? null : scope?.test_id };
+  const query: CohortViewQuery = { batch_id: params.batchId, branch_id: branchId, test_id: params.view === "all" ? null : scope?.test_id };
   const batchName = batches?.find((b) => b.id === params.batchId)?.name ?? scope?.batch_name ?? "this batch";
 
-  return (
-    <div className="demo-filters grid min-w-0 grid-cols-2 items-end gap-2.5 rounded-panel border border-border bg-surface p-3 shadow-panel min-[701px]:grid-cols-[minmax(140px,.8fr)_minmax(200px,1.5fr)_auto] min-[1101px]:grid-cols-[minmax(120px,.8fr)_minmax(180px,1.7fr)_auto_auto] [&_select]:bg-control">
-      <label className="col-span-2 flex min-w-0 flex-col gap-1 min-[701px]:col-span-1">
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const scopeLabel = `${params.batchId === null ? "All batches" : batchName} · ${current === "all" || scope?.mode === "all" ? "Latest papers" : scope?.short_name ?? scope?.test_name ?? "Choose a paper"}`;
+  const fields = (
+    <>
+      <label className="flex min-w-0 flex-col gap-1">
         <span className={labelCls}>Batch</span>
-        <select
-          className={field}
-          value={params.batchId ?? ""}
-          onChange={(e) =>
-            update(
-              e.target.value
-                ? { batch_id: e.target.value, rubric_id: null, view: null }
-                : { batch_id: null, rubric_id: null, view: "all" },
-            )
-          }
-        >
+        <select className={field} value={params.batchId ?? ""} onChange={(e) => update(e.target.value
+          ? { batch_id: e.target.value, rubric_id: null, view: null }
+          : { batch_id: null, rubric_id: null, view: "all" })}>
           <option value="">All batches</option>
-          {(batches ?? []).map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-          {params.batchId !== null && batches && !batches.some((b) => b.id === params.batchId) ? (
-            <option value={params.batchId}>{scope?.batch_name ?? `Batch ${params.batchId}`}</option>
-          ) : null}
+          {(batches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          {params.batchId !== null && !(batches ?? []).some((b) => b.id === params.batchId)
+            ? <option value={params.batchId}>{scope?.batch_name ?? `Batch ${params.batchId}`}</option> : null}
         </select>
       </label>
-      <label className="col-span-2 flex min-w-0 flex-col gap-1 min-[701px]:col-span-1">
-        <span className={cn(labelCls, "flex items-center gap-2")}>
-          Paper
-          {isLatest ? <span className="font-normal">(the latest)</span> : null}
-          {switching ? (
-            <span role="status" className="inline-flex items-center gap-1 font-normal">
-              <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" strokeWidth={1.75} aria-hidden />
-              Loading
-            </span>
-          ) : null}
-        </span>
-        <select
-          ref={testRef}
-          className={field}
-          value={current}
-          onChange={(e) =>
-            update(e.target.value === "all" ? { rubric_id: null, view: "all" } : { rubric_id: e.target.value, view: null })
-          }
-        >
-          {options.map((t) => (
-            <option key={t.test_id} value={t.test_id}>
-              {optionLabel(t)}
-            </option>
-          ))}
-          {!listed && current !== "all" && current !== "" ? (
-            <option value={current}>
-              {scope?.short_name ?? scope?.test_name ?? `Paper ${current}`}
-              {params.batchId !== null ? ` (not sat by ${batchName})` : ""}
-            </option>
-          ) : null}
+      <label className="flex min-w-0 flex-col gap-1">
+        <span className={labelCls}>Paper{isLatest ? " (the latest)" : ""}</span>
+        <select ref={testRef} data-cohort-paper className={field} value={current} onChange={(e) => update(e.target.value === "all"
+          ? { rubric_id: null, view: "all" } : { rubric_id: e.target.value, view: null })}>
+          {options.map((t) => <option key={t.test_id} value={t.test_id}>{optionLabel(t)}</option>)}
+          {!listed && current !== "all" && current !== "" ? <option value={current}>
+            {scope?.short_name ?? scope?.test_name ?? `Paper ${current}`}{params.batchId !== null ? ` (not sat by ${batchName})` : ""}
+          </option> : null}
           {current === "" ? <option value="">Choose a paper</option> : null}
           <option value="all">Latest paper each</option>
         </select>
       </label>
-      {scope?.batch_id != null && cohort.batch ? (
-        <div className="col-span-2 flex min-w-0 flex-col gap-1 min-[701px]:col-span-1">
-          <span className={labelCls} aria-hidden>
-            {cohort.batch.exam || "NEET"} date
-          </span>
-          <ExamChip key={`${cohort.batch.id}-${cohort.batch.exam_date ?? ""}`} batch={cohort.batch} onSaved={onExamSaved} />
-        </div>
-      ) : null}
-      <div className="col-span-2 flex min-w-0 items-center justify-between gap-2.5 min-[701px]:col-span-3 min-[1101px]:col-span-1">
-        <div role="status" className="flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-control bg-live px-3 py-2 text-xs text-live-foreground">
-          <span className="flex items-center gap-1.5 font-bold"><span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />{switching ? "Updating Scope" : "Live Scope"}</span>
-          <span className="mt-0.5 line-clamp-2 break-words text-fg-muted" title={`${plural(n, "graded student")} · ${scope?.mode === "sitting" ? scope.short_name ?? "One paper" : "Latest papers"}`}>{plural(n, "graded student")} · {scope?.mode === "sitting" ? scope.short_name ?? "One paper" : "Latest papers"}</span>
-        </div>
-        <Popover
-          align="right"
-          disabled={n === 0}
-          title={n === 0 ? "No graded sheets in this view" : undefined}
-          buttonClassName={cn(btn.secondary, "shrink-0 whitespace-nowrap")}
-          icon={<Share2 className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}
-          label="Share"
-        >
-          {(close) => (
-            <ul className="space-y-0.5" aria-label="Share">
-              <li>
-                <a href={cohortViewPdfUrl(query)} download onClick={close} className={menuItem}>
-                  <FileDown className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} aria-hidden />
-                  Cohort PDF ({scope?.mode === "sitting" ? "this paper" : "this view"})
-                </a>
-              </li>
-              <li>
-                <a href={cohortViewBundleUrl(query)} download onClick={close} className={menuItem}>
-                  <FileArchive className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} aria-hidden />
-                  All {plural(n, "student report")} (ZIP)
-                </a>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  className={menuItem}
-                  onClick={() => {
-                    close();
-                    onWhatsApp();
-                  }}
-                >
-                  <MessageCircle className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} aria-hidden />
-                  <span>
-                    Send reports on WhatsApp <span className="text-xs text-fg-muted">(simulated)</span>
-                  </span>
-                </button>
-              </li>
-            </ul>
-          )}
+      {scope?.batch_id != null && cohort.batch ? <div className="flex min-w-0 flex-col gap-1">
+        <span className={labelCls}>{cohort.batch.exam || "NEET"} date</span>
+        <ExamChip key={`${cohort.batch.id}-${cohort.batch.exam_date ?? ""}`} batch={cohort.batch} onSaved={onExamSaved} />
+      </div> : null}
+    </>
+  );
+  const exportItems = (close: () => void) => (
+    <>
+      <a href={cohortViewPdfUrl(query)} download onClick={close} className={menuItem}>
+        <FileDown className="size-4 shrink-0 text-fg-muted" aria-hidden />Cohort PDF
+      </a>
+      <a href={cohortViewBundleUrl(query)} download onClick={close} className={menuItem}>
+        <FileArchive className="size-4 shrink-0 text-fg-muted" aria-hidden />
+        <span>Student reports (ZIP) <span className="block text-xs text-fg-muted">{plural(n, "report")}</span></span>
+      </a>
+      <button type="button" className={menuItem} onClick={() => { close(); onWhatsApp(); }}>
+        <MessageCircle className="size-4 shrink-0 text-fg-muted" aria-hidden />
+        <span>Send reports on WhatsApp <span className="text-xs text-fg-muted">(simulated)</span></span>
+      </button>
+    </>
+  );
+  return (
+    <>
+      <div className="demo-filters hidden min-w-0 items-end gap-2.5 rounded-panel border border-border bg-surface p-3 shadow-panel min-[701px]:flex min-[701px]:flex-wrap [&_select]:bg-control [&>label]:flex-1">
+        {fields}
+        <Popover label="Export" disabled={n === 0} buttonClassName={btn.secondary} icon={<Download className="size-4" aria-hidden />}>
+          {exportItems}
         </Popover>
-        {onRefresh ? (
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={refreshing}
-            aria-label="Refresh cohort data now"
-            title={refreshHint}
-            className={cn(btn.secondary, "w-11 px-0 sm:w-9")}
-          >
-            <RefreshCw
-              className={cn("size-4 shrink-0", refreshing && "animate-spin motion-reduce:animate-none")}
-              strokeWidth={1.75}
-              aria-hidden
-            />
-          </button>
-        ) : null}
+        {onRefresh ? <button type="button" onClick={onRefresh} disabled={refreshing || switching} title={refreshHint}
+          aria-label={refreshing || switching ? "Refreshing cohort data" : "Refresh cohort data"} className={cn(btn.secondary, "w-9 px-0")}>
+          <RefreshCw className={cn("size-4", (refreshing || switching) && "animate-spin motion-reduce:animate-none")} strokeWidth={1.75} aria-hidden />
+        </button> : null}
       </div>
-    </div>
+      <div className="flex min-w-0 gap-2 min-[701px]:hidden">
+        <button id="cohort-scope-trigger" type="button" onClick={() => setSheetOpen(true)}
+          aria-haspopup="dialog" aria-expanded={sheetOpen} className={cn(btn.secondary, "h-auto min-h-11 min-w-0 flex-1 justify-start py-2 text-left")}>
+          {switching || refreshing ? <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden /> : <SlidersHorizontal className="size-4 shrink-0" aria-hidden />}
+          <span className="min-w-0 truncate" title={scopeLabel}>{scopeLabel}</span>
+        </button>
+        <Popover label={<span className="sr-only">Export and refresh</span>} chevron={false} buttonClassName={cn(btn.secondary, "size-11 px-0")}
+          icon={<MoreHorizontal className="size-4" aria-hidden />}>
+          {(close) => <>
+            {n > 0 ? exportItems(close) : <p className="px-3 py-2 text-xs text-fg-muted">No graded reports to export.</p>}
+            {onRefresh ? <button type="button" className={menuItem} disabled={refreshing || switching} title={refreshHint}
+              onClick={() => { close(); onRefresh(); }}><RefreshCw className="size-4 shrink-0" aria-hidden />{refreshing || switching ? "Refreshing" : "Refresh data"}</button> : null}
+          </>}
+        </Popover>
+      </div>
+      <Dialog open={sheetOpen} onClose={() => setSheetOpen(false)} title="Batch and paper" variant="drawer"
+        footer={<button type="button" onClick={() => setSheetOpen(false)} className={cn(btn.primary, "min-h-11 w-full")}>Show results</button>}>
+        <div className="demo-filters grid gap-4 [&_select]:bg-control">{fields}</div>
+      </Dialog>
+    </>
   );
 }
-
 /**
  * Sheets still graded with an older answer key. Scope guidance is part of ActionStrip.
  */
@@ -257,3 +209,4 @@ export function ScopeNotes({
     </div>
   );
 }
+

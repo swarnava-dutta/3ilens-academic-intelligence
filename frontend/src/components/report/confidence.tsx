@@ -3,14 +3,15 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { useState } from "react";
 import Link from "next/link";
-import { Tag, link, tapTarget, type Tone } from "@/components/ui";
+import { Tag, inlineTap, link, tapTarget, type Tone } from "@/components/ui";
 import { isPartialCounts } from "@/lib/attempt-scope";
 import { routes } from "@/lib/routes";
 import { useReportView } from "./report-view-mode";
-import { subjectsCovered } from "@/components/student/format";
+import { LABELS, subjectsCovered } from "@/components/student/format";
 import type { Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmtISTDate } from "./format";
+import { FOLD, openFoldAndScroll } from "./report-events";
 import { keyIsDraft } from "./use-rubric";
 
 export type ConfidenceLevel = "High" | "Moderate" | "Limited";
@@ -140,7 +141,7 @@ export function ConfidenceInAssessment({
   className?: string;
 }) {
   const [now] = useState(() => Date.now());
-  const { area } = useReportView();
+  const { area, teacher } = useReportView();
   const { level, factors } = assessmentConfidence(result, hardToRead, now);
   return (
     <div className={cn("space-y-3", className)}>
@@ -159,6 +160,15 @@ export function ConfidenceInAssessment({
             <span className="min-w-0">
               <span className="sr-only">{f.strength === "good" ? "Adds confidence: " : "Limits confidence: "}</span>
               {f.text}
+              {/* The one place the page counts the hard-to-read answers, so it carries the way to check them. */}
+              {teacher && f.key === "reading" && hardToRead > 0 ? (
+                <>
+                  {" "}
+                  <button type="button" onClick={() => openFoldAndScroll(FOLD.review)} className={cn(link, inlineTap, "print:hidden")}>
+                    Check answers
+                  </button>
+                </>
+              ) : null}
             </span>
           </li>
         ))}
@@ -168,7 +178,7 @@ export function ConfidenceInAssessment({
           ? "How sure these results are, from the evidence behind them. It is not a prediction of the exam."
           : "This is about how much evidence there is, not whether the marks are right."}
       </p>
-      {area === "student" ? <Link href={routes.student.newTest} className={cn(link, tapTarget, "text-dense")}>Generate a test</Link> : null}
+      {area === "student" ? <Link href={routes.student.newTest} className={cn(link, tapTarget, "text-dense")}>{LABELS.newTest}</Link> : null}
     </div>
   );
 }

@@ -28,3 +28,6 @@ export const STRATEGY_TONE: Record<StrategyMode, Tone> = {
   revision: "warn",
   consolidation: "bad",
 };
+
+/** The institute's plan in this demo (no contract data yet); Settings and Governance & renewal show it. */
+export const PLAN_STATUS = { stage: "Pre-MVP demo", commercial: "No contract or payment recorded" } as const;

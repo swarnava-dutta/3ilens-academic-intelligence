@@ -24,16 +24,17 @@ function segments(summary: RosterSummary, counts: SegmentCounts, p: RosterParams
     label,
     count: counts[u],
     checked: p.urgency === u,
-    apply: { urgency: u, view: p.view === "ungraded" ? null : p.view },
+    apply: { urgency: u, view: p.view === "ungraded" || p.view === "flagged" ? null : p.view },
   });
   const out: Segment[] = [
     {
       key: "all",
       label: "All",
       count: counts.all,
-      checked: !p.urgency && p.view !== "ungraded",
-      apply: { urgency: null, view: p.view === "ungraded" ? null : p.view },
+      checked: !p.urgency && p.view !== "ungraded" && p.view !== "flagged",
+      apply: { urgency: null, view: p.view === "ungraded" || p.view === "flagged" ? null : p.view },
     },
+    { key: "flagged", label: "Needs action", count: counts.flagged, checked: p.view === "flagged", apply: { urgency: null, view: "flagged" } },
     urgency("at_risk", "At risk"),
     urgency("needs_attention", "Needs attention"),
     urgency("on_track", "On track"),
@@ -66,6 +67,17 @@ function FilterFields({
   return (
     <div className="space-y-3">
       <div className="space-y-1">
+        <label htmlFor={`${idPrefix}-view`} className={labelClass}>Student evidence</label>
+        <select id={`${idPrefix}-view`} className={field} value={params.view ?? ""} onChange={(e) => onChange({ view: e.target.value || null, urgency: null })}>
+          <option value="">All students</option>
+          <option value="flagged">Needs action</option>
+          <option value="trend">Moved 5+ points</option>
+          <option value="technique">Exam technique flagged</option>
+          <option value="waiting">Sheets needing attention</option>
+          <option value="ungraded">Not graded yet</option>
+        </select>
+      </div>
+      <div className="space-y-1">
         <label htmlFor={`${idPrefix}-topic`} className={labelClass}>
           Weak chapter (latest paper below {WEAK_MASTERY}%)
         </label>
@@ -94,7 +106,7 @@ function FilterFields({
           onChange={(e) => onChange({ release: (e.target.value as ReleaseFilter) || null })}
         >
           <option value="">All</option>
-          <option value="unreleased">Not released</option>
+            <option value="unreleased">Ready to release</option>
           <option value="released">Released</option>
         </select>
       </div>
@@ -157,7 +169,7 @@ export function RosterToolbar({
     return () => clearTimeout(t);
   }, [text, params.q, onChange]);
 
-  const extra = (params.topic ? 1 : 0) + (params.release ? 1 : 0);
+  const extra = (params.topic ? 1 : 0) + (params.release ? 1 : 0) + (params.view ? 1 : 0);
   const mobileExtra = extra + (params.sort !== "priority" ? 1 : 0);
 
   return (

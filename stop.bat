@@ -4,7 +4,7 @@ title 3iLens - stop (Docker)
 rem ===========================================================================
 rem  Stops the 3iLens backend and frontend containers (docker compose stop).
 rem  The containers and the database volume are kept, so the next start.bat is
-rem  fast. To stop servers started by start-local.bat, use stop-local.bat.
+rem  fast.
 rem ===========================================================================
 cd /d "%~dp0"
 echo.

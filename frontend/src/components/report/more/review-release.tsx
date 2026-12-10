@@ -13,16 +13,16 @@ import { RegradeDialog, VersionSelect } from "../report-header";
 import { ReleaseGateCard } from "../release-gate";
 import { keyIsDraft, keyOrigin, rubricLabel } from "../use-rubric";
 
-/** "Not reviewed yet, approve, re-grade, check consistency" / "Reviewed by X on date". */
+/** The fold's status line: "Not released yet" / "Released by X on date"; the header holds the action. */
 export function reviewTeaser(release: ReleaseInfo): string {
   if (release.status === "RELEASED") {
-    return `Reviewed by ${release.reviewed_by ?? "faculty"}${release.reviewed_at ? ` on ${fmtISTDate(release.reviewed_at)}` : ""}`;
+    return `Released by ${release.reviewed_by ?? "faculty"}${release.reviewed_at ? ` on ${fmtISTDate(release.reviewed_at)}` : ""}`;
   }
-  return "Not reviewed yet\u00a0· review & approve\u00a0· re-grade\u00a0· consistency check";
+  return "Not released yet · re-grade and version history are here too";
 }
 
 /**
- * F6 "Review and release" (faculty): what "provisional" means, the release gate, re-grading (with
+ * F6 "Check & release" (faculty): what "provisional" means, the release gate, re-grading (with
  * the same key or one drafted from the right paper, which also reads chapters), the consistency
  * check (one live AI call) and the version history.
  */
@@ -46,10 +46,9 @@ export function ReviewRelease({
   const chapters = result.focus_topics?.level === "chapter";
   return (
     <div className="space-y-4">
-      <Notice tone="warn"><DetailDisclosure summary="Provisional Marks & Answer Key">
+      <Notice tone="warn"><DetailDisclosure summary="Marks & answer key">
         <p>
-          <span className="font-semibold text-heading">What provisional means.</span> These marks come from an AI first
-          pass against the answer key{draft ? ", which was drafted from the uploaded paper and has not been approved by a teacher" : ""}.
+          <span className="font-semibold text-heading">Before release.</span> These marks are checked against the answer key{draft ? ", which was drafted from the uploaded paper and has not been approved by a teacher" : ""}.
           They can change when a teacher checks the hard-to-read answers and the key, then releases the result. Required release checks appear below; an incomplete attempt needs a separate confirmation. Nothing here
           is official NEET scoring.
         </p>
@@ -64,6 +63,10 @@ export function ReviewRelease({
           rubric={result.rubric}
           isDemo={result.submission.is_demo}
           onChange={onRelease}
+          submission={result.submission}
+          questions={result.question_evaluations}
+          threshold={result.extraction.threshold}
+          onAnswersChanged={onRegraded}
         />
       )}
       {archived ? null : (

@@ -20,7 +20,7 @@ type Kind = "held" | "active" | "failed" | "unreleased";
 
 /** In the order faculty act on them, with the Intake queue each one opens. */
 const KINDS: { kind: Kind; one: string; many: string; tone: Tone; anchor: string }[] = [
-  { kind: "held", one: "needs your input", many: "need your input", tone: "warn", anchor: "#queue-review" },
+  { kind: "held", one: "needs your check", many: "need your check", tone: "warn", anchor: "#queue-review" },
   { kind: "active", one: "grading", many: "grading", tone: "info", anchor: "#queue-processing" },
   { kind: "failed", one: "failed", many: "failed", tone: "bad", anchor: "#queue-failed" },
   { kind: "unreleased", one: "to release", many: "to release", tone: "neutral", anchor: "#queue-completed" },
@@ -31,7 +31,7 @@ const IN: Record<Kind, (s: Submission) => boolean> = {
   held: needsTeacher,
   active: (s) => s.status === "PENDING" || s.status === "PROCESSING",
   failed: (s) => s.status === "FAILED",
-  unreleased: (s) => s.status === "COMPLETED" && s.release_status !== "RELEASED",
+  unreleased: (s) => s.status === "COMPLETED" && s.release_status !== "RELEASED" && !needsTeacher(s),
 };
 
 function Row({ s, kind, threshold }: { s: Submission; kind: Kind; threshold: number }) {
@@ -46,7 +46,7 @@ function Row({ s, kind, threshold }: { s: Submission; kind: Kind; threshold: num
     );
     action = (
       <Link href={staffReportHref(staff, s.id)} className={cn(link, tapTarget, "text-sm")}>
-        Review
+        Check answers
         <span className="sr-only"> the sheet of {s.student_name}</span>
       </Link>
     );
@@ -63,7 +63,7 @@ function Row({ s, kind, threshold }: { s: Submission; kind: Kind; threshold: num
     detail = (
       <span className="tabular-nums">
         {s.total_score !== null ? `${Number.isInteger(s.total_score) ? s.total_score : s.total_score.toFixed(1)}/${s.total_marks} · ` : ""}
-        {pctWhole(sheetPct(s))} · provisional until released
+        {pctWhole(sheetPct(s))} · Ready to release
       </span>
     );
     action = (
@@ -181,7 +181,7 @@ export function SheetsToCheck({
       id="sheets-to-check"
       titleId="sheets-to-check-title"
       icon={ClipboardCheck}
-      title="Needs review"
+      title="Needs your check"
       description={
         submissions
           ? `What needs you first · ${sheetCount(submissions.length)} uploaded`

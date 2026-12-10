@@ -144,9 +144,10 @@ function Insight({ insight, counts }: { insight: KeyInsight; counts: OutcomeCoun
 export function shownInsights(
   insights: KeyInsight[],
   summary: string[],
-  covered: { subjects?: boolean; gain?: boolean } = {},
+  covered: { subjects?: boolean; gain?: boolean; attempts?: boolean } = {},
 ): KeyInsight[] {
   const hidden = new Set<string>();
+  if (covered.attempts) hidden.add("attempts");
   if (summary.length >= 3 || covered.subjects) hidden.add("subjects");
   if (summary.length >= 3 || covered.gain) hidden.add("gain");
   return insights.filter((i) => !hidden.has(i.id));

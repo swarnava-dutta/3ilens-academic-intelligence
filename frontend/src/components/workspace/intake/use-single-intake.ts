@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { errorCode, errorMessage, errorStatus, uploadSubmission } from "@/lib/api";
 import type { LanguageHint, PaperInspection, RubricSourceRole, Submission } from "@/lib/types";
+import { uploadTestSheet } from "@/lib/sheets-api";
 import { isAudio, MAX_UPLOAD_BYTES, validateAnswerSheet } from "../format";
 import { codeLabel, fallbackCode } from "./codes";
 import { checkSignature, deriveStudentName, isVoiceKind, readHead, rollNoProblem, sha256Hex, type SignatureCheck } from "./inspect";
@@ -12,6 +13,8 @@ import { voiceQuestionFor } from "./voice-fields";
 type SingleNotice = { kind: "success" | "error"; message: string; submission?: Submission };
 
 interface SingleUploadSettings {
+  testId?: number;
+  assignmentId?: number;
   /** The intake's answer-key snapshot (created by an earlier upload of this key), with its hash... */
   rubricId?: number;
   rubricHash?: string;
@@ -269,7 +272,14 @@ export function useSingleIntake(
     setNotice(null);
     const inline = settings.rubricId === undefined;
     try {
-      const submission = await uploadSubmission({
+      const submission = settings.testId !== undefined ? await uploadTestSheet(settings.testId, {
+        file,
+        languageHints: settings.languages,
+        ...(settings.origin === "student" ? { origin: "student" as const } : {
+          origin: "staff" as const, studentName: name, rollNo: rollNo.trim() || undefined,
+          assignmentId: settings.assignmentId, batchId: settings.batchId ?? undefined,
+        }),
+      }, setProgress) : await uploadSubmission({
         file,
         studentName: name,
         origin: settings.origin,
@@ -295,7 +305,7 @@ export function useSingleIntake(
       setNameTouched(false);
       setRollNo("");
       setNameError(null);
-      if (inline) settings.onRubricCreated?.(submission.rubric_id, submission.rubric_hash);
+      if (settings.testId === undefined && inline) settings.onRubricCreated?.(submission.rubric_id, submission.rubric_hash);
       onUploaded(submission);
       return submission;
     } catch (err) {

@@ -1,9 +1,9 @@
 "use client";
 
-import { Link2, Pencil, Plus, Send } from "lucide-react";
+import { ChevronDown, Link2, Pencil, Plus, Send } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { Button, DataTable, EmptyState, ErrorState, Field, Input, Notice, Panel, Segmented, Select, Tag, type DataTableColumn, type ToastMessage, type Tone } from "@/components/ui";
-import { errorCode, errorMessage, errorStatus } from "@/lib/api";
+import { Button, DataTable, ErrorState, Field, Input, Notice, Panel, Progress, Segmented, Select, Tag, focusRing, tapTarget, type DataTableColumn, type ToastMessage, type Tone } from "@/components/ui";
+import { errorCode, errorMessage, errorStatus, getStudentRoster } from "@/lib/api";
 import { MAX_RECIPIENTS, type StudentLookup } from "@/lib/recipients";
 import { routes } from "@/lib/routes";
 import { assignTest, lookupStudents, updateAssignment } from "@/lib/tests-admin-api";
@@ -26,14 +26,17 @@ const VISIBILITY_DETAIL: Record<ResultVisibility, string> = {
   immediate: "Students see their score right after they submit",
 };
 
-export function AssignPanel({ test, state, onAssigned, onToast, className }: {
+export function AssignPanel({ test, state, ownBatch = null, onAssigned, onToast, className }: {
   test: TestOut;
+  /** The signed-in faculty's own batch: the default choice while it has no assignment. */
+  ownBatch?: number | null;
   state: AssignmentState;
   onAssigned: (assignment: AssignmentOut, updated: boolean) => void;
   onToast: (toast: ToastMessage) => void;
   className?: string;
 }) {
   const batches = useAsync(getBatches);
+  const roster = useAsync(getStudentRoster);
   const [batchId, setBatchId] = useState("");
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<AssignmentTarget>("batch");
@@ -43,11 +46,25 @@ export function AssignPanel({ test, state, onAssigned, onToast, className }: {
   const [emailInput, setEmailInput] = useState<EmailInputState>({ text: "", error: null });
   const [lookups, setLookups] = useState<Record<string, StudentLookup>>({});
   const [lookupFailed, setLookupFailed] = useState(false);
+  const [confirmation, setConfirmation] = useState<AssignmentOut | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const assigned = new Map((state.data ?? []).filter((a) => a.batch_id !== null).map((a) => [a.batch_id, a]));
+  const studentsByBatch = new Map<number, Set<string>>();
+  for (const row of roster.data?.rows ?? []) {
+    const students = studentsByBatch.get(row.batch.id) ?? new Set<string>();
+    students.add(row.student_ref);
+    studentsByBatch.set(row.batch.id, students);
+  }
   const all = batches.data ?? [];
+  // The faculty's own batch when it has no assignment yet; otherwise an explicit choice.
   const chosen = all.some((b) => String(b.id) === batchId)
     ? batchId
-    : String(all.find((b) => !assigned.has(b.id))?.id ?? all[0]?.id ?? "");
+    : ownBatch !== null && all.some((b) => b.id === ownBatch) && !assigned.has(ownBatch) ? String(ownBatch) : "";
+  const countOf = (id: number) => assigned.get(id)?.eligible ?? (roster.data ? studentsByBatch.get(id)?.size ?? 0 : undefined);
+  const emptyBatch = target === "batch" && chosen !== "" && countOf(Number(chosen)) === 0;
+  const hasAssignments = Boolean(state.data?.length);
+  const showForm = formOpen || !hasAssignments;
   const disabledReason = test.status !== "approved" ? "Approve the draft after checking the paper and the key before assigning it." : undefined;
   const existing = target === "batch" ? assigned.get(Number(chosen)) : state.data?.find((a) => a.id === editingId);
 
@@ -85,6 +102,7 @@ export function AssignPanel({ test, state, onAssigned, onToast, className }: {
   }
 
   function edit(a: AssignmentOut) {
+    setFormOpen(true);
     if (a.target === "students") selectStudentList(a);
     else { setTarget("batch"); setBatchId(String(a.batch_id)); }
   }
@@ -101,7 +119,7 @@ export function AssignPanel({ test, state, onAssigned, onToast, className }: {
 
   const columns: DataTableColumn<AssignmentOut>[] = [
     { key: "target", header: "Assigned to", cell: (a) => <span title={assignmentTargetTitle(a)} className="line-clamp-2 min-w-0 max-w-[32ch] font-semibold text-heading [overflow-wrap:anywhere]">{assignmentTargetLabel(a)}</span>, sortValue: assignmentTargetLabel },
-    { key: "due", header: "Due", className: "w-[1%] whitespace-nowrap", cell: (a) => <Tag tone={dueTone(a.due_date)} className="whitespace-nowrap tabular-nums">{dueText(a.due_date)}</Tag>, sortValue: (a) => a.due_date },
+    { key: "due", header: "Due", className: "sm:w-[1%] whitespace-nowrap", cell: (a) => <Tag tone={dueTone(a.due_date)} className="whitespace-nowrap tabular-nums">{dueText(a.due_date)}</Tag>, sortValue: (a) => a.due_date },
     {
       key: "rules", header: "Rules", cell: (a) => (
         <div className="min-w-0 space-y-1 text-dense">
@@ -117,16 +135,36 @@ export function AssignPanel({ test, state, onAssigned, onToast, className }: {
       ),
     },
     {
-      key: "progress", header: "Progress", cell: (a) => (
-        <div className="min-w-0 space-y-2 text-dense tabular-nums">
-          <p className="flex flex-wrap gap-1">
-            <Tag className="whitespace-nowrap" title={`${a.started ?? 0} started`}>{a.started ?? 0} started</Tag>
-            <Tag tone={a.submitted ? "ok" : "neutral"} className="whitespace-nowrap" title={`${a.submitted ?? 0} submitted`}>{a.submitted ?? 0} submitted</Tag>
-            <Tag tone={a.expired ? "bad" : "neutral"} className="whitespace-nowrap" title={`${a.expired ?? 0} expired`}>{a.expired ?? 0} expired</Tag>
-          </p>
-          <p className="text-fg-muted">{a.printed_sheets ?? 0} printed sheets graded</p>
-        </div>
-      ),
+      key: "progress", header: "Progress", cell: (a) => {
+        const eligible = a.eligible ?? (a.target === "students" ? a.student_emails?.length :
+          roster.data && a.batch_id !== null ? studentsByBatch.get(a.batch_id)?.size ?? 0 : undefined);
+        const submitted = a.submitted ?? 0;
+        const notStarted = a.not_started ?? [];
+        return (
+          <div className="min-w-0 space-y-2 text-dense tabular-nums">
+            {eligible !== undefined && eligible > 0 ? (
+              <Progress value={submitted} max={eligible} label={`${submitted} of ${eligible} submitted`} className="[&_[role=progressbar]]:h-1.5" />
+            ) : <p className="font-semibold text-heading">{eligible !== undefined ? `${submitted} of ${eligible} submitted` : `${submitted} submitted`}</p>}
+            <p className="flex flex-wrap gap-1">
+              <Tag className="whitespace-nowrap" title={`${a.started ?? 0} started`}>{a.started ?? 0} started</Tag>
+              <Tag tone={a.expired ? "bad" : "neutral"} className="whitespace-nowrap" title={`${a.expired ?? 0} expired`}>{a.expired ?? 0} expired</Tag>
+            </p>
+            <p className="text-fg-muted">{a.printed_sheets ?? 0} printed sheets graded</p>
+            {a.not_started ? <details className="group">
+              <summary className={`${tapTarget} ${focusRing} cursor-pointer gap-1 rounded-control text-xs font-semibold text-heading`}>
+                <ChevronDown className="size-3.5 shrink-0 group-open:rotate-180" aria-hidden />
+                Not started ({notStarted.length})
+              </summary>
+              {notStarted.length ? (
+                <ul className="mt-1 space-y-1 text-xs text-fg [overflow-wrap:anywhere]">
+                  {notStarted.map((student, index) => <li key={`${student}:${index}`}>{student}</li>)}
+                </ul>
+              ) : <p className="mt-1 text-xs text-fg-muted">No students waiting to start.</p>}
+              {notStarted.length === 50 ? <p className="mt-1 text-xs text-fg-muted">Showing up to 50 students.</p> : null}
+            </details> : <p className="text-xs text-fg-muted">Not-started tracking is not available yet.</p>}
+          </div>
+        );
+      },
     },
     {
       key: "link", header: "Test link", align: "right", cell: (a) => (
@@ -141,79 +179,96 @@ export function AssignPanel({ test, state, onAssigned, onToast, className }: {
   return (
     <Panel
       id="assign"
-      title="Assign approved assessment"
+      title="Assignments"
       icon={Send}
-      description="Choose who takes the test, how, and when scores become visible · only that batch or the named students can take it."
+      description="Who takes this test, how, and when scores become visible · only that batch or the named students can take it."
       className={className}
+      action={(state.data?.length ?? 0) > 5 ? <Button variant="quiet" size="sm" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}>{showAll ? "Show fewer" : `View all ${state.data?.length}`}</Button> : null}
       flush
     >
-      <div className="min-w-0 space-y-3 px-3 pb-4 sm:px-4">
+      {disabledReason || confirmation ? <div className="min-w-0 space-y-3 px-3 pb-4 sm:px-4">
         {disabledReason ? <Notice tone="warn">{disabledReason}</Notice> : null}
-        <Segmented<AssignmentTarget> label="Assign to" value={target} onChange={(value) => { setTarget(value); setEmailInput({ text: "", error: null }); }} options={[
-          { value: "batch", label: "Batch", disabled: busy || Boolean(disabledReason) },
-          { value: "students", label: "Students", disabled: busy || Boolean(disabledReason) },
-        ]} />
-        {target === "batch" ? <Field label="Batch" helper="Students must sign in with an account in this batch.">
-          <Select value={chosen} disabled={Boolean(disabledReason) || busy || !all.length} onChange={(e) => setBatchId(e.target.value)}>
-            {all.length ? all.map((b) => <option key={b.id} value={b.id}>{b.name}</option>) :
-              <option value="">{batches.loading ? "Loading batches" : "No batches"}</option>}
-          </Select>
-        </Field> : <div className="min-w-0 space-y-2">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            {existing ? <p className="text-dense font-semibold text-heading">Editing student list ASG-{existing.id}</p> : <span />}
-            <Button variant="quiet" size="sm" disabled={busy || Boolean(disabledReason)} onClick={() => selectStudentList()}>New student list</Button>
-          </div>
-          <Field label="Student emails" helper="Paste or type emails separated by commas, spaces or new lines. A student who has not signed up yet gets the test when they sign in with that email.">
-            <EmailChips key={chipRevision} emails={emails} onChange={setEmails} lookups={lookups} notes={notes}
-              disabled={busy || Boolean(disabledReason)} onInputStateChange={setEmailInput} />
-          </Field>
-          {lookupFailed ? <p className="text-xs text-fg-muted">Could not check sign-ups. You can still assign.</p> : null}
-          {blockedReason && !emailInput.text.trim() ? <p role="status" className="text-xs font-semibold text-danger">{blockedReason}</p> : null}
-        </div>}
-        <AssignmentForm
-          key={target === "batch" ? `batch:${chosen}:${existing?.id ?? (state.data ? "new" : "loading")}` : `students:${editingId ?? "new"}`}
-          test={test}
-          target={target}
-          batchId={Number(chosen)}
-          emails={emails}
-          blockedReason={blockedReason}
-          existing={existing}
-          disabled={Boolean(disabledReason) || (target === "batch" && !chosen) || !state.data}
-          onBusy={setBusy}
-          onAssigned={onAssigned}
-          onReload={state.reload}
-        />
-        {batches.error ? <ErrorState what="Could not refresh the batches." onRetry={batches.reload} retrying={batches.loading} detail={errorMessage(batches.error)} /> : null}
-        {state.error ? <ErrorState what="Could not refresh the assignments." onRetry={state.reload} retrying={state.loading} detail={errorMessage(state.error)} /> : null}
-        <Notice tone="info">
-          Nothing is sent in this demo · copy the link and share it with the batch or the students.
-        </Notice>
-      </div>
-      <DataTable
+        {confirmation ? <Notice tone="ok" action={<Button size="sm" variant="quiet" icon={Link2} onClick={() => copy(confirmation)}>Copy link</Button>}>
+          Assigned to {assignmentTargetLabel(confirmation)}, due {fmtDate(confirmation.due_date)}.
+        </Notice> : null}
+      </div> : null}
+      {hasAssignments ? <DataTable
         caption="Who this test is assigned to"
         columns={columns}
-        rows={state.data ? [...state.data].sort((a, b) => a.due_date.localeCompare(b.due_date)) : null}
+        rows={state.data ? [...state.data].sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, showAll ? undefined : 5) : null}
         rowKey={(a) => a.id}
-        loading={!state.data && state.loading}
-        empty={<EmptyState title="Not assigned yet." body={disabledReason ?? "Pick a batch or add student emails, then set the rules above."} />}
-      />
+      /> : null}
+      <div className={`min-w-0 space-y-3 px-3 pb-4 sm:px-4 ${hasAssignments ? "pt-4" : ""}`}>
+        {showForm ? <>
+          <Segmented<AssignmentTarget> label="Assign to" value={target} onChange={(value) => { setTarget(value); setEmailInput({ text: "", error: null }); }} options={[
+            { value: "batch", label: "Batch", disabled: busy || Boolean(disabledReason) },
+            { value: "students", label: "Students", disabled: busy || Boolean(disabledReason) },
+          ]} />
+          {target === "batch" ? <Field label="Batch" helper={emptyBatch
+            ? "No students in this batch yet · the test reaches nobody until students join it."
+            : "Students must sign in with an account in this batch."}>
+            <Select value={chosen} disabled={Boolean(disabledReason) || busy || !all.length} onChange={(e) => setBatchId(e.target.value)}>
+              {all.length ? <>
+                <option value="" disabled>Choose a batch</option>
+                {all.map((b) => {
+                  const count = countOf(b.id);
+                  return <option key={b.id} value={b.id}>{b.name} · {count === undefined ? roster.loading ? "Loading roster" : "Roster unavailable" : count ? `${count} ${count === 1 ? "student" : "students"}` : "no students yet"}{assigned.has(b.id) ? " · assigned" : ""}</option>;
+                })}
+              </> :
+                <option value="">{batches.loading ? "Loading batches" : "No batches"}</option>}
+            </Select>
+          </Field> : <div className="min-w-0 space-y-2">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              {existing ? <p className="text-dense font-semibold text-heading">Editing student list ASG-{existing.id}</p> : <span />}
+              <Button variant="quiet" size="sm" disabled={busy || Boolean(disabledReason)} onClick={() => selectStudentList()}>New student list</Button>
+            </div>
+            <Field label="Student emails" helper="Paste or type emails separated by commas, spaces or new lines. A student who has not signed up yet gets the test when they sign in with that email.">
+              <EmailChips key={chipRevision} emails={emails} onChange={setEmails} lookups={lookups} notes={notes}
+                disabled={busy || Boolean(disabledReason)} onInputStateChange={setEmailInput} />
+            </Field>
+            {lookupFailed ? <p className="text-xs text-fg-muted">Could not check sign-ups. You can still assign.</p> : null}
+            {blockedReason && !emailInput.text.trim() ? <p role="status" className="text-xs font-semibold text-danger">{blockedReason}</p> : null}
+          </div>}
+          <AssignmentForm
+            key={target === "batch" ? `batch:${chosen}:${existing?.id ?? (state.data ? "new" : "loading")}` : `students:${editingId ?? "new"}`}
+            test={test}
+            target={target}
+            batchId={Number(chosen)}
+            emails={emails}
+            blockedReason={blockedReason}
+            emptyBatch={emptyBatch}
+            existing={existing}
+            disabled={Boolean(disabledReason) || !state.data}
+            onBusy={setBusy}
+            onAssigned={(assignment, updated) => { setConfirmation(assignment); setFormOpen(false); onAssigned(assignment, updated); }}
+            onReload={state.reload}
+          />
+          <Notice tone="info">
+            Nothing is sent in this demo · copy the link and share it with the batch or the students.
+          </Notice>
+        </> : <Button icon={Plus} disabled={busy || Boolean(disabledReason)} onClick={() => setFormOpen(true)}>Assign to another batch or students</Button>}
+        {batches.error ? <ErrorState what="Could not refresh the batches." onRetry={batches.reload} retrying={batches.loading} detail={errorMessage(batches.error)} /> : null}
+        {roster.error ? <ErrorState what="Could not load the batch roster counts." onRetry={roster.reload} retrying={roster.loading} detail={errorMessage(roster.error)} /> : null}
+        {state.error ? <ErrorState what="Could not refresh the assignments." onRetry={state.reload} retrying={state.loading} detail={errorMessage(state.error)} /> : null}
+      </div>
     </Panel>
   );
 }
 
-function AssignmentForm({ test, target, batchId, emails, blockedReason, existing, disabled, onBusy, onAssigned, onReload }: {
+function AssignmentForm({ test, target, batchId, emails, blockedReason, emptyBatch, existing, disabled, onBusy, onAssigned, onReload }: {
   test: TestOut;
   target: AssignmentTarget;
   batchId: number;
   emails: string[];
   blockedReason?: string;
+  emptyBatch: boolean;
   existing?: AssignmentOut;
   disabled: boolean;
   onBusy: (busy: boolean) => void;
   onAssigned: (assignment: AssignmentOut, updated: boolean) => void;
   onReload: () => Promise<void>;
 }) {
-  const [due, setDue] = useState(existing?.due_date ?? "");
+  const [due, setDue] = useState(() => existing?.due_date ?? todayIso(7));
   const [mode, setMode] = useState<DeliveryMode>(existing?.delivery_mode ?? "online");
   const [maxAttempts, setMaxAttempts] = useState(String(existing?.max_attempts ?? 1));
   const [time, setTime] = useState(String(existing?.duration_min ?? test.duration_min));
@@ -222,6 +277,7 @@ function AssignmentForm({ test, target, batchId, emails, blockedReason, existing
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState<{ field: "emails" | "due" | "attempts" | "time" | "form"; text: string } | null>(null);
   const [pending, setPending] = useState<{ assignment: AssignmentOut; input: AssignmentInput } | null>(null);
+  const [emptyConfirmed, setEmptyConfirmed] = useState(false);
   const deliveryMode = existing?.delivery_mode ?? mode;
   const online = deliveryMode === "online";
   const locked = disabled || blocked;
@@ -278,7 +334,8 @@ function AssignmentForm({ test, target, batchId, emails, blockedReason, existing
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (locked || busy || (target === "batch" && !batchId)) return;
+    if (locked || busy) return;
+    if (target === "batch" && !batchId) return setError({ field: "form", text: "Choose a batch first." });
     if (target === "students") {
       if (!emails.length) return setError({ field: "emails", text: "Add at least one student email." });
       if (emails.length > MAX_RECIPIENTS) return setError({ field: "emails", text: "Up to 100 students per assignment. Use a batch for a whole class." });
@@ -294,6 +351,7 @@ function AssignmentForm({ test, target, batchId, emails, blockedReason, existing
       max_attempts: online ? count : 1, duration_min: online ? duration : null, result_visibility: visibility,
     };
     setError(null);
+    if (target === "batch" && emptyBatch && !existing && !emptyConfirmed) return setEmptyConfirmed(true);
     if (existing) setPending({ assignment: existing, input });
     else await save(input);
   }
@@ -327,10 +385,13 @@ function AssignmentForm({ test, target, batchId, emails, blockedReason, existing
         </Field>
         <div className="sm:col-span-2">
           <Button type="submit" variant="primary" icon={Plus} busy={busy} disabled={locked || Boolean(review) || (target === "students" && blockedReason === "Remove the emails marked in red.")}>
-            {existing ? "Review update" : target === "batch" ? "Assign to batch" : `Assign to ${emails.length} ${emails.length === 1 ? "student" : "students"}`}
+            {existing ? "Review update" : target === "batch" ? emptyConfirmed && emptyBatch ? "Assign anyway" : "Assign to batch" : `Assign to ${emails.length} ${emails.length === 1 ? "student" : "students"}`}
           </Button>
         </div>
       </fieldset>
+      {emptyConfirmed && emptyBatch && !existing ? <p role="status" className="text-sm font-medium text-warning">
+        This batch has no students yet, so nobody will see the test until students join it. Choose Assign anyway to go ahead.
+      </p> : null}
       {review ? <div className="space-y-2 rounded-control border-l-[3px] border-l-notice-warn bg-warn-50/60 px-3 py-2.5" role="status">
         <p className="text-sm font-medium text-heading [overflow-wrap:anywhere]">
           {target === "students" ? <>

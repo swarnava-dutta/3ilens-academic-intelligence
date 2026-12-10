@@ -120,9 +120,9 @@ export function ActionStatus({
             type="button"
             onClick={onLog}
             className={cn(btn.secondary, "h-11 px-2.5 text-xs lg:h-8")}
-            aria-label={`Log an action for ${row.student_name}`}
+            aria-label={`Log intervention for ${row.student_name}`}
           >
-            Log
+            Log intervention
           </button>
         ) : null}
       </span>

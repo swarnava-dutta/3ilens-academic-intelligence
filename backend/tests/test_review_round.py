@@ -156,7 +156,8 @@ def test_assignment_statistics_use_a_fixed_number_of_scoped_reads(policy, endpoi
     assert len(statements) == 5 + int(direct), statements
     if direct:
         assert next(row for row in rows if row["target"] == "students")["student_emails"] == ["asha@example.com"]
-    assert sum("GROUP BY" in sql for sql in statements) == 2
+    # The same scoped reads also carry identities for eligible/not-started tracking.
+    assert not any("GROUP BY" in sql for sql in statements)
     assert not any("test_attempts.answers" in sql for sql in statements)
 
 

@@ -1,20 +1,18 @@
 // Figures for the student home (the demo dashboard), computed only from the student's own reports,
 // history and the measured NEET weightage. Nothing here estimates a readiness score (decision D13).
-import { BookOpen, CalendarDays, ChartColumn, LayoutGrid, TrendingUp, TriangleAlert, type LucideIcon } from "lucide-react";
+import { BookOpen, ChartColumn, LayoutGrid, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Tone } from "@/components/ui";
 import type { HistoryEntry, PlanAction, Result, RiskLevel, Urgency, WeightageMatrix } from "@/lib/types";
 import { STEP_LABEL, bySubjectOrder } from "@/components/plan/plan-parts";
-import { comparable, papersOnly } from "./format";
+import { LABELS, comparable, papersOnly } from "./format";
 
-export type HomeView = "exam" | "topics" | "roi" | "errors" | "plan" | "trend";
+export type HomeView = "exam" | "topics" | "roi" | "errors";
 
 export const VIEWS: readonly { key: HomeView; label: string; Icon: LucideIcon }[] = [
-  { key: "exam", label: "Exam & Syllabus", Icon: BookOpen },
-  { key: "topics", label: "Topic Performance", Icon: ChartColumn },
-  { key: "roi", label: "Exam Priorities", Icon: LayoutGrid },
-  { key: "errors", label: "Error Intelligence", Icon: TriangleAlert },
-  { key: "plan", label: "Study Plan", Icon: CalendarDays },
-  { key: "trend", label: "Mock Trend", Icon: TrendingUp },
+  { key: "exam", label: LABELS.exam, Icon: BookOpen },
+  { key: "topics", label: LABELS.topics, Icon: ChartColumn },
+  { key: "roi", label: LABELS.priorities, Icon: LayoutGrid },
+  { key: "errors", label: LABELS.errors, Icon: TriangleAlert },
 ];
 
 export function viewOf(value: string | null): HomeView | null {
@@ -73,11 +71,12 @@ export interface TopicRow {
   /** Answered share of the chapter's questions, 0-100. */
   attempted: number;
   step: PlanAction | null;
-  roi: number | null;
-  rank: number | null;
 }
 
-/** Every assessed chapter with its plan row: weight, mastery, evidence and the plan's step, by ROI. */
+/**
+ * Every assessed chapter with its plan row: weight, mastery, evidence and the plan's step, most NEET
+ * marks first. Not a priority order: the one ranking is focus_topics (Study Plan P1, P2…).
+ */
 export function topicRows(result: Result): TopicRow[] {
   const plan = new Map(result.study_plan.topics.map((t) => [`${t.subject}|${t.topic}`.toLowerCase(), t]));
   return result.topic_mastery
@@ -94,11 +93,9 @@ export function topicRows(result: Result): TopicRow[] {
         n: t.n,
         attempted: t.n ? (100 * (t.n - t.blank)) / t.n : 0,
         step: p?.action ?? null,
-        roi: p?.roi ?? null,
-        rank: p?.rank ?? null,
       };
     })
-    .sort((a, b) => (b.roi ?? -1) - (a.roi ?? -1) || a.mastery - b.mastery || a.topic.localeCompare(b.topic));
+    .sort((a, b) => b.weight - a.weight || a.mastery - b.mastery || a.topic.localeCompare(b.topic));
 }
 
 export function stepText(step: PlanAction | null, mastery: number): string {

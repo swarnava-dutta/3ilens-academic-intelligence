@@ -721,7 +721,7 @@ export function RoiLab({ result }: { result: Result }) {
   return (
     <FoldSection
       id="roi-lab"
-      title="Priority for final exam preparation"
+      title="Exam Priorities"
       description="Explore topic priorities · Adjust days and weekly hours"
       action={<Pill tone="info">Illustrative</Pill>}
     >
@@ -886,7 +886,7 @@ export function RoiLab({ result }: { result: Result }) {
             title="Weekly Calendar"
             aside={<span className="text-xs tabular-nums text-fg-muted">{plannedMinutesText(safeNumber(plan.planned_minutes_total))} planned</span>}
           >
-            <WeeklyCalendar plan={plan} />
+          <WeeklyCalendar plan={plan} notes />
           </Block>
 
           <Block title="Teaching Roadmap">

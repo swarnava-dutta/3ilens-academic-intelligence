@@ -113,7 +113,7 @@ export function StatCards({ result }: { result: Result }) {
           {penalty > 0 ? (
             <p className="text-xs font-medium tabular-nums text-bad-600">{fmtNumber(-penalty)} from negative marking</p>
           ) : (
-            <p className={detail}>Marks, provisional</p>
+            <p className={detail}>Marks · awaiting faculty release</p>
           )}
         </Figure>
 

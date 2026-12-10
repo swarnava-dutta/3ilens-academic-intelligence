@@ -1,6 +1,5 @@
 .env
 .env.*
-!.env.example
 **/.venv/
 **/__pycache__/
 **/.pytest_cache/
@@ -30,3 +29,7 @@ graphify-out/
 
 # Docker launcher: fingerprint of the last image build
 .docker-build.stamp
+
+# Docker hand-over package (images are large)
+/release/**/*.tar.gz
+/release/**/*.zip

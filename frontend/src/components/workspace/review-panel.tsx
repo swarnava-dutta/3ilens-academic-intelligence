@@ -1,23 +1,17 @@
 "use client";
 
-import { useStaffRoutes } from "@/components/shell/staff-area";
 import type { staffRoutes } from "@/lib/staff-routes";
-import Link from "next/link";
-import { ClipboardCheck, Gauge } from "lucide-react";
+import { Gauge } from "lucide-react";
 import { useOcrThreshold } from "@/components/app-shell";
 import { BarList } from "@/components/charts";
-import { EmptyState, link, nameLink, Notice, Panel, Skeleton, Tag, tapTarget } from "@/components/ui";
+import { Panel } from "@/components/ui";
 import { formatConfidence } from "@/lib/format";
 import type { Submission } from "@/lib/types";
-import { cn, reviewHold } from "@/lib/utils";
-import { hasAnswersToConfirm, needsTeacher } from "./format";
+import { reviewHold } from "@/lib/utils";
+import { hasAnswersToConfirm } from "./format";
 
-/** Most review rows listed here; the rest are one click away in the queue. */
-const MAX_LISTED = 3;
 /** Sheets in the confidence chart. */
 const CHART_SHEETS = 6;
-/** Anchor of this panel (the summary band's lead figure links here). */
-export const REVIEW_PANEL_ID = "review";
 
 /** Staff open reports in the teacher view (it keeps the navigation and the review tools). */
 export function staffReportHref(staff: ReturnType<typeof staffRoutes>, id: number): string {
@@ -94,100 +88,6 @@ export function ReadQuality({ submissions }: { submissions: Submission[] | null 
           />
         </>
       )}
-    </Panel>
-  );
-}
-
-/**
- * The 4-column module beside the upload panel: the sheets that need your input (the band's lead
- * figure) with the reason for each, and any failed sheets. How clearly the sheets were read sits
- * under Technical details (ReadQuality).
- */
-export function ReviewPanel({
-  submissions,
-  error = null,
-}: {
-  submissions: Submission[] | null;
-  /** The queue could not be loaded: say so instead of showing a loading skeleton. */
-  error?: string | null;
-}) {
-  const staff = useStaffRoutes();
-  const threshold = useOcrThreshold();
-
-  const review = (submissions ?? []).filter(needsTeacher);
-  const toConfirm = review.some(hasAnswersToConfirm);
-  const held = review.some((s) => s.status === "HUMAN_REVIEW_REQUIRED");
-  const description = [
-    toConfirm ? "Answers to confirm before release" : null,
-    held ? "Held before grading" : null,
-  ].filter(Boolean).join(" · ");
-  const failed = (submissions ?? []).filter((s) => s.status === "FAILED").length;
-
-  return (
-    <Panel
-      id={REVIEW_PANEL_ID}
-      className="scroll-mt-4"
-      title="Needs review"
-      icon={ClipboardCheck}
-      tone="plan"
-      description={description || undefined}
-    >
-      {submissions === null && error ? (
-        <p className="text-dense text-fg-muted">The sheets could not be loaded. They appear here once the server answers.</p>
-      ) : submissions === null ? (
-        <div aria-busy="true" className="space-y-2">
-          <span className="sr-only">Loading</span>
-          <Skeleton className="h-4 w-3/4" />
-          <Skeleton className="h-4 w-1/2" />
-        </div>
-      ) : review.length === 0 ? (
-        <EmptyState title="No sheet needs your input." />
-      ) : (
-        <ul className="-mt-1 divide-y divide-border-soft">
-          {review.slice(0, MAX_LISTED).map((s) => {
-            const confirm = hasAnswersToConfirm(s);
-            const reason = reviewReasonShort(s, threshold);
-            return (
-              <li key={s.id} className="py-2.5">
-                <div className="flex min-w-0 items-start justify-between gap-2">
-                  <Link href={staffReportHref(staff, s.id)} className={cn(nameLink, tapTarget, "min-w-0 max-w-full flex-1 text-sm max-[700px]:min-h-11!")} title={s.student_name}>
-                    <span className="min-w-0 truncate">{s.student_name}</span>
-                  </Link>
-                  <Link
-                    href={staffReportHref(staff, s.id)}
-                    className={cn(link, tapTarget, "shrink-0 whitespace-nowrap text-xs max-[700px]:min-h-11!")}
-                    aria-label={`Open review for the sheet of ${s.student_name}`}
-                  >
-                    Open review
-                  </Link>
-                </div>
-                <div className="mt-1 flex min-w-0 flex-wrap gap-2">
-                  <Tag tone="warn" className="max-w-full shrink-0 whitespace-nowrap" title={reason}>
-                    {confirm ? `${s.low_confidence_answers ?? 0} to confirm` : "Held before grading"}
-                  </Tag>
-                </div>
-                {!confirm ? <p className="mt-1 line-clamp-2 text-xs text-fg-muted" title={reason}>{reason}</p> : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {review.length > MAX_LISTED ? (
-        <a href="#queue-review-all" className={cn(link, tapTarget, "mt-2 whitespace-nowrap text-xs max-[700px]:min-h-11!")}>
-          View all {review.length} in the queue
-        </a>
-      ) : null}
-
-      {failed > 0 ? (
-        <Notice tone="bad" className="mt-3">
-            {failed === 1 ? "1 sheet" : `${failed} sheets`} could not be processed.{" "}
-            <a href="#queue-failed" className={link}>
-              Retry from the list
-            </a>
-        </Notice>
-      ) : null}
-
     </Panel>
   );
 }

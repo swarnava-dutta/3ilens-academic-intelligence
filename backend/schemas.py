@@ -503,6 +503,9 @@ class BatchOut(BaseModel):
     days_to_exam: int | None = None
     strategy_mode: StrategyModeLit | None = None
     faculty_lead: str | None = None
+    branch_id: int | None = None
+    branch_name: str | None = None
+    faculty_id: int | None = None
 
 
 class HealthOut(BaseModel):
@@ -1300,6 +1303,10 @@ class InterventionRecordOut(BaseModel):
     created_at: datetime
     outcome_status: OutcomeStatusLit = "pending"
     outcome: InterventionOutcome | None = None
+    due_date: str | None = None
+    status: Literal["assigned", "retest_assigned", "continue", "revised", "closed"] = "assigned"
+    decision_note: str | None = None
+    retest_test_id: int | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -2938,6 +2945,48 @@ class TrendPoint(BaseModel):
     main: bool = True  # >= 3 students; small sittings are never joined by a line
 
 
+class BranchStats(BaseModel):
+    id: int
+    name: str
+    city: str
+    batches: int
+    faculty_count: int
+    students: int
+    graded: int
+    avg_pct: float | None
+    at_risk: int
+    released: int
+    release_pending: int
+    median_release_hours: float | None
+    interventions_logged: int
+    interventions_improved: int
+    last_test_date: str | None
+
+
+class FacultyStats(BaseModel):
+    staff_id: int | None
+    name: str
+    branch_id: int | None
+    branch_name: str | None
+    batches: int
+    students: int
+    graded: int
+    avg_pct: float | None
+    at_risk: int
+    released: int
+    median_release_hours: float | None
+    interventions_logged: int
+    interventions_improved: int
+    last_active: datetime | None
+
+
+class OwnerDelivery(BaseModel):
+    reports_delivered: int
+    reports_pending: int
+    students_with_report: int
+    students_total: int
+
+
 class OwnerDashboard(BaseModel):
     institution: InstitutionOut
     institutions: list[InstitutionOut] = Field(default_factory=list)
@@ -2968,6 +3017,10 @@ class OwnerDashboard(BaseModel):
     signals: list[OwnerSignal] = Field(default_factory=list)
     spend: OwnerSpend | None = None
     operations_scope: OwnerOpsScope | None = None
+    branches: list[BranchStats] = Field(default_factory=list)
+    faculty_perf: list[FacultyStats] = Field(default_factory=list)
+    scope_branch_id: int | None = None
+    delivery: OwnerDelivery
 
 
 # --------------------------------------------------------------------------- #
@@ -3157,6 +3210,58 @@ RecipientEmail = Annotated[str, StringConstraints(
 )]
 
 
+class BranchOut(BaseModel):
+    id: int
+    name: str
+    city: str
+    batch_ids: list[int]
+    faculty_count: int
+    student_count: int
+
+
+class BranchInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class BranchPatchInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+
+
+class StaffOut(BaseModel):
+    id: int
+    name: str
+    email: str
+    role: Literal["faculty", "academic_head"]
+    branch_id: int | None
+    branch_name: str | None
+    subjects: list[str]
+    batch_ids: list[int]
+
+
+class StaffInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    email: RecipientEmail
+    role: Literal["faculty", "academic_head"] = "faculty"
+    branch_id: int | None = Field(default=None, gt=0)
+    subjects: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]] = Field(default_factory=list, max_length=30)
+
+
+class StaffPatchInput(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+    role: Literal["faculty", "academic_head"] | None = None
+    branch_id: int | None = Field(default=None, gt=0)
+    subjects: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]] | None = Field(default=None, max_length=30)
+
+
+class InterventionPatchInput(BaseModel):
+    status: Literal["assigned", "retest_assigned", "continue", "revised", "closed"] | None = None
+    due_date: date | None = None
+    decision_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    retest_test_id: int | None = Field(default=None, gt=0)
+
+
 class AssignmentInput(BaseModel):
     batch_id: int | None = None
     student_emails: list[RecipientEmail] | None = Field(default=None, min_length=1, max_length=100)
@@ -3194,6 +3299,8 @@ class AssignmentOut(BaseModel):
     submitted: int = 0
     expired: int = 0
     printed_sheets: int = 0
+    eligible: int | None = None
+    not_started: list[str] = Field(default_factory=list)
 
 
 class TestSummary(BaseModel):
@@ -3451,6 +3558,8 @@ class BatchPatchInput(BaseModel):
     exam: str | None = Field(default=None, max_length=50)
     exam_date: str | None = None  # ISO date; explicit null resets to the assumed default
     faculty_lead: str | None = Field(default=None, max_length=120)  # explicit null (or blank) clears it
+    branch_id: int | None = Field(default=None, gt=0)
+    faculty_id: int | None = Field(default=None, gt=0)
 
     @field_validator("faculty_lead", mode="before")
     @classmethod
@@ -3492,6 +3601,7 @@ class InterventionInput(BaseModel):
     hours: float | None = Field(default=None, gt=0, le=100)
     compliance: float | None = Field(default=None, ge=0, le=1)
     note: str | None = Field(default=None, max_length=1000)
+    due_date: date | None = None
 
     @field_validator("topic", "action", "applied_by", mode="before")
     @classmethod

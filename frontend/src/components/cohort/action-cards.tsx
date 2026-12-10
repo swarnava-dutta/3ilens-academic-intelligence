@@ -2,7 +2,8 @@
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { useState, type ReactNode } from "react";
 import { ClipboardList, TriangleAlert, Target, Users, CircleHelp } from "lucide-react";
 import { btn, EmptyState, link, nameLink, Notice, Panel, Tag, tapTarget, td, th, tr } from "@/components/ui";
 import { clampPct, pct1, plural } from "@/lib/format";
@@ -13,6 +14,17 @@ import type { CohortTab, ParamPatch } from "./url";
 
 /** Rows in the focal list before "View all". */
 const MAX_ROWS = 5;
+
+/** Students & interventions in this cohort's scope: its batch, its paper when one is picked, its branch. */
+function useStudentsHref(cohort: Cohort, tab?: "topics"): string {
+  const staff = useStaffRoutes();
+  const branch = useSearchParams().get("branch_id");
+  const q = new URLSearchParams(tab ? { tab } : undefined);
+  if (cohort.scope?.batch_id != null) q.set("batch_id", String(cohort.scope.batch_id));
+  if (cohort.scope?.mode === "sitting" && cohort.scope.test_id != null) q.set("rubric_id", String(cohort.scope.test_id));
+  if (branch) q.set("branch_id", branch);
+  return q.size ? `${staff.students()}?${q}` : staff.students();
+}
 
 /** A panel's action: a quiet link that opens a tab below and scrolls it into view. */
 export function RevealLink({
@@ -108,18 +120,9 @@ interface Group {
  * those who need attention, then anyone who dropped 10 or more points since their last test. Each
  * row says why, the weakest chapter and the change; a column every row shares is dropped.
  */
-export function StudentsCard({
-  cohort,
-  href,
-  onReveal,
-  className,
-}: {
-  cohort: Cohort;
-  href: (patch: ParamPatch) => string;
-  onReveal: (tab: CohortTab) => void;
-  className?: string;
-}) {
+export function StudentsCard({ cohort, className }: { cohort: Cohort; className?: string }) {
   const staff = useStaffRoutes();
+  const studentsHref = useStudentsHref(cohort);
   const rows = cohort.students_view ?? [];
   const sitting = cohort.scope?.mode === "sitting";
   const classPrev = sitting ? cohort.previous?.short_name ?? null : null;
@@ -149,7 +152,12 @@ export function StudentsCard({
   const anyWeakest = shown.some((r) => r.weakest_topic);
   const changeHead = classPrev ? `vs ${classPrev}` : "Since last test";
 
-  const description = shown.length
+  const counts = cohort.urgency_counts;
+  const bands = ([[counts.at_risk, "at risk"], [counts.needs_attention, "need attention"], [counts.on_track, "on track"]] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}`)
+    .join(" · ");
+  const order = shown.length
     ? [
         atRisk.length ? "At risk first, lowest score first" : "Nobody is at risk; these need attention",
         classPrev && fresh ? `${fresh} newly at risk since ${classPrev}` : "",
@@ -157,7 +165,8 @@ export function StudentsCard({
       ]
         .filter(Boolean)
         .join("; ") + "."
-    : undefined;
+    : "";
+  const description = [bands, order].filter(Boolean).join(". ") || undefined;
 
   return (
     <Panel icon={Users}
@@ -169,9 +178,9 @@ export function StudentsCard({
       bodyClassName="@container max-w-full overflow-x-auto"
       action={
         rows.length ? (
-          <RevealLink href={href({ tab: "students", urgency: null })} tab="students" onReveal={onReveal}>
+          <Link href={studentsHref} className={cn(link, tapTarget)}>
             {rows.length === 1 ? "Open the student list" : more > 0 ? `View all ${rows.length} (${more} more need you)` : `View all ${rows.length} students`}
-          </RevealLink>
+          </Link>
         ) : null
       }
     >
@@ -320,13 +329,15 @@ function hardestLine(c: CohortChapter): string {
   return `${lead}, ${h.correct} of ${h.n} right`;
 }
 
-/** One chapter: name and subject, how many are below the line, its bar, its hardest question. */
+/** One chapter: name, subject and how many are below the line (actions on the right), its bar, its
+ * hardest question, then the students below the line when the page passes them. */
 function ChapterRow({
   c,
   hint,
   action,
   bar = true,
   rank,
+  details,
 }: {
   c: CohortChapter;
   hint?: boolean;
@@ -334,19 +345,23 @@ function ChapterRow({
   /** False when every listed chapter has the same mean: the panel says it once instead of empty bars. */
   bar?: boolean;
   rank?: number;
+  details?: ReactNode;
 }) {
   return (
     <li className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 py-2.5">
       {rank !== undefined ? <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-plan-rank text-xs font-bold text-plan-rank-foreground" aria-label={`Priority ${rank}`}>{rank}</span> : null}
-      <div className="col-start-2 min-w-0">
-        <p className="line-clamp-2 max-w-[32ch] break-words text-balance text-sm font-semibold text-heading" title={c.topic}>
-          {c.topic}
-        </p>
-        <p className="mt-0.5 text-xs tabular-nums text-fg-muted">
-          {c.subject ? <>{c.subject} · </> : null}
-          <span className="whitespace-nowrap">{plural(c.questions, "question")}</span>,{" "}
-          <span className="whitespace-nowrap"><span className="font-medium text-heading">{c.below_60}</span> of {c.students} below {RETEACH_LINE}%</span>
-        </p>
+      <div className="col-start-2 flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1 basis-48">
+          <p className="line-clamp-2 break-words text-balance text-sm font-semibold text-heading" title={c.topic}>
+            {c.topic}
+          </p>
+          <p className="mt-0.5 text-xs tabular-nums text-fg-muted">
+            {c.subject ? <>{c.subject} · </> : null}
+            <span className="whitespace-nowrap">{plural(c.questions, "question")}</span>,{" "}
+            <span className="whitespace-nowrap"><span className="font-medium text-heading">{c.below_60}</span> of {c.students} below {RETEACH_LINE}%</span>
+          </p>
+        </div>
+        {action ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1">{action}</div> : null}
       </div>
       {bar ? (
         <div className="col-start-2 mt-1.5 min-w-0">
@@ -357,40 +372,58 @@ function ChapterRow({
           />
         </div>
       ) : null}
-      {c.hardest_question || hint || action ? (
-        <div className="col-start-2 mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <span className="text-xs tabular-nums text-fg-muted">
-            {hint ? "A hint (1 question). " : ""}
-            {c.hardest_question ? hardestLine(c) : ""}
-          </span>
-          {action}
-        </div>
+      {c.hardest_question || hint ? (
+        <p className="col-start-2 mt-1 text-xs tabular-nums text-fg-muted">
+          {hint ? "A hint (1 question). " : ""}
+          {c.hardest_question ? hardestLine(c) : ""}
+        </p>
       ) : null}
+      {details ? <div className="col-start-2 mt-1">{details}</div> : null}
     </li>
   );
 }
 
-/** The top chapters to re-teach (backend rank: most students below 60%, then NEET weight). */
+/**
+ * The top chapters to re-teach (backend rank: most students below 60%, then NEET weight). The
+ * Dashboard shows the top 3 and links to the working view (`expanded`, on Students & interventions),
+ * the one place to log an intervention or assign a retest.
+ */
 export function ReteachCard({
   cohort,
-  href,
   onLog,
-  onReveal,
   className,
+  expanded = false,
+  details,
+  actions,
 }: {
   cohort: Cohort;
-  href: (patch: ParamPatch) => string;
-  onLog: (chapter: CohortChapter) => void;
-  onReveal: (tab: CohortTab) => void;
+  onLog?: (chapter: CohortChapter) => void;
   className?: string;
+  expanded?: boolean;
+  /** Under each chapter (the working view): its students below the line. */
+  details?: (chapter: CohortChapter) => ReactNode;
+  /** After "Log intervention" (the working view): the chapter's intervention status and retest. */
+  actions?: (chapter: CohortChapter) => ReactNode;
 }) {
+  const chapterHref = useStudentsHref(cohort, "topics");
+  const [showAll, setShowAll] = useState(false);
   const chapters = cohort.chapters ?? [];
   const chapterCount = chapters.filter((c) => !c.subject_level).length;
   const ranked = chapters
-    .filter((c) => c.reteach_rank !== null)
+    .filter((c) => !c.subject_level && c.reteach_rank !== null)
     .sort((a, b) => (a.reteach_rank ?? 0) - (b.reteach_rank ?? 0));
-  const canLog = cohort.scope?.batch_id != null;
-  const allHints = ranked.length > 0 && ranked.slice(0, 5).every((c) => c.hint);
+  const canLog = expanded && onLog !== undefined && cohort.scope?.batch_id != null;
+  const top = expanded ? MAX_ROWS : 3;
+  const logAction = (c: CohortChapter, needsBelow = true) => canLog && (!needsBelow || c.below_60 > 0) ? <>
+    <button type="button" onClick={() => onLog?.(c)} className={cn(btn.quiet, "h-auto min-h-11 whitespace-nowrap px-0 py-2 text-left sm:min-h-9")}>
+      <ClipboardList className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+      Log intervention
+    </button>
+    {actions?.(c)}
+  </> : undefined;
+  const ordered = [...ranked, ...chapters.filter((c) => !c.subject_level && c.reteach_rank === null)];
+  const shownRanked = expanded && showAll ? ordered : ranked.slice(0, top);
+  const allHints = shownRanked.length > 0 && shownRanked.every((c) => c.hint);
   // Most students below the line first, chapters with 2+ questions before one-question ones.
   const lowest = chapters
     .filter((c) => !c.subject_level && c.below_60 > 0)
@@ -403,10 +436,11 @@ export function ReteachCard({
         b.questions - a.questions ||
         a.topic.localeCompare(b.topic),
     )
-    .slice(0, 5);
+    .slice(0, expanded && showAll ? undefined : top);
   const sameMean = (list: CohortChapter[]) => list.length > 1 && list.every((c) => Math.round(c.mean) === Math.round(list[0].mean));
   const n = cohort.scope?.students ?? 0;
   const few = n < 3;
+  const belowLine = chapters.filter((c) => !c.subject_level && c.below_60 > 0).length;
 
   let description: ReactNode;
   let body: ReactNode;
@@ -420,25 +454,19 @@ export function ReteachCard({
           </Notice>
         ) : null}
         <ol className="divide-y divide-line-soft">
-          {ranked.slice(0, 5).map((c, i) => (
+          {shownRanked.map((c) => (
             <ChapterRow
               key={c.topic}
               c={c}
-              bar={!sameMean(ranked.slice(0, 5))}
-              rank={c.reteach_rank ?? i + 1}
+              bar={!sameMean(shownRanked)}
+              rank={c.reteach_rank ?? undefined}
               hint={c.hint && !allHints}
-              action={
-                canLog ? (
-                  <button type="button" onClick={() => onLog(c)} className={cn(btn.quiet, "h-auto min-h-11 whitespace-nowrap px-0 py-2 text-left sm:min-h-9")}>
-                    <ClipboardList className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-                    Log Intervention
-                  </button>
-                ) : null
-              }
+              details={details?.(c)}
+              action={logAction(c)}
             />
           ))}
         </ol>
-        {!canLog ? <p className="mt-2 text-xs text-fg-muted">Pick a batch to log a class intervention.</p> : null}
+        {expanded && !canLog ? <p className="mt-2 text-xs text-fg-muted">Pick a batch to log a class intervention.</p> : null}
       </>
     );
   } else if (chapters.length > 0 && chapters.every((c) => c.subject_level)) {
@@ -458,6 +486,13 @@ export function ReteachCard({
         their own chapters.
       </p>
     );
+  } else if (expanded && showAll && chapterCount > 0) {
+    description = "All chapters · Most students below 60% first";
+    body = <ol className="divide-y divide-line-soft">
+      {[...ordered].sort((a, b) => b.below_60 - a.below_60 || a.mean - b.mean || a.topic.localeCompare(b.topic)).map((c, i) => (
+        <ChapterRow key={c.topic} c={c} rank={i + 1} details={details?.(c)} action={logAction(c)} />
+      ))}
+    </ol>;
   } else if (lowest.length) {
     description = "None flagged yet. Lowest chapters so far:";
     body = (
@@ -468,7 +503,7 @@ export function ReteachCard({
         </p>
         <ol className="divide-y divide-line-soft">
           {lowest.map((c, i) => (
-            <ChapterRow key={c.topic} c={c} rank={i + 1} bar={!sameMean(lowest)} />
+            <ChapterRow key={c.topic} c={c} rank={i + 1} bar={!sameMean(lowest)} details={details?.(c)} action={logAction(c, false)} />
           ))}
         </ol>
       </>
@@ -482,15 +517,15 @@ export function ReteachCard({
     <Panel icon={Target}
       id="reteach"
       className={cn("scroll-mt-4", className)}
-      title="Your Class Plan"
+      title={expanded ? "Chapters to re-teach" : "Your Class Plan"}
       tone="plan"
-      description={description}
+      description={expanded ? <>{belowLine} chapters below {RETEACH_LINE}%{description ? <> · {description}</> : null}</> : description}
       bodyClassName="pb-2"
       action={
         chapterCount ? (
-          <RevealLink href={href({ tab: "chapters" })} tab="chapters" onReveal={onReveal}>
-            View all {plural(chapterCount, "chapter")}
-          </RevealLink>
+          expanded ? <button type="button" onClick={() => setShowAll((value) => !value)} aria-expanded={showAll} className={cn(link, "inline-flex min-h-11 items-center whitespace-nowrap")}>
+            {showAll ? "Show fewer" : `View all ${plural(chapterCount, "chapter")}`}
+          </button> : <Link href={chapterHref} className={cn(link, "inline-flex min-h-11 items-center")}>See all chapter gaps</Link>
         ) : null
       }
     >
@@ -529,43 +564,29 @@ export function keyErrorLine(item: CohortItem): string {
   return `Key ${item.key ?? "?"}; ${item.top_wrong_count} of ${answered(item)} who answered chose ${item.top_wrong_option}${top}`;
 }
 
-/** Possible key errors first, then the hardest questions and the most skipped one. */
+/** One paper's possible key errors first, then the hardest questions and the most skipped one. */
 export function QuestionsCard({
   cohort,
   href,
   onOpenKey,
-  onPickTest,
   onReveal,
   className,
 }: {
   cohort: Cohort;
   href: (patch: ParamPatch) => string;
   onOpenKey: () => void;
-  onPickTest: () => void;
   onReveal: (tab: CohortTab) => void;
   className?: string;
 }) {
-  const sitting = cohort.scope?.mode === "sitting";
-  const items = sitting ? cohort.item_analysis ?? null : null;
+  const items = cohort.item_analysis ?? null;
   if (!items || items.length === 0) {
     const n = cohort.scope?.students ?? 0;
     return (
       <Panel icon={CircleHelp} id="questions-check" className={cn("scroll-mt-4", className)} title="Questions to Check">
-        {sitting ? (
-          <EmptyState
-            title="Question analysis needs 5 or more graded sheets of one test."
-            body={`This test has ${plural(n, "graded sheet")} so far.`}
-          />
-        ) : (
-          <EmptyState
-            title="Question analysis is per paper."
-            action={
-              <button type="button" onClick={onPickTest} className={btn.secondary}>
-                Pick a paper
-              </button>
-            }
-          />
-        )}
+        <EmptyState
+          title="Question analysis needs 5 or more graded sheets of one test."
+          body={`This test has ${plural(n, "graded sheet")} so far.`}
+        />
       </Panel>
     );
   }
@@ -629,3 +650,4 @@ export function QuestionsCard({
     </Panel>
   );
 }
+

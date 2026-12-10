@@ -86,7 +86,7 @@ const testsSection = (staff: ReturnType<typeof staffRoutes>): HelpSection => ({
         Assign the test to a batch with a due date. Students take it online; it is marked on the server and filed as a
         graded sheet with a full report.
       </li>
-      <li>For printed copies, scan the filled answer sheets and grade them at Intake &amp; review with the test&apos;s key.</li>
+      <li>For printed sheets, scan the filled answer sheets and grade them at Intake &amp; review with the test&apos;s key.</li>
     </Steps>
   ),
   actions: (
@@ -118,8 +118,8 @@ const reportsSection = (staff: ReturnType<typeof staffRoutes>): HelpSection => (
     </>
   ),
   actions: (
-    <LinkButton href={staff.reports} variant="secondary">
-      Open Review &amp; release
+    <LinkButton href={`${staff.intake()}#queue`} variant="secondary">
+      Open Intake &amp; review
     </LinkButton>
   ),
 });
@@ -155,14 +155,14 @@ const batchSection = (staff: ReturnType<typeof staffRoutes>): HelpSection => ({
 
 const adminSection = (staff: ReturnType<typeof staffRoutes>): HelpSection => ({
   id: "admin",
-  title: "Institute dashboard and Data & integration",
+  title: "Institute dashboard and Settings",
   short: "Owner tools",
   icon: Building2,
   description: "For the institute owner.",
   children: (
     <Points>
       <li>The Institute dashboard shows what needs attention, each batch, progress and running cost.</li>
-      <li>Data &amp; integration holds the keys for exporting results to an LMS and the status of the reading service.</li>
+      <li>In technical settings, manage LMS export keys and check the reading service.</li>
     </Points>
   ),
   actions: (
@@ -171,7 +171,7 @@ const adminSection = (staff: ReturnType<typeof staffRoutes>): HelpSection => ({
         Open Institute dashboard
       </LinkButton>
       <LinkButton href={staff.integrations} variant="secondary">
-        Open Data &amp; integration
+        Open technical settings
       </LinkButton>
     </>
   ),
@@ -208,7 +208,7 @@ const QUESTIONS: HelpSection = {
         },
         {
           q: "Where does the data live?",
-          a: "In the demo server's local database. Pages you upload are sent to an outside reading service; the institute owner can see which one on Data & integration.",
+          a: "In the demo server's local database. Pages you upload are sent to an outside reading service; the institute owner can see which one in technical settings.",
         },
       ]}
     />
@@ -217,7 +217,7 @@ const QUESTIONS: HelpSection = {
 
 /**
  * /institute/help: support and data rights, grading at Intake & review, tests, reports, Students and
- * Cohort intelligence, Institute dashboard and Data & integration (for the owner), then questions.
+ * Cohort intelligence, Institute dashboard and Settings (for the owner), then questions.
  */
 export function InstituteHelp() {
   const staff = useStaffRoutes();

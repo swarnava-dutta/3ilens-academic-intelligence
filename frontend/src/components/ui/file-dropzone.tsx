@@ -89,8 +89,6 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * so it works without a mouse. Dropped files are checked against `accept`, `maxFiles` and
  * `maxSizeMb` (the picker only filters by type); what was left out is said under the area.
  * `onFiles` gets the files that passed. Put the chosen files' preview in `children`.
- *
- * Intake keeps its own DropZone this phase; new upload screens use this one.
  */
 export function FileDropzone({
   onFiles,

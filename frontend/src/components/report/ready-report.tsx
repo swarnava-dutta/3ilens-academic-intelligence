@@ -2,11 +2,10 @@
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
-import { BookOpen, ChartPie, Download, FileDown, Gauge, LayoutGrid, Lightbulb, MessageCircle, Printer, Scale, ShieldCheck, Target } from "lucide-react";
+import { BookOpen, ChartPie, Gauge, LayoutGrid, Lightbulb, Scale, ShieldCheck, Target } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Panel, buttonClass, link } from "@/components/ui";
-import { errorMessage, getCohort, reportPdfUrl } from "@/lib/api";
-import { myReportPdfUrl } from "@/lib/me-api";
+import { Panel, link } from "@/components/ui";
+import { errorMessage, getCohort } from "@/lib/api";
 import type { Delivery, ReleaseInfo, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { routes } from "@/lib/routes";
@@ -30,17 +29,17 @@ import { PrintFooter, ProvisionalNotice, ReportSubmissionProvider, releaseText }
 import { QuestionEvaluationsCard } from "./question-evaluations";
 import { FOLD } from "./report-events";
 import { ReportViewProvider, useReportView, type ReportArea } from "./report-view-mode";
-import { RoiLab, WeeklyCalendar } from "./roi-lab";
+import { RoiLab } from "./roi-lab";
 import { ReportSection, SectionNav, scrollMargin } from "./section-nav";
 import { SourcePagesViewer } from "./source-pages";
 import { SourcesPanel } from "./sources-panel";
-import { CompactHeader, PracticeSharing } from "./summary/compact-header";
+import { CompactHeader } from "./summary/compact-header";
 import { FocusList, routeLine } from "./summary/focus-list";
 import { KeyInsights, shownInsights } from "./summary/key-insights";
 import { MarksLost } from "./summary/marks-lost";
 import { QuestionGrid } from "./summary/question-grid";
 import { ScoreBand, ScoreHero } from "./summary/score-hero";
-import { StrengthsGaps, hasStrengthsGaps } from "./summary/strengths-gaps";
+import { Strengths, hasStrengths } from "./summary/strengths-gaps";
 import { SubjectCards } from "./summary/subject-cards";
 import { rubricPrompts, useRubric } from "./use-rubric";
 import { VoiceAnswerCard } from "./voice-answer";
@@ -92,11 +91,10 @@ function weekSplit(result: Result, shown = 3): string {
  * tabs. Then rows of panels, as on the dashboard: the priorities for final exam preparation (each with
  * Do it now and Do it later for the student, "Add to student's plan" for staff) beside why marks were
  * lost, the score against the target and the confidence in this assessment; strengths and gaps
- * in the right stack; pending actions across the main column; marks by subject; every question.
- * A sticky side column holds the key takeaways and Download & Share (it moves before the subject
- * and question panels below 1101 px). Then "More details" folds, closed by
- * default. The teacher view adds the folded "Teacher tools" (review, the study time planner, teaching
- * actions, reading quality, processing). Release and delivery changes made on the page update the
+ * in the right stack; for the student, a link to their plan; marks by subject; every question.
+ * A sticky side column holds distinct key takeaways when there are any. The "Check & release" fold
+ * opens from the header's one release action and sits first in Teacher Tools; the calendar and staff
+ * planner share one study-plan fold. Release and delivery changes update the
  * notice and the print footer without a reload.
  */
 export function ReadyReport({
@@ -149,6 +147,7 @@ function ReportBody({
   const insights = shownInsights(result.key_insights ?? [], [], {
     subjects: result.subject_rollup.length > 0,
     gain: (result.focus_topics?.rows.length ?? 0) > 0,
+    attempts: true,
   });
   const pages = result.submission.page_count;
   const plan = result.study_plan;
@@ -170,8 +169,6 @@ function ReportBody({
         ? `Below ${target}% on this test: the marks reaching ${target}% would add.`
         : undefined);
 
-  const pdfHref = area === "student" ? myReportPdfUrl(result.submission.id) : reportPdfUrl(result.submission.id);
-  const share = !archived && area !== "student";
   const targetPanel = (
     <Panel
       icon={Gauge}
@@ -245,7 +242,7 @@ function ReportBody({
 
       <SectionNav />
 
-      <div className="grid grid-cols-1 items-start gap-3 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(205px,17%)] print:grid-cols-1">
+      <div className={cn("grid grid-cols-1 items-start gap-3 print:grid-cols-1", insights.length > 0 && "min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(205px,17%)]")}>
         <div className="grid min-w-0 grid-cols-1 gap-3 max-[1100px]:contents">
           <div className="grid grid-cols-1 items-start gap-3 max-[1100px]:order-1 min-[701px]:grid-cols-[minmax(0,1.38fr)_minmax(0,1fr)] print:grid-cols-1">
             <div className="grid min-w-0 content-start gap-3">
@@ -253,7 +250,7 @@ function ReportBody({
                 id="focus"
                 icon={Target}
                 tone="plan"
-                title="Priority for final exam preparation"
+                title="Exam Priorities"
                 description={
                   !archived && area === "student"
                     ? [focusDescription, "Do it now starts a 10-question test from past NEET papers on that chapter."]
@@ -263,7 +260,7 @@ function ReportBody({
                 }
                 className={scrollMargin}
               >
-                <FocusList result={result} actions={!archived} keepWarm={!hasStrengthsGaps(result)} />
+                <FocusList result={result} actions={!archived} keepWarm={!hasStrengths(result)} />
               </Panel>
               {teacher ? targetPanel : confidencePanel}
             </div>
@@ -272,19 +269,17 @@ function ReportBody({
                 <MarksLost result={result} />
               </Panel>
               {teacher ? confidencePanel : targetPanel}
-              {hasStrengthsGaps(result) ? (
-                <Panel icon={Scale} title="Strengths & Gaps" className="print:break-inside-avoid">
-                  <StrengthsGaps result={result} />
+              {hasStrengths(result) ? (
+                <Panel icon={Scale} title="Strength Areas" className="print:break-inside-avoid">
+                  <Strengths result={result} />
                 </Panel>
               ) : null}
             </div>
           </div>
-          {archived ? null : (
+          {archived || area !== "student" ? null : (
             <PendingActions
               studentKey={result.submission.student_ref}
-              hideWhenEmpty
-              readOnly={area !== "student"}
-              title={area === "student" ? "Your Pending Actions" : "The Student's Pending Actions"}
+              summary
               className={cn("max-[1100px]:order-1 print:hidden", scrollMargin)}
             />
           )}
@@ -308,75 +303,39 @@ function ReportBody({
           </Panel>
         </div>
 
-        <aside aria-label="Takeaways and downloads" className="grid min-w-0 grid-cols-1 content-start items-start gap-3 self-start max-[1100px]:order-2 md:max-[1100px]:grid-cols-2 min-[1101px]:sticky min-[1101px]:top-4 print:static print:grid-cols-1">
-          {insights.length ? (
+        {insights.length > 0 ? (
+          <aside aria-label="Key takeaways" className="grid min-w-0 grid-cols-1 content-start items-start gap-3 self-start max-[1100px]:order-2 min-[1101px]:sticky min-[1101px]:top-4 print:static print:grid-cols-1">
             <Panel id="takeaways" icon={Lightbulb} title="Key Takeaways" className={cn("print:break-inside-avoid", scrollMargin)}>
               <KeyInsights insights={insights} counts={result.outcome_counts} />
             </Panel>
-          ) : null}
-          <Panel icon={Download} title="Download & Share" className={cn("print:hidden", !insights.length && "md:max-[1100px]:col-span-2")}>
-            <div className="grid gap-2">
-              {archived ? null : (
-                <a href={pdfHref} className={cn(buttonClass("primary", "lg"), "w-full")}>
-                  <FileDown className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-                  Download PDF
-                </a>
-              )}
-              <Button icon={Printer} size="lg" className="w-full" onClick={() => window.print()}>
-                Print summary
-              </Button>
-              {share ? (
-                <Button
-                  icon={MessageCircle}
-                  size="lg"
-                  className="w-full border-0 bg-ok-600 text-white interactive:hover:border-0 interactive:hover:brightness-110"
-                  onClick={() => setWhatsAppOpen(true)}
-                >
-                  Share on WhatsApp
-                </Button>
-              ) : null}
-            </div>
-            <p className="mt-2.5 text-xs text-fg-muted">
-              {archived
-                ? "An archived version only prints."
-                : share
-                  ? "The PDF has every section · WhatsApp sharing is simulated"
-                  : "The PDF has every section · print saves this page"}
-            </p>
-            {area === "student" && result.submission.origin === "student" && !archived ? (
-              <PracticeSharing key={result.submission.id} submission={result.submission} />
-            ) : null}
-          </Panel>
-        </aside>
+          </aside>
+        ) : null}
       </div>
 
       {/* L2: folded details */}
       <ReportSection id="more" title="More Details">
         <FoldGroup>
-          {hasWeek ? (
+          {teacher ? (
             <Fold
               id={FOLD.plan}
-              title="Your study plan this week"
-              teaser={thinWeek ? "Needs a fuller test" : [
+              title="Study plan"
+              teaser={hasWeek ? thinWeek ? "Needs a fuller test" : [
                 `About ${plannedMinutesText(plan.planned_minutes_total ?? 0)}: ${weekSplit(result)}`,
               ]
                 .filter(Boolean)
-                .join(", ")}
+                .join(", ") : "Adjust the days left and weekly hours to plan the next chapters."}
             >
-              {thinWeek ? (
+              {hasWeek && thinWeek ? (
                 <p className="text-dense text-fg">
                   This test has {result.outcome_counts.attempted ?? 0} answers, too few to plan study minutes per chapter.
                   Work through the priorities above; a full test gives a weekly plan with a firmer basis.
                 </p>
-              ) : (
-                <>
-                  <p className="text-dense text-fg">
-                    One or two short blocks a day, starting from the questions each block names, then a mini-test at the end
-                    of the week. The minutes are planning aids, not measurements.
-                  </p>
-                  <WeeklyCalendar plan={plan} notes />
-                </>
-              )}
+              ) : null}
+              <RoiLab result={result} />
+              <div className="grid grid-cols-1 gap-x-6 gap-y-5 border-t border-line-soft pt-4 lg:grid-cols-2 print:grid-cols-1">
+                <ProjectedGain result={result} />
+                <PlanLoad result={result} />
+              </div>
             </Fold>
           ) : null}
           <Fold id={FOLD.technique} title="Exam technique: attempts and negative marking" teaser={techniqueTeaser(result)}>
@@ -441,27 +400,15 @@ function ReportBody({
 
         {teacher ? (
           <FoldGroup title="Teacher Tools" faculty>
-            <Fold id={FOLD.review} title="Review and release" teaser={reviewTeaser(release)} faculty>
+            <Fold id={FOLD.review} title="Check & release" teaser={reviewTeaser(release)} faculty>
               <ReviewRelease
                 result={result}
                 release={release}
                 archived={archived}
                 version={version}
                 onRelease={setRelease}
-                onRegraded={() => onReload?.()}
+                onRegraded={() => onReload ? onReload() : window.location.reload()}
               />
-            </Fold>
-            <Fold
-              id={FOLD.lab}
-              title="Study time planner"
-              teaser="Change the days left and the weekly hours to see the next five chapters, the projected score and the roadmap"
-              faculty
-            >
-              <RoiLab result={result} />
-              <div className="grid grid-cols-1 gap-x-6 gap-y-5 border-t border-line-soft pt-4 lg:grid-cols-2 print:grid-cols-1">
-                <ProjectedGain result={result} />
-                <PlanLoad result={result} />
-              </div>
             </Fold>
             <Fold id={FOLD.teaching} title="Teaching actions" teaser={teachingTeaser(result)} faculty>
               <TeachingActions result={result} />
@@ -501,3 +448,4 @@ function selfReportedTime(value: string | null | undefined): string {
     timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
   }).format(new Date(value)) : value.slice(0, 5);
 }
+

@@ -26,7 +26,7 @@ export function TopicMastery({
   const weakest = rows.find((r) => r.mastery !== null);
 
   return (
-    <Panel icon={BookOpen} titleId="cohort-topic-title" title="Topic Mastery" description="Average mastery · Weakest first" className={className} action={rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All"}</button> : null}>
+    <Panel icon={BookOpen} titleId="cohort-topic-title" title="Topic Mastery" description="Average mastery · Weakest first" className={className} action={rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all"}</button> : null}>
 
 
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted" aria-label="Mastery bands">

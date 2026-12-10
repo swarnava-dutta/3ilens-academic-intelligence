@@ -2,12 +2,12 @@
 
 import type { MouseEvent, ReactNode } from "react";
 import { ChevronRight, CircleGauge, GraduationCap, HandHeart, Send, TriangleAlert } from "lucide-react";
-import { shareOf } from "@/components/cohort/format";
+import { useStaffRoutes } from "@/components/shell/staff-area";
 import { KpiBand, type KpiItem } from "@/components/ui/kpi-band";
-import type { OwnerDashboard, Urgency } from "@/lib/types";
+import type { OwnerDashboard } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmt } from "./format";
-import { clockText, periodText, signed1 } from "./owner-ui";
+import { clockText, periodText } from "./owner-ui";
 import { focusRing } from "./states";
 
 /**
@@ -77,125 +77,40 @@ export const stripCls = "grid gap-3 [&>div]:rounded-control [&>div]:border [&>di
 /** "#attention-<key>" anchors in the band open the matching attention row instead of only scrolling. */
 const ATTENTION_HASH = "#attention-";
 
-/**
- * The owner summary band: students at risk (the lead), average score, reports awaiting release and
- * students graded, with one line of basis. Every count is of students by their latest test.
- */
+/** Monthly review, scoped to the selected branch's batches. */
 export function OwnerKpis({
-  data,
-  onJump,
-  canJump,
+  data, onJump, canJump,
 }: {
   data: OwnerDashboard;
   onJump: (signalKey: string) => void;
   canJump: (signalKey: string) => boolean;
 }) {
+  const staff = useStaffRoutes();
   const t = data.totals;
-  const graded = t.students_graded ?? (data.urgency_counts ? sumCounts(data.urgency_counts) : 0);
-  const counts = data.urgency_counts ?? { on_track: 0, needs_attention: 0, at_risk: 0 };
-  const progress = data.progress ?? null;
-  const release = data.release ?? null;
-  const held = data.held_sheets?.length ?? t.human_review ?? 0;
-  const anchor = (key: string) => (canJump(key) ? `${ATTENTION_HASH}${key}` : "#owner-batches");
-
+  const graded = t.students_graded ?? sumCounts(data.urgency_counts);
+  const atRisk = data.urgency_counts?.at_risk ?? 0;
+  const noAction = data.at_risk_students?.filter((s) => !s.actioned).length ?? 0;
+  const delivery = data.delivery;
+  const faculty = data.faculty_perf ?? [];
+  const anchor = (key: string) => canJump(key) ? `${ATTENTION_HASH}${key}` : "#owner-details";
   const lead: KpiItem = {
-    label: "Students at risk",
-    icon: TriangleAlert,
-    value: counts.at_risk,
-    unit: `/${graded}`,
+    label: "Students at risk", icon: TriangleAlert, value: atRisk, unit: `/${graded}`,
     href: anchor("at_risk_unactioned"),
-    // Who has no action yet is the attention list's first row, so the band does not repeat it.
-    change: counts.needs_attention > 0 ? { text: `${counts.needs_attention} more need attention`, tone: "warn" } : undefined,
+    change: { text: `${noAction} with no action yet`, tone: noAction > 0 ? "warn" : "neutral" },
   };
-
-  const avgChange: KpiItem["change"] =
-    progress && progress.students > 0 && progress.mean_change !== null
-      ? {
-          text: `${signed1(progress.mean_change)} pts for ${progress.students} re-tested`,
-          // Same rule as Students and Cohort: 5 points either way is a change, anything less is steady.
-          tone: progress.mean_change >= 5 ? "ok" : progress.mean_change <= -5 ? "bad" : "neutral",
-        }
-      : progress && progress.not_comparable
-        ? { text: "Re-tests not comparable yet", tone: "neutral" }
-        : progress
-          ? { text: "No repeat test yet", tone: "neutral" }
-          : undefined;
-
   const items: KpiItem[] = [
-    {
-      label: "Observed score",
-      icon: CircleGauge,
-      value: fmt(t.average_pct, 0),
-      unit: "%",
-      href: "#owner-batches",
-      change: avgChange,
-      caption: (
-        <>
-          <span className="block">Graded answer records · NEET</span>
-          {avgChange ? (
-            <span className={cn("block", avgChange.tone === "ok" ? "text-ok-600" : avgChange.tone === "bad" ? "text-bad-700" : "text-fg-muted")}>
-              {avgChange.text}
-            </span>
-          ) : null}
-        </>
-      ),
-      captionTone: "neutral",
-    },
-    release
-      ? {
-          label: "Awaiting release",
-          icon: Send,
-          value: release.students_awaiting,
-          unit: `/${release.students_graded}`,
-          href: release.students_awaiting > 0 ? anchor("release_backlog") : "#owner-batches",
-          // How long the oldest has waited is in the attention list and the batches table.
-          change: release.students_awaiting > 0 ? undefined : { text: "Every student has their latest report", tone: "ok" },
-        }
-      : {
-          label: "Released reports",
-          icon: Send,
-          value: t.released,
-          unit: `/${t.completed}`,
-          href: "#owner-batches",
-        },
-    {
-      label: "Roster in scope",
-      icon: GraduationCap,
-      value: (
-        <>
-          <span className="block">{t.students}</span>
-          <span className="block whitespace-normal text-xs font-normal tracking-normal text-fg-muted">{graded} graded</span>
-        </>
-      ),
-      href: "#owner-batches",
-      change: held
-        ? { text: `${held} sheet${held === 1 ? "" : "s"} held for review`, tone: "warn" }
-        : t.failed
-          ? { text: `${t.failed} sheet${t.failed === 1 ? "" : "s"} failed`, tone: "bad" }
-          : t.processing
-            ? { text: `${t.processing} sheet${t.processing === 1 ? "" : "s"} processing`, tone: "neutral" }
-            : undefined,
-    },
-    {
-      label: "Intervention backlog",
-      icon: HandHeart,
-      value: data.interventions?.pending ?? 0,
-      caption: "Logged actions awaiting a later test",
-      href: "?tab=interventions",
-    },
+    { label: "Reports delivered", icon: Send, value: delivery?.reports_delivered ?? 0,
+      unit: `of ${(delivery?.reports_delivered ?? 0) + (delivery?.reports_pending ?? 0)}`,
+      caption: `${delivery?.students_with_report ?? 0} of ${delivery?.students_total ?? t.students} students with a report`,
+      href: anchor("release_backlog") },
+    { label: "Faculty active", icon: GraduationCap, value: faculty.filter((f) => f.last_active !== null).length,
+      caption: `of ${faculty.length} in scope · recorded activity`, href: `${staff.owner}/faculty${data.scope_branch_id === null ? "" : `?branch_id=${data.scope_branch_id}`}` },
+    { label: "Observed score", icon: CircleGauge, value: fmt(t.average_pct), unit: t.average_pct === null ? undefined : "%",
+      caption: "Latest graded test per student", href: "#owner-details" },
+    { label: "Interventions", icon: HandHeart, value: data.interventions?.records ?? 0,
+      caption: "Review effectiveness and follow-through",
+      href: `${staff.owner}?tab=interventions${data.scope_branch_id === null ? "" : `&branch_id=${data.scope_branch_id}`}#interventions` },
   ];
-
-  const tests = typeof t.tests === "number" && t.tests > 0 ? t.tests : null;
-  const period = periodText(data.period?.first, data.period?.last);
-  const basis = [
-    `${t.completed} graded sheet${t.completed === 1 ? "" : "s"}` + (tests !== null ? ` from ${tests} test${tests === 1 ? "" : "s"}` : ""),
-    period,
-    "latest test per student · roster from graded sheets, no class register",
-    `updated ${clockText(data.generated_at)}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   function onClickCapture(e: MouseEvent<HTMLDivElement>) {
     const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
     const href = a?.getAttribute("href") ?? "";
@@ -203,57 +118,14 @@ export function OwnerKpis({
     e.preventDefault();
     onJump(href.slice(ATTENTION_HASH.length));
   }
-
   return (
     <div onClickCapture={onClickCapture}>
-      <KpiBand
-        label="Dashboard summary"
-        intro={{ title: "Institute summary", description: "Scoped institute workflow" }}
-        lead={lead}
-        items={items}
-        basis={basis.charAt(0).toUpperCase() + basis.slice(1) + "."}
-      />
+      <KpiBand label="Director's monthly review" lead={lead} items={items}
+        basis={`${t.completed} graded sheets · ${periodText(data.period?.first, data.period?.last) ?? "No graded period yet"} · updated ${clockText(data.generated_at)}`} />
     </div>
   );
 }
 
 function sumCounts(c: { on_track: number; needs_attention: number; at_risk: number }): number {
   return c.on_track + c.needs_attention + c.at_risk;
-}
-
-const ORDER: Urgency[] = ["at_risk", "needs_attention", "on_track"];
-const FILLS: Record<Urgency, string> = {
-  at_risk: "bg-bad-600",
-  needs_attention: "bg-warn-500",
-  on_track: "bg-ok-600",
-};
-
-/** Stacked urgency bar (at risk -> on track) with a text equivalent for screen readers. */
-export function UrgencyBar({
-  counts,
-  className,
-  decorative = false,
-}: {
-  counts: { on_track: number; needs_attention: number; at_risk: number };
-  className?: string;
-  /** Hide from assistive tech when nearby text already says the same (e.g. inside a button). */
-  decorative?: boolean;
-}) {
-  const total = counts.on_track + counts.needs_attention + counts.at_risk;
-  const text = `${counts.at_risk} at risk, ${counts.needs_attention} need attention, ${counts.on_track} on track`;
-  return (
-    <span
-      role={decorative ? undefined : "img"}
-      aria-label={decorative ? undefined : text}
-      aria-hidden={decorative || undefined}
-      title={text}
-      className={cn("flex w-full gap-0.5 overflow-hidden rounded-tag bg-line-soft", className)}
-    >
-      {total > 0
-        ? ORDER.filter((u) => counts[u] > 0).map((u) => (
-            <span key={u} className={cn("h-full", FILLS[u])} style={{ width: `${shareOf(counts[u], total) ?? 0}%` }} />
-          ))
-        : null}
-    </span>
-  );
 }

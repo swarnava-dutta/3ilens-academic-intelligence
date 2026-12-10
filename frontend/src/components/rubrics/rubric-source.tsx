@@ -131,7 +131,8 @@ export function RubricSourceControl({ state, disabled, audience = "staff", bare 
       <DraftControls state={state} disabled={disabled} ids={ids} />
       <DraftStatus state={state} student={audience === "student"} />
 
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border-soft pt-3 text-xs text-fg-muted">
+      {/* A student sees the key line only once there is a key. */}
+      {audience !== "student" || state.status !== "none" ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border-soft pt-3 text-xs text-fg-muted">
         <p className="min-w-0">
           {state.status === "ready" || state.status === "none" ? "Key in use" : "Key"}:{" "}
           <span className="font-medium text-heading">{state.usesLabel}</span>
@@ -144,7 +145,7 @@ export function RubricSourceControl({ state, disabled, audience = "staff", bare 
           <Download className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
           JSON key template
         </button> : null}
-      </div>
+      </div> : null}
     </>
   );
 
@@ -276,11 +277,11 @@ function DraftStatus({ state, student = false }: { state: RubricSourceState; stu
             {state.fixList}.
           </span>
         </p>
-      ) : state.mode === "file" && !state.files.length ? (
+      ) : state.mode === "file" && !state.files.length && !student ? (
         <p className="text-xs text-fg-muted">
           An editable key is drafted from the files, and the sheets are graded with it straight away. Answers the
           draft had to work out are marked{" "}
-          <span className="font-medium text-heading">{student ? "Worked out, check it" : "Draft, needs teacher check"}</span>.
+          <span className="font-medium text-heading">Draft, needs teacher check</span>.
         </p>
       ) : null}
       {state.parseError ? <Notice tone="bad">{state.parseError}</Notice> : null}

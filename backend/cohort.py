@@ -26,7 +26,7 @@ import seed
 import sittings
 from attempt_scope import is_partial_result
 from visibility import staff_visible_clause
-from database import Batch, EvaluationResult, Institution, Rubric, StudentSubmission, SubmissionStatus
+from database import Batch, Branch, EvaluationResult, Institution, Rubric, StudentSubmission, SubmissionStatus
 from errors import ApiError
 from schemas import CohortOut, DistributionBucket, PriorityOut, TopicAverage
 
@@ -96,6 +96,7 @@ def _page_fields(
     scope_subs: list[StudentSubmission],
     students: list[StudentSubmission],
     urgency_counts: dict[str, int],
+    branch_id: int | None = None,
 ) -> dict[str, Any]:
     """The cohort page fields over S = `students` (one latest sheet per student in scope)."""
     mode = "sitting" if test_id is not None else "all"
@@ -109,7 +110,11 @@ def _page_fields(
     # Class-level changes (chapters, subjects) only against a comparable previous sitting.
     prev_subs = previous["subs"] if previous and reason is None else []
     # Each student against the sheet they sat just before (any batch or test), in every view.
-    student_pairs = sittings.pairs(students, sittings.history(db, students))
+    history = sittings.history(db, students)
+    if branch_id is not None:
+        branch_batches = {s.batch_id for s in batch_subs}
+        history = [s for s in history if s.batch_id in branch_batches]
+    student_pairs = sittings.pairs(students, history)
 
     batch = db.get(Batch, batch_id) if batch_id is not None else None
     head = cohort_insights.headline(students, single_test=mode == "sitting")
@@ -146,10 +151,13 @@ def _page_fields(
     comparison: list[dict[str, Any]] = []
     if root is not None:
         versions = families.versions(root)
-        across = db.scalars(
+        query = (
             select(StudentSubmission).options(selectinload(StudentSubmission.result))
             .where(StudentSubmission.rubric_id.in_(versions), staff_visible_clause())
-        ).all()
+        )
+        if branch_id is not None:
+            query = query.join(Batch, StudentSubmission.batch_id == Batch.id).where(Batch.branch_id == branch_id)
+        across = db.scalars(query).all()
         comparison = cohort_insights.batch_comparison(
             sittings.class_sittings(db, across, families=families), batch_id
         )
@@ -187,7 +195,8 @@ def _page_fields(
         "is_class": len(students) >= sittings.MIN_CLASS_STUDENTS,
     }
     logged = cohort_insights.interventions_logged(
-        db, batch_id=batch_id, institution_id=institution.id if batch_id is None else None
+        db, batch_id=batch_id, institution_id=institution.id if batch_id is None else None,
+        batch_ids={s.batch_id for s in batch_subs} if branch_id is not None else None,
     )
     return {
         "scope": scope,
@@ -220,17 +229,29 @@ def build_cohort(
     topic: str | None = None,
     test_id: int | None = None,
     per_student: bool = False,
+    branch_id: int | None = None,
 ) -> CohortOut:
     """test_id: any version id of a test; every version of its answer-key family is included.
     per_student: one row per student - their latest completed sheet in scope - BEFORE any figure
     is computed (the cohort page always asks for this; the default keeps the v1 numbers)."""
     institution, batch = _context(db, batch_id)
+    if branch_id is not None:
+        branch = db.get(Branch, branch_id)
+        if branch is None:
+            raise ApiError(404, "Branch not found.", "unknown_branch")
+        if batch_id is not None and batch.branch_id != branch_id:
+            raise ApiError(422, "This batch is outside the selected branch.", "batch_branch_mismatch")
+        institution = db.get(Institution, branch.institution_id)
+        if batch_id is None:
+            batch = db.scalar(select(Batch).where(Batch.branch_id == branch_id).order_by(Batch.id)) or batch
     families = sittings.Families(db) if (test_id is not None or per_student) else None
     query = select(StudentSubmission).where(staff_visible_clause()).options(
         selectinload(StudentSubmission.result), selectinload(StudentSubmission.rubric)
     )
     if batch_id is not None:
         query = query.where(StudentSubmission.batch_id == batch_id)
+    if branch_id is not None:
+        query = query.join(Batch, StudentSubmission.batch_id == Batch.id).where(Batch.branch_id == branch_id)
     batch_subs = list(db.scalars(query).all())
     all_subs = [s for s in batch_subs if rubric_id is None or s.rubric_id == rubric_id]
     if test_id is not None:
@@ -363,6 +384,7 @@ def build_cohort(
         page = _page_fields(
             db, institution=institution, batch_id=batch_id, test_id=test_id, families=families,
             batch_subs=batch_subs, scope_subs=scoped_subs, students=completed_subs, urgency_counts=extras["urgency_counts"],
+            branch_id=branch_id,
         )
         # Study-plan priorities only from chapters that can carry a class figure (2+ questions and
         # 3+ students, or ranked for a re-teach), never a whole-subject row; filtered BEFORE the top 5.

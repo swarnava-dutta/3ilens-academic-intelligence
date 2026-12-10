@@ -47,11 +47,13 @@ from config import get_settings
 from database import (
     IST,
     Batch,
+    Branch,
     Institution,
     InterventionRecord,
     ModelInvocation,
     OcrReview,
     ReleaseStatus,
+    Staff,
     StudentSubmission,
     SubmissionStatus,
     utcnow,
@@ -441,6 +443,10 @@ def _exam_behaviour(
 def _follow_ups(db: Session, records: list[InterventionRecord]) -> dict[int, str]:
     """record id -> outcome status (improved / flat / declined / pending / not_assessed)."""
     out: dict[int, str] = {}
+    try:
+        return {rec.id: followed[0] for rec, followed in zip(records, outcomes.follow_ups(db, records))}
+    except Exception:
+        logger.exception("Batch intervention follow-up unavailable")
     for rec in records:
         try:
             out[rec.id] = outcomes.follow_up(db, rec)[0]
@@ -523,10 +529,10 @@ def _faculty(
 # --------------------------------------------------------------------------- #
 # Interventions, spend
 # --------------------------------------------------------------------------- #
-def _interventions(db: Session, institution_id: int) -> dict[str, Any]:
+def _interventions(db: Session, institution_id: int, batch_ids: list[int] | None = None) -> dict[str, Any]:
     """InterventionSummary from outcomes.effectiveness (zeros when it is unavailable)."""
     try:
-        effect = outcomes.effectiveness(db, institution_id=institution_id)
+        effect = outcomes.effectiveness(db, institution_id=institution_id, batch_ids=batch_ids)
         inst = next(
             (row for row in effect.get("by_institution") or [] if row.get("institution_id") == institution_id), {}
         )
@@ -561,17 +567,21 @@ def _by_purpose(rows: list[ModelInvocation]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda p: (-p["cost_inr"], p["purpose"]))
 
 
-def _spend(db: Session, institution_id: int, subs: list[StudentSubmission], completed: list[StudentSubmission]) -> dict[str, Any]:
+def _spend(db: Session, institution_id: int, subs: list[StudentSubmission], completed: list[StudentSubmission],
+           batch_ids: list[int] | None = None) -> dict[str, Any]:
     """AI spend: grading calls of this institution's sheets, other calls tagged with the
     institution, and calls recorded without any institution or sheet (e.g. answer-key drafting)."""
     ids = [s.id for s in subs]
     grading = list(db.scalars(select(ModelInvocation).where(ModelInvocation.submission_id.in_(ids))).all()) if ids else []
-    other = list(db.scalars(select(ModelInvocation).where(
+    other_query = select(ModelInvocation).where(
         ModelInvocation.institution_id == institution_id, ModelInvocation.submission_id.is_(None),
-    )).all())
+    )
+    if batch_ids is not None:
+        other_query = other_query.where(ModelInvocation.batch_id.in_(batch_ids))
+    other = list(db.scalars(other_query).all())
     unlinked = list(db.scalars(select(ModelInvocation).where(
         ModelInvocation.institution_id.is_(None), ModelInvocation.submission_id.is_(None),
-    )).all())
+    )).all()) if batch_ids is None else []
     grading_inr = _r2(sum(float(r.cost_inr or 0.0) for r in grading))
     traced = {r.submission_id for r in grading}
     live_graded = [s for s in completed if not s.is_demo and s.id in traced]
@@ -801,7 +811,26 @@ def _sheet_row(sub: StudentSubmission, batches: dict[int, Batch], reason: str | 
     }
 
 
-def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
+def _org_metrics(subs: list[StudentSubmission], records: list[InterventionRecord],
+                 statuses: dict[int, str], practice_ids: frozenset[int]) -> dict[str, Any]:
+    completed = [s for s in subs if sittings.is_institute_complete(s)]
+    latest = sittings.latest_per_student(completed, practice_ids)
+    released = [s for s in completed if _released(s)]
+    hours = [max(0.0, (s.result.reviewed_at - (s.completed_at or s.result.created_at)).total_seconds() / 3600)
+             for s in released if s.result.reviewed_at is not None and (s.completed_at or s.result.created_at) is not None]
+    return {
+        "students": len({_ref(s) for s in subs}), "graded": len(latest),
+        "avg_pct": _mean(_pct(s) for s in latest),
+        "at_risk": _urgency_counts(latest)["at_risk"], "released": len(released),
+        "release_pending": len(completed) - len(released),
+        "median_release_hours": r1(median(hours)) if hours else None,
+        "interventions_logged": len(records),
+        "interventions_improved": sum(statuses.get(r.id) == "improved" for r in records),
+        "last_test_date": _ist_date(max(_sat_at(s) for s in completed)) if completed else None,
+    }
+
+
+def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int | None = None) -> dict[str, Any]:
     """An OwnerDashboard dict for one institution (the first one when none is given)."""
     institutions = list(db.scalars(select(Institution).order_by(Institution.id)).all())
     if institution_id is not None:
@@ -817,6 +846,11 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
     batches = list(db.scalars(
         select(Batch).where(Batch.institution_id == institution.id).order_by(Batch.id)
     ).all())
+    branches = list(db.scalars(select(Branch).where(Branch.institution_id == institution.id).order_by(Branch.id)))
+    branch_names = {b.id: b.name for b in branches}
+    if branch_id is not None and branch_id not in branch_names:
+        raise ApiError(404, "Branch not found in this institution.", "unknown_branch")
+    staff = list(db.scalars(select(Staff).where(Staff.institution_id == institution.id).order_by(Staff.id)))
     by_id = {b.id: b for b in batches}
     subs: list[StudentSubmission] = []
     if batches:
@@ -827,19 +861,34 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
             .order_by(StudentSubmission.id)
         ).all())
     completed = [s for s in subs if sittings.is_institute_complete(s)]
-    latest = sittings.latest_per_student(completed, sittings.self_practice_ids(db))
+    interventions = list(db.scalars(select(InterventionRecord).where(
+        InterventionRecord.institution_id == institution.id,
+        InterventionRecord.submission_id.in_([s.id for s in completed]),
+    )))
+    statuses = _follow_ups(db, interventions)
+    practice_ids = sittings.self_practice_ids(db)
+    branch_stats = []
+    for branch in branches:
+        ids = {b.id for b in batches if b.branch_id == branch.id}
+        branch_stats.append({
+            "id": branch.id, "name": branch.name, "city": branch.city, "batches": len(ids),
+            "faculty_count": sum(s.branch_id == branch.id and s.role == "faculty" for s in staff),
+            **_org_metrics([s for s in subs if s.batch_id in ids],
+                           [r for r in interventions if r.batch_id in ids], statuses, practice_ids),
+        })
+    if branch_id is not None:
+        batches = [b for b in batches if b.branch_id == branch_id]
+        by_id = {b.id: b for b in batches}
+        subs = [s for s in subs if s.batch_id in by_id]
+        completed = [s for s in completed if s.batch_id in by_id]
+        interventions = [r for r in interventions if r.batch_id in by_id]
+    latest = sittings.latest_per_student(completed, practice_ids)
     latest_by_batch: dict[int, list[StudentSubmission]] = {b.id: [] for b in batches}
     for sub in latest:
         latest_by_batch.setdefault(sub.batch_id, []).append(sub)
     families = sittings.Families(db)
     all_sittings = sittings.class_sittings(db, completed, families=families)  # newest first
     sitting_of = {(s["batch_id"], s["test_id"]): s for s in all_sittings}
-    interventions = list(db.scalars(
-        select(InterventionRecord).where(
-            InterventionRecord.institution_id == institution.id,
-            InterventionRecord.submission_id.in_([s.id for s in completed]),
-        )
-    ).all())
     records_by_ref: dict[str, list[InterventionRecord]] = {}
     for rec in interventions:
         records_by_ref.setdefault(rec.student_ref, []).append(rec)
@@ -996,12 +1045,41 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
     held = [_sheet_row(s, by_id, s.review_reason) for s in subs if s.status == SubmissionStatus.HUMAN_REVIEW_REQUIRED]
     failed = [_sheet_row(s, by_id, s.last_error_code) for s in subs if s.status == SubmissionStatus.FAILED]
 
-    statuses = _follow_ups(db, interventions)
     faculty = _faculty(
         db, batches, subs, completed, interventions, rows_by_id, latest_by_batch, progress_by_batch, statuses, families
     )
     progress_all = _progress(list(progress_by_batch.values()), families, sitting_of)
-    spend = _spend(db, institution.id, subs, completed)
+    scoped_ids = list(by_id) if branch_id is not None else None
+    spend = _spend(db, institution.id, subs, completed, scoped_ids)
+    faculty_perf = []
+    staff_names = {analytics.norm(s.name) for s in staff}
+    identities = [(s.id, s.name, s.branch_id) for s in staff
+                  if branch_id is None or s.branch_id == branch_id or any(b.faculty_id == s.id for b in batches)]
+    legacy_names: dict[str, str] = {}
+    for batch in batches:
+        key = analytics.norm(batch.faculty_lead)
+        if batch.faculty_id is None and key and key not in staff_names:
+            legacy_names.setdefault(key, _display(batch.faculty_lead))
+    for key, name in legacy_names.items():
+        ids = {b.branch_id for b in batches if b.faculty_id is None and analytics.norm(b.faculty_lead) == key}
+        identities.append((None, name, next(iter(ids)) if len(ids) == 1 else None))
+    for staff_id, name, staff_branch_id in identities:
+        key = analytics.norm(name)
+        led = {b.id for b in batches if (staff_id is not None and b.faculty_id == staff_id)
+               or (b.faculty_id is None and analytics.norm(b.faculty_lead) == key
+                   and (staff_branch_id is None or b.branch_id == staff_branch_id))}
+        authored = [r for r in interventions if analytics.norm(r.applied_by) == key]
+        mine = [s for s in subs if s.batch_id in led]
+        metrics = _org_metrics(mine, authored, statuses, practice_ids)
+        metrics.pop("release_pending")
+        metrics.pop("last_test_date")
+        active = [_sat_at(s) for s in mine if sittings.is_institute_complete(s)]
+        active.extend(s.result.reviewed_at for s in completed
+                      if _released(s) and s.result.reviewed_at is not None and analytics.norm(s.result.reviewed_by) == key)
+        active.extend(r.applied_at for r in authored)
+        faculty_perf.append({"staff_id": staff_id, "name": name, "branch_id": staff_branch_id,
+                             "branch_name": branch_names.get(staff_branch_id), "batches": len(led),
+                             **metrics, "last_active": max(active) if active else None})
 
     # Same paper sat by two or more batches: each batch's sitting of it, like for like.
     same_paper = []
@@ -1054,12 +1132,20 @@ def dashboard(db: Session, institution_id: int | None = None) -> dict[str, Any]:
         "urgency_counts": _urgency_counts(latest),
         "batches": batch_rows,
         "faculty": faculty,
+        "branches": branch_stats,
+        "faculty_perf": faculty_perf,
+        "scope_branch_id": branch_id,
+        "delivery": {
+            "reports_delivered": release["sheets_released"], "reports_pending": release["sheets_provisional"],
+            "students_with_report": len({_ref(s) for s in completed if _released(s)}),
+            "students_total": len({_ref(s) for s in subs}),
+        },
         "trend": _trend(by_id, all_sittings),
         "weakest_topics": [
             {"topic": g["topic"], "subject": g["subject"] or "", "mastery": g["mastery"]} for g in gaps[:WEAKEST_TOPICS]
         ],
         "operations": provenance.cohort_operations(db, subs=subs),
-        "interventions": _interventions(db, institution.id),
+        "interventions": _interventions(db, institution.id, scoped_ids),
         "is_demo": demo_count > 0,
         "demo_count": demo_count,
         "real_count": len(subs) - demo_count,

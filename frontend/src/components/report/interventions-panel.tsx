@@ -9,13 +9,13 @@ import Link from "next/link";
 import { useState } from "react";
 import { IllustrativePill } from "@/components/shared/illustrative-pill";
 import { KIND_LABELS } from "@/components/students/format";
-import { deleteIntervention, errorCode, errorMessage } from "@/lib/api";
+import { deleteIntervention, errorCode, errorMessage, getInterventions } from "@/lib/api";
 import type { InterventionRecord, OutcomeStatus, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Notice, btnSecondary } from "./dialog";
+import { Notice, btnSecondary, inputClass } from "./dialog";
 import { fmtIST, fmtNumber, fmtSigned } from "./format";
 import { DetailPanel as FoldSection } from "./analytics/shared";
-import { RecordInterventionDialog } from "./record-intervention-dialog";
+import { ReportInterventionDialog } from "./record-intervention-dialog";
 
 const STATUS_LOOK: Record<OutcomeStatus, { label: string; Icon: LucideIcon; tone: string; title: string }> = {
   pending: {
@@ -189,9 +189,21 @@ function RecordRow({ rec, onDeleted }: { rec: InterventionRecord; onDeleted: () 
 export function InterventionsPanel({ result }: { result: Result }) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const topics = [...result.topic_mastery].sort((a, b) => a.mastery - b.mastery);
+  const [topic, setTopic] = useState(result.roi_recommendations[0]?.topic ?? topics[0]?.topic ?? "");
   // The API returns each new record with its outcome, so the list updates without a report reload.
   const [list, setList] = useState<InterventionRecord[]>(() => result.interventions ?? []);
   const records = [...list].sort((a, b) => b.applied_at.localeCompare(a.applied_at) || b.id - a.id);
+
+  async function refreshLog() {
+    setRefreshError(null);
+    try {
+      setList(await getInterventions({ submission_id: result.submission.id }));
+    } catch (err) {
+      setRefreshError(errorMessage(err));
+    }
+  }
 
   return (
     <FoldSection
@@ -199,10 +211,18 @@ export function InterventionsPanel({ result }: { result: Result }) {
       title="Intervention Log"
       description="What was done for each topic, and the topic's mastery on the next test that covered it."
       action={
-        <button type="button" className={btnSecondary} onClick={() => setOpen(true)} disabled={result.topic_mastery.length === 0}>
-          <Plus className="size-4" aria-hidden strokeWidth={1.75} />
-          Record intervention
-        </button>
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
+          <label className="grid min-w-0 gap-1 text-xs font-medium text-fg">
+            Chapter
+            <select className={cn(inputClass, "min-h-11 w-full max-w-64")} value={topic} onChange={(e) => setTopic(e.target.value)} disabled={!topics.length}>
+              {topics.map((item) => <option key={item.topic} value={item.topic}>{item.topic}</option>)}
+            </select>
+          </label>
+          <button type="button" className={cn(btnSecondary, "min-h-11 whitespace-nowrap")} onClick={() => setOpen(true)} disabled={!topics.length}>
+            <Plus className="size-4" aria-hidden strokeWidth={1.75} />
+            Log intervention
+          </button>
+        </div>
       }
     >
       {notice ? (
@@ -210,9 +230,10 @@ export function InterventionsPanel({ result }: { result: Result }) {
           {notice}
         </Notice>
       ) : null}
+      {refreshError ? <Notice className="mb-3">Could not refresh the intervention log. {refreshError} <button type="button" onClick={() => void refreshLog()} className={cn(btnSecondary, "min-h-11")}>Try again</button></Notice> : null}
       {records.length === 0 ? (
         <p className="text-sm text-fg-muted">
-          No interventions recorded for this result yet. Record one after acting on a nudge or a priority topic; the next
+          No interventions recorded for this result yet. Log a teaching action for a chapter; the next
           test that covers the topic shows whether it moved.
         </p>
       ) : (
@@ -234,15 +255,14 @@ export function InterventionsPanel({ result }: { result: Result }) {
         Predicted gains are estimates from the study planner.
       </Notice>
 
-      <RecordInterventionDialog
+      <ReportInterventionDialog
         open={open}
         onClose={() => setOpen(false)}
         result={result}
-        initialTopic={result.roi_recommendations[0]?.topic ?? null}
-        onRecorded={(rec) => {
-          setOpen(false);
-          setNotice(`Recorded the ${rec.topic} intervention (${STATUS_LOOK[rec.outcome_status]?.label.toLowerCase() ?? "pending"}).`);
-          setList((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)]);
+        initialTopic={topic}
+        onLogged={(count) => {
+          if (count > 0) setNotice(`Intervention logged for ${count} ${count === 1 ? "student" : "students"}.`);
+          void refreshLog();
         }}
       />
     </FoldSection>

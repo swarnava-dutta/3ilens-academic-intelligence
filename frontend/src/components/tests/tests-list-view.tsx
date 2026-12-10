@@ -5,6 +5,7 @@ import type { staffRoutes } from "@/lib/staff-routes";
 import { ClipboardList, FilePen, Plus, Send, UserPen } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useSession } from "@/components/shell/session-context";
+import { useOwnerScope } from "@/components/shell/branch-scope";
 import {
   Button,
   DataTable,
@@ -15,15 +16,17 @@ import {
   PageHeader,
   Panel,
   Tag,
+  link,
+  tapTarget,
   type DataTableColumn,
   type KpiItem,
   type Tone,
 } from "@/components/ui";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, errorStatus } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { getTests, type TestSummary } from "@/lib/tests-api";
 import { useAsync } from "@/lib/use-async";
-import { DELIVERY_SHORT_LABEL, KIND_LABEL, OBJECTIVE_LABEL, STATUS_LABEL, assignmentTargetLabel, assignmentTargetTitle, dueText, fmtDate, objectiveOf } from "./format";
+import { KIND_LABEL, OBJECTIVE_LABEL, STATUS_LABEL, daysUntil, dueText, fmtDate, objectiveOf } from "./format";
 import { AssignmentRegister } from "./assignment-register";
 
 const keepHyphen = (s: string) => s.replace(/(\d)-(?=\p{L})/gu, "$1\u2011");
@@ -43,7 +46,7 @@ function paperColumns(staff: ReturnType<typeof staffRoutes>, exam: string): Data
   return [
     {
       key: "title",
-      header: "Paper / version",
+      header: "Test paper",
       className: "[&_a]:no-underline",
       cell: (t) => (
         <span className="block min-w-0 max-w-[36ch] [overflow-wrap:anywhere]">
@@ -82,39 +85,20 @@ function paperColumns(staff: ReturnType<typeof staffRoutes>, exam: string): Data
     },
     {
       key: "assigned",
-      header: "Assigned to",
-      cell: (t) =>
-        t.assignments.length ? (
-          <span className="flex min-w-0 flex-col gap-2">
-            {t.assignments.slice(0, 3).map((a) => (
-              <span key={a.id} className="flex min-w-0 flex-col items-start gap-1">
-                <Tag tone="info" className="min-w-0 max-w-full" title={`${assignmentTargetTitle(a)} · ${DELIVERY_SHORT_LABEL[a.delivery_mode ?? "online"]}`}>
-                  <span className="min-w-0 truncate">{assignmentTargetLabel(a)} · {DELIVERY_SHORT_LABEL[a.delivery_mode ?? "online"]}</span>
-                </Tag>
-                <span className="whitespace-nowrap text-xs text-fg-muted tabular-nums">{dueText(a.due_date)}</span>
-              </span>
-            ))}
-            {t.assignments.length > 3 ? (
-              <details className="relative z-10 text-xs">
-                <summary className="min-h-11 cursor-pointer content-center rounded-control text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:min-h-0">
-                  View all {t.assignments.length} assignments
-                </summary>
-                <span className="mt-2 flex min-w-0 flex-col gap-2">
-                  {t.assignments.slice(3).map((a) => (
-                    <span key={a.id} className="flex min-w-0 flex-col items-start gap-1">
-                      <Tag tone="info" className="min-w-0 max-w-full" title={`${assignmentTargetTitle(a)} · ${DELIVERY_SHORT_LABEL[a.delivery_mode ?? "online"]}`}>
-                        <span className="min-w-0 truncate">{assignmentTargetLabel(a)} · {DELIVERY_SHORT_LABEL[a.delivery_mode ?? "online"]}</span>
-                      </Tag>
-                      <span className="whitespace-nowrap text-fg-muted tabular-nums">{dueText(a.due_date)}</span>
-                    </span>
-                  ))}
-                </span>
-              </details>
-            ) : null}
+      header: "Assignments",
+      cell: (t) => {
+        if (!t.assignments.length) return <span className="text-fg-muted">Not assigned</span>;
+        const next = t.assignments.find((a) => daysUntil(a.due_date) >= 0) ?? t.assignments[t.assignments.length - 1];
+        return (
+          <span className="block text-dense">
+            <a href="#assignments" className={`${link} ${tapTarget} relative z-10`}>
+              {plural(t.assignments.length, "assignment")}
+            </a>
+            <span className="mt-0.5 block whitespace-nowrap text-xs text-fg-muted tabular-nums">{dueText(next.due_date)}</span>
           </span>
-        ) : (
-          <span className="text-fg-muted">Not assigned</span>
-        ),
+        );
+      },
+      sortValue: (t) => t.assignments.length,
     },
     {
       key: "created",
@@ -148,7 +132,7 @@ function paperColumns(staff: ReturnType<typeof staffRoutes>, exam: string): Data
   ];
 }
 
-/** Students' own tests: never assigned, so the paper code (what a printed copy shows) replaces "Assigned to". */
+/** Students' own tests: never assigned, so the paper code (what a printed copy shows) replaces "Assignments". */
 const STUDENT_COLUMNS: DataTableColumn<TestSummary>[] = [
   { key: "title", header: "Paper", cell: (t) => <span title={t.title} className="line-clamp-2 max-w-[60ch] text-balance font-semibold text-heading [overflow-wrap:anywhere]">{keepHyphen(t.title)}</span>, sortValue: (t) => t.title },
   { key: "code", header: "Paper code", align: "right", cell: (t) => (t.id < 1000 ? t.id : "None"), sortValue: (t) => t.id },
@@ -156,26 +140,30 @@ const STUDENT_COLUMNS: DataTableColumn<TestSummary>[] = [
   { key: "created", header: "Created", align: "right", hideBelow: "md", cell: (t) => <span className="whitespace-nowrap">{fmtDate(t.created_at)}</span>, sortValue: (t) => t.created_at },
 ];
 
+/** An owner's branch choice narrows both lists; null (every branch, or staff) sends no branch. */
+const scoped = (origin: "staff" | "student", branchId: number | null) => ({ origin, branch_id: branchId ?? undefined });
+
 /** Student-made tests shown before "Show all". */
 const STUDENT_PREVIEW = 5;
 const PAPER_PREVIEW = 5;
 
 /**
  * /institute/tests: a summary band (saved, drafts to approve, assigned, made by students), the
- * institute's saved tests, newest first, with the batch and student assignments; then the practice
+ * institute's test papers, newest first, with a count linking to the assignment register; then the practice
  * tests students made for themselves, so a teacher handed a printed one can open it and grade its
  * sheets against its key.
  */
 export function TestsListView() {
   const staff = useStaffRoutes();
   const { exam } = useSession();
-  const { data, error, loading, reload } = useAsync(useCallback(() => getTests({ origin: "staff" }), []));
-  const own = useAsync(useCallback(() => getTests({ origin: "student" }), []));
+  const { branchId } = useOwnerScope();
+  const { data, error, loading, reload } = useAsync(useCallback(() => getTests(scoped("staff", branchId)), [branchId]));
+  const own = useAsync(useCallback(() => getTests(scoped("student", branchId)), [branchId]));
   const [allOwn, setAllOwn] = useState(false);
   const [allPapers, setAllPapers] = useState(false);
   const create = (
     <LinkButton href={staff.newTest} variant="primary" icon={Plus}>
-      Generate candidate paper
+      New test paper
     </LinkButton>
   );
 
@@ -186,7 +174,7 @@ export function TestsListView() {
   const audience = [batches ? plural(batches, "batch", "batches") : "", students ? plural(students, "student", "students") : ""].filter(Boolean).join(" · ");
   const kpis: KpiItem[] = data
     ? [
-        { label: "Papers", value: data.length, caption: `${data.length - drafts} approved`, icon: ClipboardList },
+        { label: "Test papers", value: data.length, caption: `${data.length - drafts} approved`, icon: ClipboardList },
         {
           label: "Drafts to approve",
           value: drafts,
@@ -198,7 +186,7 @@ export function TestsListView() {
         {
           label: "Made by students",
           value: own.data ? own.data.length : "—",
-          caption: "Practice tests",
+          caption: "For their own practice",
           icon: UserPen,
         },
       ]
@@ -219,16 +207,16 @@ export function TestsListView() {
       {data ? (
         <KpiBand
           label="Assessment planning summary"
-          intro={{ title: "Paper summary", description: "Build · Approve · Assign", note: exam }}
+          intro={{ title: "Test paper summary", description: "Build · Approve · Assign", note: exam }}
           items={kpis}
           className="[&_h2]:whitespace-normal"
         />
       ) : null}
 
       <Panel
-        title="Paper registry and approval"
+        title="Test papers"
         icon={ClipboardList}
-        description="Newest first · approve a draft key, then assign it to a batch or to students."
+        description="Newest first · approve a draft key, then assign the test paper."
         action={papers && papers.length > PAPER_PREVIEW ? (
           <Button variant="quiet" size="sm" className="-ml-2.5 sm:ml-0" aria-expanded={allPapers} onClick={() => setAllPapers((v) => !v)}>
             {allPapers ? "Show fewer" : `View all ${papers.length}`}
@@ -237,7 +225,7 @@ export function TestsListView() {
         flush
       >
         <DataTable
-          caption="Paper registry and approval, newest first"
+          caption="Test papers, newest first"
           columns={paperColumns(staff, exam)}
           rows={paperRows}
           rowKey={(t) => t.id}
@@ -249,14 +237,14 @@ export function TestsListView() {
                 what="Could not load the tests."
                 onRetry={reload}
                 retrying={loading}
-                detail={errorMessage(error)}
+                detail={(errorStatus(error) ?? 0) >= 500 ? "Please try again in a moment." : errorMessage(error)}
               />
             ) : undefined
           }
           empty={
             <EmptyState
               title="No saved tests yet."
-              body="Generate a candidate paper, review the paper and key, then approve it to assign it to a batch or to students."
+              body="Create a new test paper, check the paper and key, then approve it to assign it to a batch or to students."
             />
           }
         />
@@ -267,7 +255,7 @@ export function TestsListView() {
       <Panel
         title="Made by Students"
         icon={UserPen}
-        description="Practice tests students made for themselves · grade a printed copy's answer sheet from the test (Grade printed copies) or by its paper code on Intake."
+        description="Test papers students made for practice · open one to grade its printed sheets."
         action={
           own.data && own.data.length > STUDENT_PREVIEW ? (
             <Button variant="quiet" size="sm" className="-ml-2.5 sm:ml-0" aria-expanded={allOwn} onClick={() => setAllOwn((v) => !v)}>
@@ -290,7 +278,7 @@ export function TestsListView() {
                 what="Could not load the students' tests."
                 onRetry={own.reload}
                 retrying={own.loading}
-                detail={errorMessage(own.error)}
+                detail={(errorStatus(own.error) ?? 0) >= 500 ? "Please try again in a moment." : errorMessage(own.error)}
               />
             ) : undefined
           }

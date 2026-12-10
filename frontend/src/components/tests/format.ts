@@ -53,9 +53,10 @@ export function fmtDate(iso: string): string {
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** Today as an ISO date in the browser's time zone (the min of a due-date input). */
-export function todayIso(): string {
+/** A local ISO date, optionally a number of calendar days after today. */
+export function todayIso(daysAhead = 0): string {
   const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 

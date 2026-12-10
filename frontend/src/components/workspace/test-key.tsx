@@ -3,87 +3,42 @@
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useId, useState, type FormEvent } from "react";
 import { ChevronDown, Hash, LoaderCircle } from "lucide-react";
-import { Button, focusRing, Input, helper, label, link, Notice, Tag } from "@/components/ui";
-import type { KeyOrigin } from "@/components/rubrics/use-rubric-source";
-import { staffKeyPdfUrl } from "@/lib/gated-api";
+import { Button, focusRing, Input, helper, label, link, Notice, Select, Tag } from "@/components/ui";
+import { assignmentTargetLabel, fmtDate } from "@/components/tests/format";
+import { errorMessage } from "@/lib/api";
+import { getTestWithKey, staffKeyPdfUrl } from "@/lib/gated-api";
+import { getAssignments } from "@/lib/tests-api";
+import type { TestOut, AssignmentOut } from "@/lib/types";
+import { useAsync } from "@/lib/use-async";
 import { cn } from "@/lib/utils";
 
-export type TestKeyState =
+export type TestKeyState = (
   | { id: number; status: "loading" }
-  | { id: number; status: "loaded"; fileName: string }
-  | { id: number; status: "error"; message: string };
+  | { id: number; status: "loaded"; test: TestOut; assignments: AssignmentOut[] }
+  | { id: number; status: "error"; message: string }
+) & { retry: () => Promise<void> };
 
-type DraftFromFile = (file: File, options?: { keyFromMarks?: boolean; origin?: KeyOrigin }) => void;
-
-/** "neet-mock-12-key.pdf" from a Content-Disposition header, else a plain name. */
-function fileNameOf(header: string | null, id: number): string {
-  const match = header ? /filename="?([^";]+)"?/i.exec(header) : null;
-  return match?.[1]?.trim() || `test-${id}-key.pdf`;
+/** Load the saved test's fixed key and assignments without drafting another intake key. */
+export function useTestKey(testId: number | null): TestKeyState | null {
+  const source = useAsync(useCallback(async () => {
+    if (testId === null) return null;
+    try {
+      const [test, assignments] = await Promise.all([getTestWithKey(testId), getAssignments(testId)]);
+      if (!test.answer_key) throw new Error("This saved test has no answer key. Open the paper to check it.");
+      return { id: testId, status: "loaded" as const, test, assignments };
+    } catch (error) {
+      return { id: testId, status: "error" as const, message: errorMessage(error) };
+    }
+  }, [testId]));
+  if (testId === null) return null;
+  const base = { id: testId, retry: source.reload };
+  if (source.loading || source.data?.id !== testId) return { ...base, status: "loading" };
+  return { ...source.data, retry: source.reload };
 }
 
-async function failure(res: Response, id: number): Promise<string> {
-  let detail: string | null = null;
-  try {
-    const body = (await res.json()) as { detail?: unknown };
-    detail = typeof body.detail === "string" ? body.detail : null;
-  } catch {
-    detail = null;
-  }
-  if (res.status === 404) return `Saved test ${id} was not found, so its answer key could not be added.`;
-  if (res.status === 401 || res.status === 403) return detail ?? "Only staff can open a test's answer key.";
-  return `The answer key of saved test ${id} could not be loaded${detail ? `: ${detail}` : ` (error ${res.status})`}.`;
-}
-
-/**
- * ?test=<id> at Intake: fetch that saved test's answer-key PDF (staff only, through the web app's
- * session check) and draft this intake's key from it, as if faculty had dropped the file. The key is
- * not stored until the first sheet is uploaded with it, and faculty check it like any other draft.
- */
-export function useTestKey(testId: number | null, draftFromFile: DraftFromFile): TestKeyState | null {
-  const [state, setState] = useState<TestKeyState | null>(() => (testId ? { id: testId, status: "loading" } : null));
-  const [shownFor, setShownFor] = useState(testId);
-  if (testId !== shownFor) {
-    setShownFor(testId);
-    setState(testId ? { id: testId, status: "loading" } : null);
-  }
-  const draft = useRef(draftFromFile);
-  useEffect(() => {
-    draft.current = draftFromFile;
-  });
-  /** The test whose key was fetched (once per test, also under Strict Mode's second effect run). */
-  const fetched = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!testId || fetched.current === testId) return;
-    fetched.current = testId;
-    void (async () => {
-      try {
-        const res = await fetch(staffKeyPdfUrl(testId), { cache: "no-store" });
-        if (!res.ok) {
-          const message = await failure(res, testId);
-          setState((prev) => (prev?.id === testId ? { id: testId, status: "error", message } : prev));
-          return;
-        }
-        const fileName = fileNameOf(res.headers.get("content-disposition"), testId);
-        const file = new File([await res.blob()], fileName, { type: "application/pdf" });
-        draft.current(file, { origin: "key" });
-        setState((prev) => (prev?.id === testId ? { id: testId, status: "loaded", fileName } : prev));
-      } catch {
-        setState((prev) =>
-          prev?.id === testId
-            ? { id: testId, status: "error", message: `The answer key of saved test ${testId} could not be loaded.` }
-            : prev,
-        );
-      }
-    })();
-  }, [testId]);
-
-  return state;
-}
-
-/** One line above the key: the saved test's key being loaded, added, or why it was not. */
+/** The fixed key in use, or one recoverable load error. */
 export function TestKeyNote({ state }: { state: TestKeyState }) {
   const staff = useStaffRoutes();
   const testLink = (
@@ -100,26 +55,43 @@ export function TestKeyNote({ state }: { state: TestKeyState }) {
   }
   if (state.status === "loaded") {
     return (
-      <Notice tone="ok" title={<Tag tone="ok">Saved key added</Tag>} action={testLink}>
-        <span>
-          The key comes from saved test {state.id} (<span className="break-all">{state.fileName}</span>). Check it
-          below, then add the printed answer sheets.
-        </span>
+      <Notice tone={state.test.status === "draft" ? "warn" : "ok"} title={<Tag tone="info">Fixed test key</Tag>} action={testLink}>
+        <p className="wrap-anywhere">{state.test.title}: printed sheets use this test&apos;s saved answer key.
+          {state.test.status === "draft" ? " Approve the paper before grading printed sheets." : null}
+        </p>
+        <a href={staffKeyPdfUrl(state.id)} target="_blank" rel="noopener noreferrer" className={cn(link, "inline-flex min-h-11 items-center")}>View answer key</a>
       </Notice>
     );
   }
   return (
-    <Notice tone="warn" title={<Tag tone="warn">Saved key unavailable</Tag>} action={testLink}>
-      <span>
-        {state.message} Add the answer key or the question paper below instead.
-      </span>
+    <Notice tone="warn" title={<Tag tone="warn">Saved key unavailable</Tag>} action={<Button variant="quiet" onClick={() => void state.retry()} className="min-h-11">Retry</Button>}>
+      <span>{state.message}</span>
     </Notice>
   );
 }
 
+export function TestAssignmentSelect({ state, value, onChange, disabled }: {
+  state: Extract<TestKeyState, { status: "loaded" }>;
+  value: number | null;
+  onChange: (id: number | null) => void;
+  disabled: boolean;
+}) {
+  const id = useId();
+  return <div className="min-w-0 space-y-1.5">
+    <label htmlFor={id} className={cn(label, "block")}>Assignment (optional)</label>
+    <Select id={id} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} className="max-[700px]:[&_select]:h-11">
+      <option value="">Not assigned</option>
+      {state.assignments.map((assignment) => <option key={assignment.id} value={assignment.id}>
+        {assignmentTargetLabel(assignment)} · due {fmtDate(assignment.due_date)}
+      </option>)}
+    </Select>
+    <p className={helper}>Choose the assignment these printed sheets belong to.</p>
+  </div>;
+}
+
 /**
  * A printed 3iLens test carries "Paper code N" on every page (a saved test's id, from staff or made by
- * a student). Typing it here loads that test's answer key, the same as "Grade printed copies" on the
+ * a student). Typing it here uses that test's fixed answer key, the same as "Grade printed sheets" on the
  * test's page, so a student's printed practice paper can be graded without looking the test up.
  */
 export function PaperCodeForm() {
@@ -165,7 +137,7 @@ export function PaperCodeForm() {
           <Button type="submit" variant="secondary" className="max-[700px]:h-11">Use answer key</Button>
         </div>
         <p id={`${id}-help`} role={error ? "alert" : undefined} className={cn(helper, error && "text-danger")}>
-          {error ?? "Printed 3iLens test? The code is on every page of a paper made in Tests or by a student. Its key loads here for you to check."}
+          {error ?? "Printed 3iLens test? The code is on every page of a paper made in Tests or by a student. Printed copies use its saved answer key."}
         </p>
       </form>
     </details>

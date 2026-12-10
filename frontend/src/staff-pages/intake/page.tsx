@@ -5,7 +5,7 @@ import { FacultyWorkspace } from "@/components/workspace/faculty-workspace";
 
 export const metadata: Metadata = {
   title: "Intake & review",
-  description: "Record offline intake, then validate, review and release each answer sheet.",
+  description: "Check each graded answer sheet, then release it to the student.",
 };
 
 /** Shaped like the page while ?test= and the filters are read from the URL. */
@@ -14,7 +14,7 @@ function IntakeSkeleton() {
     <div className="flex flex-col gap-3">
       <PageHeader
         title="Intake & review"
-        description="Record offline intake, then validate, review and release each answer sheet."
+        description="Check each graded answer sheet, then release it to the student."
         className="mb-[6px]"
       />
       <BandSkeleton label="Loading Intake & review" />

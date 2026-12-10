@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { errorCode, errorMessage, errorStatus, uploadSubmission } from "@/lib/api";
 import type { LanguageHint, PaperInspection, RubricMatch, RubricSourceRole, Submission } from "@/lib/types";
+import { uploadTestSheet } from "@/lib/sheets-api";
 import { hasAcceptedType, MAX_UPLOAD_BYTES } from "../format";
 import { codeLabel, fallbackCode } from "./codes";
-import type { PickedFile } from "./collect";
+import type { PickedFile } from "@/components/ui";
 import {
   checkSignature,
   deriveStudentName,
@@ -82,6 +83,8 @@ interface SkippedFile {
 }
 
 export interface UploadContext {
+  testId?: number;
+  assignmentId?: number;
   /** The intake's answer-key snapshot (created by an earlier upload of this key), with its hash... */
   rubricId?: number;
   rubricHash?: string;
@@ -516,7 +519,15 @@ export function useBatchIntake(maxBytes: number = MAX_UPLOAD_BYTES, voiceEnabled
   ): Promise<{ submission: Submission | null; code: string | null; detail: string | null }> {
     patchRow(row.key, { phase: "uploading", percent: 0, errorCode: null, errorDetail: null });
     try {
-      const submission = await uploadSubmission({
+      const submission = ctx.testId !== undefined ? await uploadTestSheet(ctx.testId, {
+        file: row.file,
+        origin: "staff",
+        studentName: row.studentName.trim(),
+        rollNo: row.rollNo.trim() || undefined,
+        assignmentId: ctx.assignmentId,
+        batchId: ctx.batchId ?? undefined,
+        languageHints: ctx.languages,
+      }, (percent) => patchRow(row.key, { percent })) : await uploadSubmission({
         file: row.file,
         studentName: row.studentName.trim(),
         rollNo: row.rollNo.trim() || undefined,
@@ -586,13 +597,13 @@ export function useBatchIntake(maxBytes: number = MAX_UPLOAD_BYTES, voiceEnabled
     setMessage(found);
     if (found) return false;
     const todo = views.filter((v) => v.uploadable);
-    if (!ctx.rubricId && !ctx.rubricJson) {
+    if (ctx.testId === undefined && !ctx.rubricId && !ctx.rubricJson) {
       setMessage(NO_KEY_MESSAGE);
       return false;
     }
 
-    const runId = ensureIntakeId();
-    ctx.onIntakeStarted?.(runId);
+    const runId = ctx.testId === undefined ? ensureIntakeId() : "";
+    if (ctx.testId === undefined) ctx.onIntakeStarted?.(runId);
     putRunning(true);
     try {
       const queue = todo.map((v) => v.row);
@@ -659,13 +670,13 @@ export function useBatchIntake(maxBytes: number = MAX_UPLOAD_BYTES, voiceEnabled
       setMessage(`Row ${view.index + 1}: ${view.nameProblem ?? view.rollProblem}.`);
       return;
     }
-    if (!ctx.rubricId && !ctx.rubricJson) {
+    if (ctx.testId === undefined && !ctx.rubricId && !ctx.rubricJson) {
       setMessage(NO_KEY_MESSAGE);
       return;
     }
     setMessage(null);
-    const runId = ensureIntakeId();
-    ctx.onIntakeStarted?.(runId);
+    const runId = ctx.testId === undefined ? ensureIntakeId() : "";
+    if (ctx.testId === undefined) ctx.onIntakeStarted?.(runId);
     const rubric = rubricFor(ctx);
     const { submission } = await uploadRow(view.row, ctx, runId, rubric);
     if (submission && rubric.json) ctx.onRubricCreated?.(submission.rubric_id, submission.rubric_hash);

@@ -10,6 +10,7 @@ import type { PlanAction as StudentAction } from "@/lib/actions-api";
 import type { PlanAction, Result, StudyPlan } from "@/lib/types";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { LABELS } from "@/components/student/format";
 
 /** Plan step names in the demo's words (the same verbs as the report's focus list). */
 export const STEP_LABEL: Record<PlanAction, string> = {
@@ -160,7 +161,8 @@ export function StudyTimeTable({
 /** Topics to spend less time on: the plan's deprioritised list, then the areas kept warm. */
 export function deprioritised(result: Result): { topic: string; note: string }[] {
   const out: { topic: string; note: string }[] = [];
-  const seen = new Set<string>();
+  // A chapter on the priority list is never also one to drop.
+  const seen = new Set((result.focus_topics?.rows ?? []).map((r) => r.topic.trim().toLowerCase()));
   const add = (topic: string, note: string) => {
     const k = topic.trim().toLowerCase();
     if (!k || seen.has(k)) return;
@@ -248,7 +250,9 @@ export function PlanChecklist({
               <h3 className="max-w-[48ch] wrap-anywhere text-balance text-sm font-bold leading-snug text-heading">
                 <span className="sr-only">Priority {i + 1}{done ? ", done" : ""}: </span>
                 <span aria-hidden>P{i + 1} · </span>
-                {row.topic}
+                <Link href={`${routes.student.newTest}?${new URLSearchParams({ kind: "practice", subject: row.subject ?? row.topic, ...(chapterLevel ? { chapter: row.topic } : {}) })}`} className={cn(link, "inline-flex min-h-11 items-center sm:min-h-0")} aria-label={`${LABELS.newTest}: ${row.topic}`}>
+                  {row.topic}
+                </Link>
               </h3>
               <p className="mt-0.5 text-xs text-fg-muted">
                 {subject}
@@ -261,11 +265,9 @@ export function PlanChecklist({
                 </Tag>
               ) : actions && studentKey ? (
                 kept ? (
-                  <p className="mt-2 flex flex-wrap items-center gap-x-1 text-xs text-fg-muted">
-                    <span>
-                      {kept.due_date ? <>Planned for <time dateTime={kept.due_date} className="whitespace-nowrap tabular-nums">{fmtISTDate(kept.due_date)}</time></> : "Planned without a date"}{"\u00a0·"}
-                    </span>
-                    <Link href={`${routes.student.plan}#pending-actions`} className={cn(link, "inline-flex min-h-11 items-center whitespace-nowrap sm:min-h-0")}>see Pending Actions</Link>
+                  // The action itself (Do it now, Change date) is in Pending actions on the same page.
+                  <p className="mt-2 text-xs text-fg-muted">
+                    {kept.due_date ? <>Planned for <time dateTime={kept.due_date} className="whitespace-nowrap tabular-nums">{fmtISTDate(kept.due_date)}</time></> : "Planned without a date"}
                   </p>
                 ) : (
                   <PlanActionButtons

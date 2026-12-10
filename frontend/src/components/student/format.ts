@@ -6,6 +6,25 @@ import { isPartialCounts } from "@/lib/attempt-scope";
 
 const IST = "Asia/Kolkata";
 
+export const LABELS = {
+  readiness: "Your readiness",
+  resultsSummary: "Results summary",
+  paperSummary: "This paper",
+  score: "Score",
+  assessments: "Assessments",
+  results: "My Results",
+  upload: "Upload a solved paper",
+  newTest: "New practice test",
+  startTest: "Start test",
+  plan: "Study Plan",
+  pending: "Pending actions",
+  trend: "Performance Trend",
+  exam: "Exam & Syllabus",
+  topics: "Topic Performance",
+  priorities: "Exam Priorities",
+  errors: "Error Intelligence",
+} as const;
+
 /** "27 Nov 2026" in India Standard Time; a bare YYYY-MM-DD is that calendar day. */
 export function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "";

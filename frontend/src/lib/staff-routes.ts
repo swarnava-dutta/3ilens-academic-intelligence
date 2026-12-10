@@ -38,7 +38,7 @@ export function staffRoutes(base: StaffBase) {
     cohort: (query: { batch_id?: number | null; rubric_id?: number | null; tab?: string | null; chapter?: string | null } = {}) =>
       withQuery(base === "/faculty" ? base : `${base}/cohort`, query),
     owner: "/institute",
-    integrations: "/institute/integrations",
+    integrations: "/institute/settings#technical",
     journey: `${base}/journey`,
     settings: `${base}/settings`,
     help: `${base}/help`,

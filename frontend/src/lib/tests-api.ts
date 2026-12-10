@@ -66,7 +66,7 @@ export async function createTest(input: TestInput): Promise<TestOut> {
 }
 
 /** Saved tests, newest first. origin "staff": the institute's list; "student" with a key: one student's own. */
-export async function getTests(filter: { origin?: TestOrigin; student_key?: string } = {}): Promise<TestSummary[]> {
+export async function getTests(filter: { origin?: TestOrigin; student_key?: string; branch_id?: number } = {}): Promise<TestSummary[]> {
   return (await api.get<TestSummary[]>("/api/tests", { params: filter })).data;
 }
 

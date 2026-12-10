@@ -5,6 +5,7 @@ export { describedBy } from "./aria";
 export { Panel } from "./panel";
 export { Card } from "./card";
 export { PageHeader } from "./page-header";
+export { ScopeBar } from "./scope-bar";
 export { Breadcrumbs, type Crumb } from "./breadcrumbs";
 export { KpiBand, type KpiItem, type KpiChangeTone } from "./kpi-band";
 export { Stat, type StatChangeTone } from "./stat";

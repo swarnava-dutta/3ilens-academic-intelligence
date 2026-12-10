@@ -196,6 +196,7 @@ def _submissions(
     topic: str | None,
     test_id: int | None = None,
     per_student: bool = False,
+    branch_id: int | None = None,
 ) -> list[StudentSubmission]:
     """Newest first. urgency / topic keep only completed rows that match (like the cohort).
     test_id: every key version of that test; per_student: each student's latest completed sheet."""
@@ -211,6 +212,8 @@ def _submissions(
     )
     if batch_id is not None:
         query = query.where(StudentSubmission.batch_id == batch_id)
+    if branch_id is not None:
+        query = query.join(Batch, StudentSubmission.batch_id == Batch.id).where(Batch.branch_id == branch_id)
     if rubric_id is not None:
         query = query.where(StudentSubmission.rubric_id == rubric_id)
     subs = list(db.scalars(query).all())
@@ -250,17 +253,18 @@ def _cohort_pdf(
     topic: str | None,
     test_id: int | None = None,
     per_student: bool = False,
+    branch_id: int | None = None,
 ) -> tuple[bytes, str]:
     cohort = cohort_module.build_cohort(
         db, batch_id=batch_id, rubric_id=rubric_id, urgency=urgency, topic=topic, test_id=test_id,
-        per_student=per_student,
+        per_student=per_student, branch_id=branch_id,
     )
     cards = _cards(_submissions(
         db, batch_id=batch_id, rubric_id=rubric_id, urgency=urgency, topic=topic, test_id=test_id,
-        per_student=per_student,
+        per_student=per_student, branch_id=branch_id,
     ))
     pdf = reports.render_cohort_pdf(cohort, students=cards)
-    scope = reports.slug(cohort.batch.name if batch_id is not None else "all-batches")
+    scope = reports.slug(cohort.batch.name if batch_id is not None else f"branch-{branch_id}" if branch_id is not None else "all-batches")
     stamp = f"{report_meta.to_ist(utcnow()):%Y%m%d}"
     return pdf, f"3iLens_cohort_{scope}_{stamp}.pdf"
 
@@ -281,11 +285,12 @@ def reports_bundle(
     topic: str | None = None,
     test_id: int | None = None,
     per_student: bool = False,
+    branch_id: int | None = None,
 ) -> Response:
     """Every completed student PDF in scope plus cohort.pdf, as one ZIP (per_student: each
     student's latest sheet only, as on the cohort page)."""
     scope = {"batch_id": batch_id, "rubric_id": rubric_id, "urgency": urgency, "topic": topic,
-             "test_id": test_id, "per_student": per_student}
+             "test_id": test_id, "per_student": per_student, "branch_id": branch_id}
     subs = [s for s in _submissions(db, **scope) if result_view.is_completed(s)]
     cohort_pdf, _ = _cohort_pdf(db, **scope)
     buffer = io.BytesIO()
@@ -366,10 +371,11 @@ def cohort_pdf(
     topic: str | None = None,
     test_id: int | None = None,
     per_student: bool = False,
+    branch_id: int | None = None,
 ) -> Response:
     pdf, name = _cohort_pdf(
         db, batch_id=batch_id, rubric_id=rubric_id, urgency=urgency, topic=topic, test_id=test_id,
-        per_student=per_student,
+        per_student=per_student, branch_id=branch_id,
     )
     return _attachment(pdf, name)
 
@@ -575,8 +581,10 @@ def list_students(
     rubric_id: int | None = None,
     urgency: UrgencyLit | None = None,
     topic: str | None = None,
+    branch_id: int | None = None,
 ) -> list[StudentCard]:
-    return _cards(_submissions(db, batch_id=batch_id, rubric_id=rubric_id, urgency=urgency, topic=topic))
+    return _cards(_submissions(db, batch_id=batch_id, rubric_id=rubric_id, urgency=urgency, topic=topic,
+                              branch_id=branch_id))
 
 
 @router.get("/api/students/roster", response_model=StudentRoster)
@@ -587,6 +595,7 @@ def student_roster(
     demo: bool | None = None,
     urgency: UrgencyLit | None = None,
     topic: str | None = None,
+    branch_id: int | None = None,
 ) -> StudentRoster:
     """One row per student (student_ref + is_demo) with the latest graded paper in scope, the change
     since the previous paper, urgency with its reasons, exam technique and logged actions.
@@ -594,7 +603,8 @@ def student_roster(
     rows only; summary and topics always describe the batch + test + demo scope."""
     topic = (topic or "").strip() or None
     return StudentRoster.model_validate(
-        roster.build_roster(db, batch_id=batch_id, rubric_id=rubric_id, demo=demo, urgency=urgency, topic=topic)
+        roster.build_roster(db, batch_id=batch_id, rubric_id=rubric_id, demo=demo, urgency=urgency, topic=topic,
+                            branch_id=branch_id)
     )
 
 

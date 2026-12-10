@@ -1,26 +1,11 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import Link from "next/link";
 import { useCallback, useSyncExternalStore } from "react";
-import {
-  CalendarClock,
-  ChartColumn,
-  CircleCheck,
-  ClipboardCheck,
-  ClipboardList,
-  FileUp,
-  Gauge,
-  HandHeart,
-  ListTodo,
-  Route,
-  TrendingUp,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { CalendarClock, CircleCheck, ClipboardCheck, FileUp, Gauge, ListTodo, Users } from "lucide-react";
 import { useHealth } from "@/components/app-shell";
 import { useSession } from "@/components/shell/session-context";
-import { BandSkeleton, Button, KpiBand, LinkButton, Notice, PageHeader, Panel, tab, type KpiItem } from "@/components/ui";
+import { BandSkeleton, Button, KpiBand, LinkButton, Notice, PageHeader, type KpiItem } from "@/components/ui";
 import { formatDay, hasAnswersToConfirm, needsTeacher, sheetCount } from "@/components/workspace/format";
 import { useSubmissions } from "@/components/workspace/use-submissions";
 import { getFilters, getInterventionEffectiveness, getStudentRoster } from "@/lib/api";
@@ -31,16 +16,7 @@ import { useAsync } from "@/lib/use-async";
 import { ActOnFirst } from "./act-on-first";
 import { AssessmentOperations } from "./assessment-operations";
 import { BatchesPanel } from "./batches-panel";
-import {
-  ClassTrend,
-  CommonErrors,
-  cohortHref,
-  loadClassData,
-  ReteachMatrix,
-  TopicAccuracy,
-  type ClassData,
-  type ClassState,
-} from "./class-panels";
+import { ClassTrend, CommonErrors, loadClassData, ReteachMatrix, TopicAccuracy, type ClassData, type ClassState } from "./class-panels";
 import { DAY_MS, greetingFor, greetingName, pctWhole, shortDay, signedPts, timeOf } from "./format";
 import { RecentResults, sittingsOf, type Sitting } from "./recent-results";
 import { SheetsToCheck } from "./sheets-to-check";
@@ -120,7 +96,7 @@ function ClassBand({
       href: staff.students(),
     },
     {
-      label: "Needs review",
+      label: "Needs your check",
       icon: ClipboardCheck,
       value: held ?? "—",
       change:
@@ -212,38 +188,6 @@ function ClassBand({
 }
 
 /** Links to the class views, styled as the demo's tab grid (navigation, not ARIA tabs). */
-function ViewLinks({ pick }: { pick: ClassData["pick"] }) {
-  const staff = useStaffRoutes();
-  const views: { label: string; icon: LucideIcon; href: string }[] = [
-    { label: "Assessment planning", icon: ClipboardList, href: staff.tests },
-    { label: "Intake & review", icon: FileUp, href: staff.intake() },
-    { label: "Cohort intelligence", icon: ChartColumn, href: cohortHref(staff, pick, "chapters") },
-    { label: "Interventions & retests", icon: HandHeart, href: `${staff.students()}?tab=topics` },
-    { label: "Students", icon: Users, href: staff.students() },
-    { label: "Progress", icon: TrendingUp, href: cohortHref(staff, pick, "progress") },
-  ];
-  return (
-    <Panel title="Next operational step" icon={Route} className="print:hidden">
-      <nav aria-label="Next operational step">
-        <ul className="flex flex-wrap gap-2.5">
-          {views.map((v) => (
-            <li key={v.label} className="flex min-w-0 flex-[1_1_auto]">
-              <Link href={v.href} className={`${tab} w-full max-[700px]:min-h-11`}>
-                <v.icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />
-                <span className="whitespace-nowrap">{v.label}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <Notice className="mt-3">
-        The cohort excludes students&apos; own practice attempts. Absence and missing evidence do not count as zero performance.
-      </Notice>
-    </Panel>
-  );
-}
-
-/** Panel rows: three across from 1101 px, two from 701 px (the third then spans the row), one on phones. */
 const ROW =
   "grid min-w-0 gap-3 min-[701px]:grid-cols-2 min-[1101px]:grid-cols-[minmax(0,0.94fr)_minmax(0,1.26fr)_minmax(0,0.9fr)] [&>*:nth-child(3)]:min-[701px]:max-[1100px]:col-span-2";
 
@@ -304,7 +248,6 @@ export function InstituteDashboard() {
           {interventions.data ? "Intervention backlog shows the last loaded count." : "Intervention backlog could not be loaded."}
         </Notice>
       ) : null}
-      <ViewLinks pick={cls.data?.pick ?? null} />
 
       <div className="grid gap-3 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(205px,16.7%)] min-[1101px]:items-start">
         <div className="grid min-w-0 gap-3">

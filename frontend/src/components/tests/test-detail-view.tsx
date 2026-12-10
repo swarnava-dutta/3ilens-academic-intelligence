@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { BadgeCheck, Check, Download, FileCheck2, FilePen, KeyRound, Layers, ListOrdered, MonitorPlay, Send, Timer, Users } from "lucide-react";
+import { BadgeCheck, Check, Download, FilePen, KeyRound, Layers, ListOrdered, MonitorPlay, Send, Timer, Users } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -10,7 +10,6 @@ import {
   Breadcrumbs,
   Button,
   DataTable,
-  Donut,
   EmptyState,
   ErrorState,
   KpiBand,
@@ -22,9 +21,7 @@ import {
   Tag,
   Toast,
   buttonClass,
-  link,
   nameLink,
-  tapTarget,
   type DataTableColumn,
   type ToastMessage,
 } from "@/components/ui";
@@ -62,13 +59,13 @@ import { AssignPanel } from "./assign-panel";
 import { MathText } from "./math-text";
 import { PrintedSheets } from "./printed-sheets";
 import { QuestionStem } from "./question-view";
-import { SubjectDot, subjectColor } from "./section-pills";
+import { SubjectDot } from "./section-pills";
 
 type Loaded<T> = { data: T | null; error: unknown; loading: boolean; reload: () => Promise<void> };
 
 /**
  * /institute/tests/{id}: one saved test. The paper is fixed (its questions and key cannot change), so
- * it can be printed with its key, graded on Intake from printed copies, assigned to a batch or students with a due
+ * it can be printed with its key, graded on Intake from printed sheets, assigned to a batch or students with a due
  * date for the online test, and checked question by question with the key. Attempts link to reports.
  */
 export function TestDetailView() {
@@ -148,10 +145,18 @@ export function TestDetailView() {
   const chapterNames = [...new Set(t.questions.map((q) => q.chapter).filter(Boolean))];
   const scope = chapterNames.length === 0 ? "" : chapterNames.length <= 3
     ? ` · Chapters: ${chapterNames.join(", ")}`
-    : ` · ${plural(chapterNames.length, "chapter")} across ${Object.keys(t.blueprint).join(", ")}`;
+    : ` · ${plural(chapterNames.length, "chapter")}`;
   const sections = sectionsOf(t.questions);
+  const subjectLabels: Record<string, string> = { Physics: "Phy", Chemistry: "Chem", Botany: "Bot", Zoology: "Zoo", Biology: "Bio" };
+  const equalSections = sections.length > 0 && sections.every(([, indices]) => indices.length === sections[0][1].length);
+  const subjectSplit = sections.length === 1 ? sections[0][0] : equalSections
+    ? `${sections[0][1].length} each · ${sections.map(([name]) => subjectLabels[name] ?? name).join(", ")}`
+    : sections.map(([name, indices]) => `${subjectLabels[name] ?? name} ${indices.length}`).join(" · ");
   const assigned = assignments.data ?? null;
-  const submitted = attempts.data?.length ?? 0;
+  const submitted = assigned?.reduce((sum, a) => sum + (a.submitted ?? 0), 0) ?? 0;
+  const eligible = assigned && assigned.every((a) => a.eligible != null || a.target === "students")
+    ? assigned.reduce((sum, a) => sum + (a.eligible ?? a.student_emails?.length ?? 0), 0)
+    : null;
   const approved = t.status === "approved";
   return (
     <div className="min-w-0 space-y-4">
@@ -162,7 +167,7 @@ export function TestDetailView() {
         description={`${OBJECTIVE_LABEL[objectiveOf(t)]} · ${code} · Saved ${fmtDate(t.created_at)}${scope}`}
         controls={
           approved ? (
-            <Tag tone="ok" icon={BadgeCheck}>Approved</Tag>
+            <Tag tone="ok" icon={BadgeCheck} title={`Approved by ${t.approved_by ?? "staff"}${t.approved_at ? ` on ${fmtDate(t.approved_at)}` : ""}. Questions and key are locked${t.content_version ? ` (version ${t.content_version})` : ""}.`}>Approved</Tag>
           ) : (
             <Tag tone="warn" icon={FilePen}>Draft</Tag>
           )
@@ -171,121 +176,61 @@ export function TestDetailView() {
 
       <KpiBand
         label="Paper summary"
-        intro={{ title: "Paper summary", description: `${OBJECTIVE_LABEL[objectiveOf(t)]} · ${minutes(t.duration_min)}`, note: user.exam }}
+        intro={{ title: "Paper summary", note: user.exam }}
         items={[
-          { label: "Questions", value: t.total, caption: OBJECTIVE_LABEL[objectiveOf(t)], icon: ListOrdered },
+          { label: "Questions", value: t.total, caption: subjectSplit || "No questions", icon: ListOrdered },
           { label: "Duration", value: minutes(t.duration_min), caption: `Marking +4 · ${MINUS}1 · 0`, icon: Timer },
           {
             label: "Sections",
             value: sections.length,
-            caption: sections.length && sections.every(([, indices]) => indices.length === sections[0][1].length)
-              ? `${sections[0][1].length} questions each`
-              : "See Sections",
             icon: Layers,
           },
           {
             label: "Assignments",
             value: assigned ? assigned.length : "—",
-            caption: !assigned ? (assignments.loading ? "Loading" : "Not available") : assigned.length ? plural(submitted, "online attempt") : approved ? "Not assigned yet" : "Approve to assign",
+            caption: !assigned ? (assignments.loading ? "Loading" : "Not available") : assigned.length ? eligible !== null ? `${submitted} of ${eligible} submitted` : `${submitted} submitted` : approved ? "Not assigned yet" : "Approve to assign",
             captionTone: assigned && !assigned.length && !approved ? "warn" : "neutral",
             icon: Send,
           },
         ]}
       />
 
-      {approved ? (
-        <Notice tone="ok">
-          Approved by {t.approved_by ?? "staff"}{t.approved_at ? ` on ${fmtDate(t.approved_at)}` : ""}.
-          {" "}Questions and key are locked{t.content_version ? <> (version <span className="font-mono [overflow-wrap:anywhere]">{t.content_version}</span>)</> : null}.
+      {!approved ? (
+        <Notice tone="warn" title="Review paper and key">
+          {!reviewed ? <p>Check the paper and answer key in the preview below before approving.</p> : <p>Approval records {user.name} as the reviewer and locks this version for assignment.</p>}
         </Notice>
-      ) : (
-        <Notice tone="warn" title="Review paper and key"
-          action={<Button variant="primary" icon={Check} busy={approving} disabled={!reviewed || !user.name.trim()} onClick={approve}>Approve and lock paper</Button>}>
-          {!reviewed ? <p>Show the paper and answer key below before approving.</p> : <p>Approval records {user.name} as the reviewer and locks this version for assignment.</p>}
-          {approveError ? <p role="alert" className="mt-1 text-danger">Could not approve the test. {approveError}</p> : null}
-        </Notice>
-      )}
+      ) : null}
 
-      <div className="grid min-w-0 gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(260px,30%)] min-[1101px]:items-start">
-        <AssignPanel
-          test={t}
-          state={assignments}
-          onAssigned={(a, updated) => {
-            assignments.setData((prev) => [...(prev ?? []).filter((x) => x.id !== a.id), a]);
-            void assignments.reload();
-            setToast({ kind: "success", message: `${updated ? "Updated the assignment for" : "Assigned to"} ${a.target === "students" ? plural(a.student_emails?.length ?? 0, "student", "students") : assignmentTargetLabel(a)}, due ${fmtDate(a.due_date)}.` });
-          }}
-          onToast={setToast}
-        />
-        <div className="grid min-w-0 gap-4 min-[701px]:max-[1100px]:grid-cols-2 min-[701px]:max-[1100px]:items-start">
-          <SectionsPanel test={t} />
-          <PaperPanel test={t} />
+      <KeyPreview key={`key-${t.id}`} test={t} onReviewed={markReviewed} />
+      {!approved ? (
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap justify-end">
+            <Button variant="primary" icon={Check} busy={approving} disabled={!reviewed || !user.name.trim()} onClick={approve}>
+              Approve and lock paper
+            </Button>
+          </div>
+          {approveError ? <p role="alert" className="text-sm text-danger">Could not approve the test. {approveError}</p> : null}
         </div>
-      </div>
+      ) : null}
+
+      <AssignPanel
+        test={t}
+        state={assignments}
+        ownBatch={user.batchId}
+        onAssigned={(a, updated) => {
+          assignments.setData((prev) => [...(prev ?? []).filter((x) => x.id !== a.id), a]);
+          void assignments.reload();
+          setToast({ kind: "success", message: `${updated ? "Updated the assignment for" : "Assigned to"} ${a.target === "students" ? plural(a.student_emails?.length ?? 0, "student", "students") : assignmentTargetLabel(a)}, due ${fmtDate(a.due_date)}.` });
+        }}
+        onToast={setToast}
+      />
 
       <AttemptsPanel state={attempts} assignments={assignments.data ?? []} />
 
-      <KeyPreview key={`key-${t.id}`} test={t} onReviewed={markReviewed} />
-
-      <PrintedSheets key={`sheets-${t.id}`} test={t} assignments={assignments.data} onToast={setToast} onCountsChanged={assignments.reload} />
+      <PrintedSheets key={`sheets-${t.id}`} test={t} assignments={assignments.data} onCountsChanged={assignments.reload} />
 
       <Toast toast={toast} onClose={() => setToast(null)} />
     </div>
-  );
-}
-
-/** The paper's make-up by section, in subject colours. */
-function SectionsPanel({ test }: { test: TestOut }) {
-  const sections = sectionsOf(test.questions);
-  return (
-    <Panel title="Sections" icon={Layers} description={`${plural(test.questions.length, "question")} · ${plural(sections.length, "section")}`}>
-      {sections.length ? (
-        <Donut
-          label="Questions by section"
-          size={120}
-          legend
-          centre={{ value: test.questions.length, label: "Questions" }}
-          segments={sections.map(([name, idx]) => ({ label: name, value: idx.length, color: subjectColor(name) }))}
-        />
-      ) : (
-        <p className="text-dense text-fg-muted">No questions to show.</p>
-      )}
-    </Panel>
-  );
-}
-
-/** Downloads for a sitting on paper, the way to grade those sheets, and the online test to try. */
-function PaperPanel({ test, className }: { test: TestOut; className?: string }) {
-  const staff = useStaffRoutes();
-  return (
-    <Panel
-      title="Question Paper"
-      icon={Download}
-      tone="info"
-      description="Print the paper and answer sheet · keep the key private."
-      className={className}
-    >
-      <div className="flex flex-col gap-2">
-        <a href={paperPdfUrl(test.id)} download title="Question paper with answer sheet (PDF)" className={cn(buttonClass("secondary"), "min-w-0 max-w-full justify-start")}>
-          <Download className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-          <span className="min-w-0 truncate">Paper & answer sheet (PDF)</span>
-        </a>
-        <a href={keyPdfUrl(test.id)} download className={cn(buttonClass("secondary"), "justify-start")}>
-          <KeyRound className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-          Answer key (PDF)
-        </a>
-        <a href="#printed-sheets" className={cn(buttonClass("secondary"), "justify-start")}>
-          <FileCheck2 className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-          Grade printed copies
-        </a>
-      </div>
-      <p className="mt-3 border-t border-line-soft pt-2 text-dense">
-        <Link href={staff.take(test.id)} className={cn(link, tapTarget, "gap-1.5")}>
-          <MonitorPlay className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-          Try the online test
-        </Link>
-      </p>
-    </Panel>
   );
 }
 
@@ -372,7 +317,7 @@ function AttemptsPanel({ state, assignments }: { state: Loaded<AttemptRow[]>; as
         empty={
           <EmptyState
             title="No online attempts yet."
-            body="Share the link above with the batch or students for an online sitting. Upload printed copies below or grade them on Intake; their reports also show in Students."
+            body="Share the assignment link with the batch or students. Use Grade printed sheets to upload answer sheets on Intake."
           />
         }
       />
@@ -382,40 +327,48 @@ function AttemptsPanel({ state, assignments }: { state: Loaded<AttemptRow[]>; as
 
 const PREVIEW_PAGE = 20;
 
-/** The paper with its key, question by question (staff only: the key comes through the gated route). */
+/** The paper with its key, question by question (staff only: the key comes through the gated route), its PDFs and the online test to try. */
 function KeyPreview({ test, onReviewed }: { test: TestOut; onReviewed: (testId: number) => void }) {
-  const [open, setOpen] = useState(false);
+  const staff = useStaffRoutes();
+  const [open, setOpen] = useState(test.status !== "approved");
   const [limit, setLimit] = useState(PREVIEW_PAGE);
   const keyed = useAsync(useCallback(() => (open ? getTestWithKey(test.id) : Promise.resolve(null)), [open, test.id]));
   const key = keyed.data?.answer_key ?? null;
   const notes = keyed.data?.solutions ?? {};
   const questions = test.questions.slice(0, limit);
 
-  useEffect(() => { if (key) onReviewed(test.id); }, [key, onReviewed, test.id]);
+  useEffect(() => { if (key && test.questions.length) onReviewed(test.id); }, [key, onReviewed, test.id, test.questions.length]);
 
   return (
     <Panel
-      title="Paper & Answer Key"
+      title="Paper & key"
       icon={KeyRound}
-      description="Check both before you assign the test · question text was transcribed automatically from the printed papers; the key is the official one."
-      action={
-        open ? null : (
+      description="Check both before you assign the test · question text was transcribed automatically from the printed papers; the key is the official one. Keep the key PDF private."
+    >
+      <div className="mb-3 flex flex-wrap gap-2">
+        {open ? null : (
           <Button onClick={() => setOpen(true)} disabled={!test.questions.length}>
             Show the questions
           </Button>
-        )
-      }
-    >
+        )}
+        <a href={paperPdfUrl(test.id)} download title="Question paper with answer sheet (PDF)" className={buttonClass("secondary")}>
+          <Download className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+          Paper & answer sheet (PDF)
+        </a>
+        <a href={keyPdfUrl(test.id)} download className={buttonClass("secondary")}>
+          <KeyRound className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+          Answer key (PDF)
+        </a>
+        <LinkButton href={staff.take(test.id)} variant="quiet" icon={MonitorPlay}>
+          Try the online test
+        </LinkButton>
+      </div>
       {!test.questions.length ? (
         <EmptyState
           title="This test has no questions to show."
           body="Its questions are no longer in the question bank."
         />
-      ) : !open ? (
-        <p className="text-sm text-fg-muted">
-          {plural(test.total, "question")}, each an official past-paper question (PYQ) with its paper and number.
-        </p>
-      ) : !keyed.data && keyed.loading ? (
+      ) : !open ? null : !keyed.data && keyed.loading ? (
         <PanelSkeleton rows={4} label="Loading the answer key" />
       ) : !key ? (
         <ErrorState

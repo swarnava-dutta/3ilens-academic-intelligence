@@ -19,11 +19,6 @@ function basisLine(cohort: Cohort): ReactNode {
   if (!scope || !head) return null;
   const parts: string[] = [];
   if (scope.mode === "sitting") {
-    parts.push(
-      `${scope.test_name ?? "Current paper"}${scope.batch_name ? ` · ${scope.batch_name}` : ""}${
-        scope.date ? ` · ${fullDate(scope.date)}` : ""
-      }`,
-    );
     if (head.average_marks !== null && head.total_marks !== null) {
       parts.push(
         `Mean ${formatNumber(head.average_marks)} / ${formatNumber(head.total_marks)} marks${
@@ -32,11 +27,6 @@ function basisLine(cohort: Cohort): ReactNode {
       );
     }
   } else {
-    parts.push(
-      `${scope.batch_name ? `${scope.batch_name} · ` : ""}Latest paper per student${
-        (scope.tests ?? 1) > 1 ? ` · ${scope.tests} papers compared by percentage` : ""
-      }`,
-    );
     if (scope.students > 1) parts.push(`Median ${pct1(head.median_pct)}`);
   }
   const negative = head.negative_scores ?? 0;
@@ -156,7 +146,7 @@ export function HeadlineTiles({
       },
     );
   } else if (n >= MIN_SPREAD_N && head.p25_pct !== null && head.p75_pct !== null) {
-    // These link to "Where the batch stands", shown from 2 students.
+    // These link to the score distribution, shown from MIN_SPREAD_N students.
     items.push(
       {
         label: "Middle half",
@@ -164,14 +154,14 @@ export function HeadlineTiles({
         caption: "Class score range",
         value: `${Math.round(head.p25_pct)}–${Math.round(head.p75_pct)}`,
         unit: "%",
-        href: overviewHref("#score-spread"),
+        href: overviewHref("#distribution"),
       },
       {
         label: "Top score",
         icon: Target,
         value: figure(head.top_pct),
         unit: "%",
-        href: overviewHref("#score-spread"),
+        href: overviewHref("#distribution"),
         change: head.top_student ? { text: head.top_student } : undefined,
       },
     );
@@ -182,7 +172,6 @@ export function HeadlineTiles({
         icon: Target,
         value: figure(head.top_pct),
         unit: "%",
-        href: overviewHref("#score-spread"),
         change: head.top_student ? { text: head.top_student } : undefined,
       },
       {
@@ -190,7 +179,6 @@ export function HeadlineTiles({
         icon: MinusCircle,
         value: figure(head.lowest_pct ?? null),
         unit: "%",
-        href: overviewHref("#score-spread"),
         change: head.lowest_student ? { text: head.lowest_student } : undefined,
       },
     );
@@ -204,7 +192,7 @@ export function HeadlineTiles({
       note: `${plural(n, "graded student")}${scope.date ? ` · ${fullDate(scope.date)}` : ""}`,
     }}
     lead={{ ...lead, caption: leadChange?.text ?? "Graded sheets" }}
-    items={items.map((item) => ({ ...item, caption: item.caption ?? item.change?.text ?? (scope.mode === "all" ? "Latest papers" : "This paper") }))}
+    items={items.map((item) => ({ ...item, caption: item.caption ?? item.change?.text }))}
     basis={basisLine(cohort)}
   />;
 }

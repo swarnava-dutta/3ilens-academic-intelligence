@@ -1,28 +1,33 @@
 "use client";
 
-import { useStaffRoutes } from "@/components/shell/staff-area";
-import { useEffect, useState } from "react";
-import Link from "next/link";
+import { useOptionalSession } from "@/components/shell/session-context";
+import { ReleaseDialog, type ReleaseTarget } from "@/components/cohort/release-dialog";
+import { useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CircleCheck, CircleX, ClipboardCheck, Files, LoaderCircle, RefreshCw } from "lucide-react";
 import { FilterBar, useDashboardFilters } from "@/components/shared/filter-bar";
-import { btn, EmptyState, ErrorState, iconBtn, Panel, PanelSkeleton, Skeleton, Tab, TabList, TabPanel, Tabs, th } from "@/components/ui";
+import { btn, EmptyState, ErrorState, iconBtn, Notice, Panel, PanelSkeleton, Skeleton, Tab, TabList, TabPanel, Tabs, th } from "@/components/ui";
 import { errorCode, errorMessage, retrySubmission } from "@/lib/api";
 import type { Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { countByFilter, FILTER_LABEL, hasAnswersToConfirm, matchesFilter, needsTeacher, SHEET_STATE_LABEL, sheetCount, sheetStage, type QueueFilter } from "./format";
+import { countByFilter, FILTER_LABEL, hasAnswersToConfirm, isReadyToRelease, matchesFilter, needsTeacher, SHEET_STATE_LABEL, sheetCount, sheetStage, type QueueFilter } from "./format";
 import { IntakeBanner } from "./intake-banner";
 import { DESKTOP_ONLY, NUMERIC_COLUMNS, QUEUE_COLUMNS, QueueRow, retryErrorText, WIDE_ONLY, XL_ONLY, type RowAction } from "./queue-row";
 import { hasDashboardFilters, queueBusy, useSubmissions, type SubmissionsQueue } from "./use-submissions";
 
-const FILTERS: { value: QueueFilter; label: string }[] = (
-  ["ALL", "PROCESSING", "HUMAN_REVIEW_REQUIRED", "COMPLETED", "FAILED"] as const
-).map((value) => ({ value, label: FILTER_LABEL[value] }));
+type QueueTab = QueueFilter | "RELEASED";
+const FILTERS: { value: QueueTab; label: string }[] = [
+  ...(["ALL", "PROCESSING", "HUMAN_REVIEW_REQUIRED", "COMPLETED"] as const)
+    .map((value) => ({ value, label: FILTER_LABEL[value] })),
+  { value: "RELEASED", label: "Released" },
+  { value: "FAILED", label: FILTER_LABEL.FAILED },
+];
 
-/** Links from the summary band ("#queue-review") pick a status and scroll to the queue. */
-const HASH_FILTERS: Record<string, QueueFilter> = {
-  "#queue": "ALL",
+/** Legacy queue links pick a status and scroll to the single list. */
+const HASH_FILTERS: Record<string, QueueTab> = {
   "#queue-processing": "PROCESSING",
   "#queue-completed": "COMPLETED",
+  "#queue-released": "RELEASED",
   "#queue-review": "HUMAN_REVIEW_REQUIRED",
   "#queue-review-all": "HUMAN_REVIEW_REQUIRED",
   "#queue-failed": "FAILED",
@@ -30,7 +35,7 @@ const HASH_FILTERS: Record<string, QueueFilter> = {
 
 const QUEUE_ID = "queue";
 const PREVIEW_ROWS = 5;
-const FILTER_ICONS = { ALL: Files, PROCESSING: LoaderCircle, HUMAN_REVIEW_REQUIRED: ClipboardCheck, COMPLETED: CircleCheck, FAILED: CircleX };
+const FILTER_ICONS = { ALL: Files, PROCESSING: LoaderCircle, HUMAN_REVIEW_REQUIRED: ClipboardCheck, COMPLETED: CircleCheck, RELEASED: CircleCheck, FAILED: CircleX };
 
 interface ProcessingQueueProps {
   /** Unfiltered queue polled by the workspace (reused when no dashboard filter is set). */
@@ -54,11 +59,14 @@ function columnClass(c: string, i: number): string {
 }
 
 /**
- * The uploaded sheets: status tabs, batch / test / urgency filters (URL params) and the table.
+ * The single uploaded-sheet list: status tabs, batch / test / urgency filters and the table.
  * Uses useSearchParams, so it must render inside <Suspense>.
  */
 export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTargetSeconds }: ProcessingQueueProps) {
-  const staff = useStaffRoutes();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const faculty = useOptionalSession()?.role === "faculty";
   const query = useDashboardFilters();
   const filtered = hasDashboardFilters(query);
   // A filtered view polls fast while any sheet is processing, so a new upload shows up as before.
@@ -66,14 +74,22 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
   const view = filtered ? own : queue;
   const { submissions, error, fetchedAt } = view;
 
-  const [filter, setFilter] = useState<QueueFilter>("ALL");
-  const [expandedFilter, setExpandedFilter] = useState<QueueFilter | null>(null);
+  const requested = searchParams.get("status")?.toUpperCase();
+  const filter: QueueTab = FILTERS.find((item) => item.value === requested)?.value
+    ?? (submissions?.some(needsTeacher) ? "HUMAN_REVIEW_REQUIRED" : "ALL");
+  const [expandedFilter, setExpandedFilter] = useState<QueueTab | null>(null);
+  const [releaseRows, setReleaseRows] = useState<ReleaseTarget[] | null>(null);
+  const [releaseNotice, setReleaseNotice] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [actions, setActions] = useState<Record<number, RowAction>>({});
 
-  // Links to "#queue-review" and the like (band figures, the review panel) pick that status, bring the
-  // queue into view and move focus to the selected tab. Clicks are caught here rather than through
-  // "hashchange", so the same link works every time; the hash on load (a shared link) works too.
+  const setFilter = useCallback((next: QueueTab) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("status", next);
+    router.replace(`${pathname}?${params}#queue`, { scroll: false });
+  }, [pathname, router, searchParams]);
+
+  // Legacy queue hashes choose the status on click and on load.
   useEffect(() => {
     function show(hash: string): boolean {
       const next = HASH_FILTERS[hash];
@@ -104,12 +120,13 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
       document.removeEventListener("click", onClick);
       window.removeEventListener("hashchange", fromHash);
     };
-  }, []);
+  }, [setFilter]);
 
-  const counts = submissions ? countByFilter(submissions) : null;
+  const counts = submissions ? { ...countByFilter(submissions), RELEASED: submissions.filter((s) => s.status === "COMPLETED" && s.release_status === "RELEASED").length } : null;
   const visible = submissions?.filter((s) =>
     filter === "HUMAN_REVIEW_REQUIRED" ? needsTeacher(s)
-      : filter === "COMPLETED" ? s.status === "COMPLETED" && !hasAnswersToConfirm(s)
+      : filter === "COMPLETED" ? isReadyToRelease(s)
+        : filter === "RELEASED" ? s.status === "COMPLETED" && s.release_status === "RELEASED"
         : matchesFilter(s.status, filter),
   ) ?? [];
   const reconnecting = error !== null && submissions !== null;
@@ -159,10 +176,6 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
       title="Processing and review queue"
       icon={Files}
       action={
-        <>
-          <Link href={staff.reports} className={cn(btn.link, "max-w-full px-0 text-xs max-[700px]:min-h-11!")}>
-            All results &amp; release →
-          </Link>
           <button
             type="button"
             onClick={manualRefresh}
@@ -173,7 +186,6 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
           >
             <RefreshCw className={cn("size-4 shrink-0", refreshing && "motion-safe:animate-spin")} strokeWidth={1.75} aria-hidden />
           </button>
-        </>
       }
       description={
         <span aria-live="polite">
@@ -182,13 +194,13 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
           ) : toConfirm ? (
             <>
               <span className="whitespace-nowrap tabular-nums">{graded} graded</span>{" · "}
-              <span className="whitespace-nowrap tabular-nums">{toConfirm} {toConfirm === 1 ? "needs" : "need"} review</span>{" "}
-              before release. Results stay provisional until you release them from the report.
+              <span className="whitespace-nowrap tabular-nums">{toConfirm} need your check</span>{" "}
+              before release. Check answers from each report.
             </>
           ) : sameState ? (
-            `${filter === "ALL" ? `All ${sheetCount(visible.length)}` : `These ${sheetCount(visible.length)}`}: ${sameState === "needs_input" ? "need review" : SHEET_STATE_LABEL[sameState].toLowerCase()}. Results stay provisional until you release them from the report.`
+            `${filter === "ALL" ? `All ${sheetCount(visible.length)}` : `These ${sheetCount(visible.length)}`}: ${filter === "RELEASED" ? "released" : sameState === "needs_input" ? "need your check" : SHEET_STATE_LABEL[sameState].toLowerCase()}.`
           ) : (
-            "Results stay provisional until you release them from the report."
+            "Check answers, then release ready reports to students."
           )}
         </span>
       }
@@ -206,9 +218,9 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
         </div>
       ) : null}
 
-      <Tabs value={filter} onValueChange={(v) => setFilter(v as QueueFilter)}>
+      <Tabs value={filter} onValueChange={(v) => setFilter(v as QueueTab)}>
         <div className="px-3 pb-3">
-          <TabList label="Show sheets by status" className="min-w-0 max-[700px]:grid! max-[700px]:grid-cols-3! max-[700px]:gap-2">
+          <TabList label="Show sheets by status" className="min-w-0 max-[700px]:grid! max-[700px]:grid-cols-2! max-[700px]:gap-2">
             {FILTERS.map(({ value, label }) => {
               const count = counts?.[value];
               return (
@@ -237,6 +249,14 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
         </div>
 
         <TabPanel value={filter} className="pt-0">
+          {releaseNotice ? <Notice tone="ok" className="mx-4 mb-3">{releaseNotice}</Notice> : null}
+          {filter === "COMPLETED" && visible.length > 0 ? <div className="px-4 pb-3">
+            {faculty ? <button type="button" className={btn.primary} disabled={refreshing || reconnecting} onClick={() => {
+              setReleaseNotice(null);
+              setReleaseRows(visible.map((s) => ({ submission_id: s.id, student_name: s.student_name,
+                pct: s.percentage ?? (s.total_score !== null && s.total_marks > 0 ? s.total_score / s.total_marks * 100 : 0) })));
+            }}>Release {visible.length} ready reports</button> : <p className="text-sm text-fg-muted">Awaiting faculty release</p>}
+          </div> : null}
           {submissions === null ? (
             error ? (
               <div className="p-4">
@@ -307,7 +327,7 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-soft px-4 py-3 text-xs text-fg-muted">
                 <span>{expandedFilter === filter ? `All ${visible.length} sheets` : `Showing ${PREVIEW_ROWS} of ${visible.length} sheets`}</span>
                 <button type="button" className={btn.secondary} onClick={() => setExpandedFilter(expandedFilter === filter ? null : filter)} aria-expanded={expandedFilter === filter}>
-                  {expandedFilter === filter ? "Show Fewer" : "View All"}
+                  {expandedFilter === filter ? "Show fewer" : "View all"}
                 </button>
               </div>
             ) : null}
@@ -315,6 +335,12 @@ export function ProcessingQueue({ queue, intakeBatchId, onDismissIntake, batchTa
           )}
         </TabPanel>
       </Tabs>
+      <ReleaseDialog rows={releaseRows} isDemo={submissions?.filter((s) => releaseRows?.some((row) => row.submission_id === s.id)).every((s) => s.is_demo) ?? false}
+        onClose={() => setReleaseRows(null)} onReleased={(count) => {
+          setReleaseNotice(`Released ${Math.abs(count)} ${Math.abs(count) === 1 ? "report" : "reports"}.`);
+          if (count > 0) setReleaseRows(null);
+          void refreshAll();
+        }} />
     </Panel>
   );
 }

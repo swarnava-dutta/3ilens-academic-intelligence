@@ -10,9 +10,9 @@ export type ProcessingState = "received" | "validating" | "needs_input" | "scori
 export const PROCESSING_LABEL: Record<ProcessingState, string> = {
   received: "Received",
   validating: "Validating",
-  needs_input: "Needs input",
+  needs_input: "Needs your check",
   scoring: "Scoring",
-  ready: "Report ready",
+  ready: "Ready to release",
   failed: "Failed",
 };
 

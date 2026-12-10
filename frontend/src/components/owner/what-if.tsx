@@ -102,7 +102,7 @@ function ScenarioResult({ s, considered, index }: { s: WhatIfScenarioResult; con
   const rows = s.students ?? [];
   const id = `whatif-students-${index}`;
   return (
-    <Panel id={`whatif-scenario-${index}`} title="Topic Projection" icon={Timer} action={<IllustrativePill />} subtitle={
+    <Panel id={`whatif-scenario-${index}`} title="Topic projection" icon={Timer} action={<IllustrativePill />} subtitle={
       <>
         +{fmt(s.extra_hours)} h on {s.topic}
         {s.subject ? <span className="ml-1 font-normal text-fg-muted">({s.subject})</span> : null}
@@ -238,11 +238,13 @@ function Results({ result }: { result: WhatIfResult }) {
 export function WhatIfSimulator({
   institutionId,
   defaultBatchId = null,
+  allowedBatchIds,
   calibration = null,
   className,
 }: {
   institutionId: number | null;
   defaultBatchId?: number | null;
+  allowedBatchIds?: number[];
   /** The owner payload's intervention summary: calibration factor, sample size and measured actions. */
   calibration?: InterventionSummary | null;
   className?: string;
@@ -313,7 +315,7 @@ export function WhatIfSimulator({
   }
 
   const ready = rows.length > 0 && rows.every((r) => r.topic);
-  const batches = base.data?.batches ?? [];
+  const batches = (base.data?.batches ?? []).filter((b) => allowedBatchIds === undefined || allowedBatchIds.includes(b.id));
   const calibrationText =
     factor === null
       ? "needs at least 5 measured actions with a prediction"
@@ -342,7 +344,7 @@ export function WhatIfSimulator({
           onChange={(e) => changeBatch(e.target.value)}
           disabled={!base.data}
         >
-          <option value="">All batches</option>
+          {allowedBatchIds === undefined ? <option value="">All batches</option> : null}
           {batches.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}

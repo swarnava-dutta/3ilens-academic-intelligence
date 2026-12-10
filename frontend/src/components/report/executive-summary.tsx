@@ -33,8 +33,8 @@ function fallbackParagraphs(result: Result): string[] {
     .slice(0, 2)
     .map((p, i) => `P${i + 1} ${p.topic}`);
   const actions = priorities.length
-    ? `Highest-value next steps: ${priorities.join("; ")}. All prescriptions are provisional pending teacher review.`
-    : "No topic below mastery needs a priority action on this assessment. All prescriptions are provisional pending teacher review.";
+    ? `Highest-value next steps: ${priorities.join("; ")}. Check these actions with your teacher.`
+    : "No topic below mastery needs a priority action on this assessment. Check these actions with your teacher.";
   return [coverage, resultLine, actions];
 }
 

@@ -9,9 +9,10 @@ import type { TrendPoint } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmt, fmtDate, fmtShortDate } from "./format";
 import { dayText, Disclosure, SMALL_GROUP } from "./owner-ui";
-import { AXIS, GRID, MUTED, SURFACE } from "@/components/charts/core";
+import { AXIS, GRID, MUTED, Plot, SURFACE, useChart } from "@/components/charts/core";
 import { btn } from "@/components/ui/styles";
 import { Notice } from "@/components/ui/notice";
+import { Panel } from "@/components/ui/panel";
 import { EmptyNote } from "./states";
 
 /** The chart series colours in fixed order; dashed lines distinguish repeated colours. */
@@ -22,11 +23,10 @@ const BASE = AXIS;
 type Shape = "circle" | "square" | "triangle" | "diamond";
 const DAY = 86_400_000;
 
-const W = 720;
-const H = 300;
-// No direct end labels (they sat beside other batches' points): the legend carries each batch's latest value.
-const M = { top: 16, right: 24, bottom: 34, left: 40 };
-const PW = W - M.left - M.right;
+// Drawn at the container's true width (text stays 12 px). No direct end labels (they sat beside
+// other batches' points): the legend carries each batch's latest value.
+const H = 280;
+const M = { top: 16, right: 24, bottom: 34, left: 48 };
 const PH = H - M.top - M.bottom;
 
 function Marker({
@@ -84,6 +84,8 @@ function tip(p: TrendPoint): string {
 export function TrendChart({ trend }: { trend: TrendPoint[] }) {
   const [view, setView] = useState<"auto" | "chart" | "table">("auto");
   const [all, setAll] = useState(false);
+  const c = useChart();
+  const PW = c.w - M.left - M.right;
 
   const { series, t0, t1 } = useMemo(() => {
     const valid = (trend ?? []).filter((p) => p && typeof p.average_pct === "number" && p.date);
@@ -116,6 +118,23 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
   const span = t1 - t0;
   const x = (iso: string) => M.left + (span <= 0 ? PW / 2 : ((dayMs(iso) - t0) / span) * PW);
   const y = (v: number) => M.top + PH - (Math.min(100, Math.max(0, v)) / 100) * PH;
+  const markerX = new Map<TrendPoint, number>();
+  const sameDay = new Map<string, TrendPoint[]>();
+  for (const s of series) for (const p of s.points) {
+    const day = p.date.slice(0, 10);
+    sameDay.set(day, [...(sameDay.get(day) ?? []), p]);
+  }
+  for (const points of sameDay.values()) {
+    const ordered = points.slice().sort((a, b) => a.average_pct - b.average_pct);
+    const groups: TrendPoint[][] = [];
+    for (const p of ordered) {
+      const group = groups[groups.length - 1];
+      if (group && Math.abs(y(group[group.length - 1].average_pct) - y(p.average_pct)) < 12) group.push(p);
+      else groups.push([p]);
+    }
+    for (const group of groups) group.forEach((p, i) => markerX.set(p, x(p.date) + (i - (group.length - 1) / 2) * 12));
+  }
+  const px = (p: TrendPoint) => markerX.get(p) ?? x(p.date);
 
   // Date ticks at a step that fits the span (proportional, so equal gaps mean equal time).
   const spanDays = span / DAY;
@@ -150,8 +169,7 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
   );
 
   const chart = (
-    // Capped near the viewBox width so the 12 px SVG text stays about 12 px.
-    <div className="max-w-[780px]">
+    <div className="w-full">
       <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-fg" aria-label="Legend">
         {series.map((s) => (
           <li key={s.batchId} className="inline-flex items-center gap-1.5">
@@ -175,18 +193,18 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
           </li>
         ) : null}
       </ul>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="mt-2 h-auto w-full"
-        role="img"
-        aria-label={`Average percentage per sitting for ${series.length} batches from ${fmtDate(new Date(t0).toISOString())} to ${fmtDate(new Date(t1).toISOString())}. ${series
+      <div className="mt-2">
+      <Plot
+        chart={c}
+        h={H}
+        label={`Average percentage per sitting for ${series.length} batches from ${fmtDate(new Date(t0).toISOString())} to ${fmtDate(new Date(t1).toISOString())}. ${series
           .map((s) => `${s.name}: latest ${pct1(s.last.average_pct)} on ${dayText(s.last.date)}`)
-          .join("; ")}. The table view lists every value.`}
+          .join("; ")}. Use the arrow keys to read each sitting; the table view lists every value.`}
       >
         {[0, 25, 50, 75, 100].map((v) => (
           <g key={v}>
             <line x1={M.left} x2={M.left + PW} y1={y(v)} y2={y(v)} stroke={v === 0 ? BASE : GRID} strokeWidth={1} />
-            <text x={M.left - 6} y={y(v) + 4} textAnchor="end" fontSize="16" fill={AXIS_TEXT}>
+            <text x={M.left - 6} y={y(v) + 4} textAnchor="end" fill={AXIS_TEXT}>
               {v}%
             </text>
           </g>
@@ -197,7 +215,7 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
           return (
             <g key={t}>
               <line x1={tx} x2={tx} y1={M.top + PH} y2={M.top + PH + 4} stroke={BASE} />
-              <text x={tx} y={H - 12} textAnchor="middle" fontSize="16" fill={AXIS_TEXT}>
+              <text x={tx} y={H - 12} textAnchor="middle" fill={AXIS_TEXT}>
                 {fmtShortDate(iso)}
               </text>
             </g>
@@ -209,7 +227,7 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
             <g key={s.batchId}>
               {mains.length > 1 ? (
                 <polyline
-                  points={mains.map((p) => `${x(p.date)},${y(p.average_pct)}`).join(" ")}
+                  points={mains.map((p) => `${px(p)},${y(p.average_pct)}`).join(" ")}
                   fill="none"
                   style={{ stroke: s.color }}
                   strokeWidth={1.7}
@@ -219,31 +237,28 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
                 />
               ) : null}
               {s.points.map((p, i) => (
-                <g key={`${p.date}-${p.test_name}-${i}`}>
-                  <title>{tip(p)}</title>
-                  <circle cx={x(p.date)} cy={y(p.average_pct)} r={11} fill="transparent" />
-                  <Marker shape={s.shape} x={x(p.date)} y={y(p.average_pct)} color={s.color} hollow={!isMain(p)} />
+                <g key={`${p.date}-${p.test_name}-${i}`} {...c.mark(tip(p))}>
+                  <circle cx={px(p)} cy={y(p.average_pct)} r={7} fill="transparent" />
+                  <Marker shape={s.shape} x={px(p)} y={y(p.average_pct)} color={s.color} hollow={!isMain(p)} />
                 </g>
               ))}
             </g>
           );
         })}
-      </svg>
-      <Notice className="mt-2" title="Trend Insight">
+      </Plot>
+      </div>
+      <Notice className="mt-2" title="How to read this chart">
         {series[0].name}: latest {pct1(series[0].last.average_pct)} on {dayText(series[0].last.date)}. {" "}
         Each line joins one batch&apos;s whole-class sittings ({SMALL_GROUP}+ students) in time order. The sittings can be
         different papers sat by different students, so read a line as indicative, not as one group&apos;s trajectory.
-        Hover a point for the test, date and group size.
+        Hover a point, or focus the chart and use the arrow keys, for the test, date and group size. Nearby points on the same date are spread horizontally for readability.
       </Notice>
     </div>
   );
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-dense text-fg-muted">
-          Average % of maximum marks per sitting (one test in one batch), on a time axis.
-        </p>
+    <Panel title="Performance trend" icon={ChartNoAxesCombined} description="Average % of maximum marks per sitting (one test in one batch), on a time axis." action={
+      <div className="flex flex-wrap items-center gap-2">
         {view === "auto" ? (
           <>
             <button type="button" onClick={() => setView("table")} className={cn(btn.quiet, "hidden md:inline-flex")}>
@@ -263,6 +278,7 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
           </button>
         )}
       </div>
+    } bodyClassName="space-y-3">
       {view === "auto" ? (
         <><div className="hidden max-w-full overflow-x-auto md:block"><div className="min-w-[560px]">{chart}</div></div><div className="md:hidden">{table}</div></>
       ) : view === "table" ? (
@@ -273,6 +289,6 @@ export function TrendChart({ trend }: { trend: TrendPoint[] }) {
         </div>
       )}
       {view !== "chart" && ordered.length > 5 ? <Disclosure open={all} onToggle={() => setAll((v) => !v)} controls="owner-trend-rows" className={view === "auto" ? "md:hidden" : undefined}>{all ? "Show fewer" : "View all " + ordered.length + " sittings"}</Disclosure> : null}
-    </div>
+    </Panel>
   );
 }

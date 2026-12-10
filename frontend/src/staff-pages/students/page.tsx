@@ -5,7 +5,7 @@ import { StudentsView } from "@/components/students/students-view";
 
 export const metadata: Metadata = {
   title: "Students & interventions",
-  description: "Every student's latest paper, trend and next action, by batch and test.",
+  description: "Every student's latest paper and next action, and the chapters to re-teach, by batch and test.",
 };
 
 // StudentsView reads the scope, filters, tab and open student from the URL (useSearchParams), so under

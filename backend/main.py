@@ -54,7 +54,7 @@ from errors import ApiError, install_error_handlers
 from hashing import student_ref_for
 from routers import ai_ops, analytics_routes, insights_routes, intake_routes, lms, outputs, owner_routes, pipeline_ops
 from routers import preview_routes, question_bank_routes, test_routes, voice_routes
-from routers import action_routes, student_routes
+from routers import action_routes, org_routes, student_routes
 from schemas import (
     LANGUAGE_HINTS,
     CohortOut,
@@ -573,6 +573,7 @@ def list_submissions(
     rubric_id: int | None = None,
     urgency: UrgencyLit | None = None,
     intake_batch_id: str | None = None,
+    branch_id: int | None = None,
 ) -> list[SubmissionOut]:
     # Only the columns result_view.submission_out reads: no logs, page confidences, question JSON or rubric content.
     query = (
@@ -591,6 +592,8 @@ def list_submissions(
     )
     if batch_id is not None:
         query = query.where(StudentSubmission.batch_id == batch_id)
+    if branch_id is not None:
+        query = query.join(Batch, StudentSubmission.batch_id == Batch.id).where(Batch.branch_id == branch_id)
     if rubric_id is not None:
         query = query.where(StudentSubmission.rubric_id == rubric_id)
     if intake_batch_id:
@@ -626,6 +629,7 @@ def get_result(submission_id: int, db: DbSession) -> Any:
 def get_cohort(
     db: DbSession,
     batch_id: int | None = None,
+    branch_id: int | None = None,
     rubric_id: int | None = None,
     urgency: UrgencyLit | None = None,
     topic: str | None = None,
@@ -636,7 +640,7 @@ def get_cohort(
     row per student (their latest completed sheet in scope) plus the cohort page fields."""
     out = cohort.build_cohort(
         db, batch_id=batch_id, rubric_id=rubric_id, urgency=urgency, topic=topic, test_id=test_id,
-        per_student=per_student,
+        per_student=per_student, branch_id=branch_id,
     )
     if per_student:
         return out
@@ -681,6 +685,7 @@ app.include_router(ai_ops.router)
 app.include_router(voice_routes.router)
 app.include_router(lms.router)
 app.include_router(owner_routes.router)
+app.include_router(org_routes.router)
 app.include_router(insights_routes.router)
 # Intake: local paper detection before upload (printed MCQ papers, answer-key papers).
 app.include_router(intake_routes.router)

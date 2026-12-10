@@ -18,6 +18,8 @@ COPY branding/ ./branding/
 COPY data/ ./data/
 # The entrypoint comes from the `docker` build context (docker-compose.yml additional_contexts).
 COPY --from=docker backend-entrypoint.py /app/docker/backend-entrypoint.py
+# Optional synthetic demo data (run when SEED_DEMO_INSTITUTE=1).
+COPY --from=scripts seed_demo_institute.py /app/scripts/seed_demo_institute.py
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

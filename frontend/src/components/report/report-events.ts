@@ -69,6 +69,7 @@ function flash(el: HTMLElement): void {
  * Cohort's "Review and release" links) -> review, #more-x -> itself.
  */
 export function foldForHash(hash: string): string | null {
+  if (hash === FOLD.lab) return FOLD.plan;
   if (/^q-\d+$/.test(hash)) return FOLD.questions;
   if (/^page-\d+$/.test(hash)) return FOLD.pages;
   if (hash === "release-gate") return FOLD.review;
@@ -94,9 +95,10 @@ function whenMounted(id: string, found: (el: HTMLElement) => void, tries = 40): 
 
 /** Open a fold (or the fold that holds #id), then scroll to #id once it has mounted. */
 export function openFoldAndScroll(id: string): void {
-  openFold(foldForHash(id) ?? id);
-  replaceHash(id);
-  window.setTimeout(() => whenMounted(id, () => scrollToId(id)), 60);
+  const target = id === FOLD.lab ? FOLD.plan : id;
+  openFold(foldForHash(target) ?? target);
+  replaceHash(target);
+  window.setTimeout(() => whenMounted(target, () => scrollToId(target)), 60);
 }
 
 /** Question asked for before its (paginated, lazily mounted) list existed. */

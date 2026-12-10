@@ -44,6 +44,8 @@ from ai_schemas import ModelUsage, OcrAnswer
 from config import get_settings
 from database import (
     Batch,
+    Branch,
+    Staff,
     Rubric,
     RubricStatus,
     StudentSubmission,
@@ -182,6 +184,17 @@ def patch_batch(batch_id: int, body: BatchPatchInput, db: DbSession) -> BatchOut
     if batch is None:
         raise ApiError(404, f"Batch {batch_id} not found.", "unknown_batch")
     fields = body.model_fields_set
+    if "branch_id" in fields:
+        branch = db.get(Branch, body.branch_id) if body.branch_id is not None else None
+        if body.branch_id is not None and (branch is None or branch.institution_id != batch.institution_id):
+            raise ApiError(404, "Branch not found in this institution.", "unknown_branch")
+        batch.branch_id = body.branch_id
+    faculty_id = body.faculty_id if "faculty_id" in fields else batch.faculty_id
+    faculty = db.get(Staff, faculty_id) if faculty_id is not None else None
+    if faculty_id is not None and (faculty is None or faculty.institution_id != batch.institution_id):
+        raise ApiError(404, "Faculty not found in this institution.", "unknown_staff")
+    if "faculty_id" in fields:
+        batch.faculty_id = body.faculty_id
     if "exam" in fields and body.exam is not None:
         wanted = " ".join(body.exam.split())
         enabled = {o["exam"].casefold(): o["exam"] for o in analytics.exam_options() if o["enabled"]}
@@ -207,6 +220,8 @@ def patch_batch(batch_id: int, body: BatchPatchInput, db: DbSession) -> BatchOut
             batch.exam_date = parsed.isoformat()
     if "faculty_lead" in fields:
         batch.faculty_lead = body.faculty_lead or None  # normalised by the schema; null / blank clears it
+    if faculty is not None:
+        batch.faculty_lead = faculty.name
     db.commit()
     db.refresh(batch)
     return result_view.batch_out(batch)

@@ -306,7 +306,7 @@ function ActionsLogged({
           </li>
         ))}
       </ul>
-      {actions.data.length > 5 ? <button type="button" className={cn(btn.secondary, "mt-2")} aria-expanded={showAll} onClick={() => setAllActionsFor(showAll ? null : actions.key)}>{showAll ? "Show first 5" : `View all ${actions.data.length} actions`}</button> : null}
+      {actions.data.length > 5 ? <button type="button" className={cn(btn.secondary, "mt-2")} aria-expanded={showAll} onClick={() => setAllActionsFor(showAll ? null : actions.key)}>{showAll ? "Show fewer" : `View all ${actions.data.length} actions`}</button> : null}
       <p className="mt-2 text-xs text-fg-muted">{EFFECT_CAVEAT}</p>
     </>
   );
@@ -409,7 +409,7 @@ export function StudentDrawer({
               {latest ? (
                 <button type="button" className={btn.secondary} onClick={() => onLog({ row })}>
                   <PenLine className="size-4" strokeWidth={1.75} aria-hidden />
-                  Log action
+                  Log intervention
                 </button>
               ) : null}
               {latest ? (
@@ -456,7 +456,7 @@ export function StudentDrawer({
           {row.pending ? (
             <Notice tone="warn">
               {latest ? "A newer sheet" : "A sheet"} (uploaded {fmtDay(row.pending.date)}) is{" "}
-              {row.pending.status === "HUMAN_REVIEW_REQUIRED" ? "held for review" : row.pending.status === "FAILED" ? "failed" : "being marked"}
+              {row.pending.status === "HUMAN_REVIEW_REQUIRED" ? "Needs your check" : row.pending.status === "FAILED" ? "failed" : "being marked"}
               .{" "}
               <Link href={reportHref(staff, row.pending.submission_id)} className={link}>
                 Open it
@@ -497,7 +497,7 @@ export function StudentDrawer({
             >
               <p className="mb-2 text-dense text-fg-muted">
                 {testLabel(latest.test_name, latest.test_version, versioned)}, uploaded {fmtDay(latest.date)},{" "}
-                {plural(latest.questions, "question")}. {latest.release_status === "RELEASED" ? "Released." : "Provisional, not released."}
+                {plural(latest.questions, "question")}. {latest.release_status === "RELEASED" ? "Released." : "Ready to release."}
               </p>
               {row.subjects.length > 0 ? (
                 <BarList
@@ -579,8 +579,8 @@ export function StudentDrawer({
                         type="button"
                         onClick={() => onLog({ row, topic: t.topic })}
                         className={iconBtn}
-                        aria-label={`Log an action on ${t.topic}`}
-                        title={`Log an action on ${t.topic}`}
+                        aria-label={`Log intervention on ${t.topic}`}
+                        title={`Log intervention on ${t.topic}`}
                       >
                         <PenLine className="size-4" strokeWidth={1.75} aria-hidden />
                       </button>

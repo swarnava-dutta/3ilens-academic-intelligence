@@ -66,6 +66,53 @@ def test_assign_to_student_emails_normalises_and_dedupes(api):
     rows = client.get(f"/api/tests/{test['id']}/assignments").json()
     assert rows == [row, batch.json()]
     assert client.get("/api/tests?origin=staff").json()[0]["assignments"] == rows
+    assert row["eligible"] == 2 and row["not_started"] == ["asha@x.com", "ben@y.in"]
+    assert batch.json()["eligible"] == 0 and batch.json()["not_started"] == []
+
+
+def test_not_started_matches_email_to_the_signed_student_key(direct):
+    client, test, assignment, _clock, _headers = direct
+    patch = client.patch(f"/api/tests/{test['id']}/assignments/{assignment['id']}",
+                         json={"student_emails": ["asha@x.com", "ben@y.in"]})
+    assert patch.status_code == 200 and patch.json()["eligible"] == 2
+    headers = email_headers("asha@x.com", key="account-123")
+    start(client, test["id"], assignment["id"], "account-start", headers)
+    rows = client.get(f"/api/tests/{test['id']}/assignments").json()
+    assert rows[0]["eligible"] == 2 and rows[0]["not_started"] == ["ben@y.in"]
+    public = client.get("/api/tests?origin=staff", headers=headers).json()[0]["assignments"][0]
+    assert public["not_started"] == [] and public["student_emails"] == []
+
+
+def test_batch_eligible_roster_dedupes_and_excludes_attempts_and_any_sheet(api):
+    from tests.test_owner import add_sheet
+
+    test = api.post("/api/tests", json={"blueprint": {"Physics": 1}}).json()
+    approve(api, test["id"])
+    with database.SessionLocal() as db:
+        batch = db.get(database.Batch, 1)
+        batch_name = batch.name
+        for name in ("Asha", "Asha", "Ben", "Paper", "Legacy"):
+            add_sheet(db, batch_name=batch.name, student=name, pct=60)
+        add_sheet(db, batch_name=batch_name, student="Ungraded", pct=0,
+                  status=database.SubmissionStatus.PENDING)
+        private = add_sheet(db, batch_name=batch.name, student="Private", pct=70)
+        private.origin, private.shared_with_institute = "student", False
+        db.commit()
+    response = api.post(f"/api/tests/{test['id']}/assignments", json={"batch_id": 1, "due_date": "2026-12-20"})
+    assert response.status_code == 200, response.text
+    row = response.json()
+    assert row["eligible"] == 4 and row["not_started"] == ["Asha", "Ben", "Legacy", "Paper"]
+    start(api, test["id"], row["id"], "asha-start", student_headers())
+    with database.SessionLocal() as db:
+        paper = add_sheet(db, batch_name=batch_name, student="Paper", pct=0,
+                          status=database.SubmissionStatus.PENDING)
+        paper.assignment_id = row["id"]
+        db.add(database.TestAttempt(test_id=test["id"], assignment_id=row["id"], student_name="Legacy",
+                                    answers={}, score=0, max_score=4, correct=0, wrong=0, blank=1, per_section={}))
+        db.commit()
+    after = api.get(f"/api/tests/{test['id']}/assignments").json()[0]
+    assert after["eligible"] == 4 and after["not_started"] == ["Ben"]
+    assert after["started"] == after["submitted"] == 1 and after["printed_sheets"] == 0
 
 
 def test_assignment_accepts_one_hundred_recipients_and_a_160_character_email(direct):
@@ -74,6 +121,8 @@ def test_assignment_accepts_one_hundred_recipients_and_a_160_character_email(dir
     response = assign(client, test["id"], emails)
     assert response.status_code == 200, response.text
     assert response.json()["student_emails"] == emails
+    assert response.json()["eligible"] == 100 and len(response.json()["not_started"]) == 50
+    assert response.json()["not_started"] == sorted(emails, key=str.casefold)[:50]
 
 
 @pytest.mark.parametrize("target", [

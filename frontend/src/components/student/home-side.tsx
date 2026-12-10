@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Ban, CalendarDays, Target } from "lucide-react";
-import { DeprioritiseList, RankCircle, STEP_LABEL, doneFor, fmt1 } from "@/components/plan/plan-parts";
+import { useState, type ReactNode } from "react";
+import { CalendarDays } from "lucide-react";
+import { RankCircle, doneFor, fmt1 } from "@/components/plan/plan-parts";
 import { Button, ErrorState, LinkButton, Panel, Skeleton, link, tapTarget } from "@/components/ui";
 import { createPractice, practiceSection, PRACTICE_QUESTIONS, type PlanAction } from "@/lib/actions-api";
 import { errorMessage } from "@/lib/api";
@@ -12,7 +12,7 @@ import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import type { AssignedTest, Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { accessOf, dueText, isOpen, pct, todayIst } from "./format";
+import { LABELS, accessOf, dueText, isOpen, todayIst } from "./format";
 import type { Pending } from "./home-panels";
 
 export type StudentActionState = {
@@ -22,42 +22,41 @@ export type StudentActionState = {
   reload: () => Promise<void>;
 };
 
-function SideWaiting({ pending, text }: { pending: Pending; text: string }) {
-  if (pending.loading) {
-    return (
-      <div aria-hidden className="space-y-2">
+/**
+ * The top three priorities in "Up next": the same rows, order and P1-P3 names as the Study Plan and
+ * the report (focus_topics), with a tick once each is done, and the one link to the plan.
+ */
+export function PlanPriorities({ result, pending, completed }: { result: Result | null; pending: Pending; completed: StudentActionState }) {
+  if (pending.blocked) return null;
+  if (!result) {
+    return pending.loading ? (
+      <div aria-hidden className="mt-3 space-y-2 border-t border-line-soft pt-3">
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-8 w-full" />
       </div>
-    );
+    ) : null;
   }
-  return <p className="text-dense text-fg-muted">{pending.note ?? text}</p>;
-}
-
-/** The plan's top four priorities, ranked, with a tick once each is done. */
-export function PersonalPlanPanel({ result, pending, completed, className }: { result: Result | null; pending: Pending; completed: StudentActionState; className?: string }) {
-  const focus = result?.study_plan.focus.slice(0, 4) ?? [];
-  const done = result && completed.data !== null ? completed.data.filter((a) => a.submission_id === result.submission.id).length : null;
+  const focus = result.focus_topics;
+  const chapterLevel = focus?.level === "chapter";
+  const rows = focus?.rows.slice(0, 3) ?? [];
   return (
-    <Panel icon={Target} title="Personal preparation plan" tone="plan" className={className}>
-      {!result ? (
-        <SideWaiting pending={pending} text="Your ranked plan is built from your first graded test." />
-      ) : focus.length ? (
+    <section aria-labelledby="up-next-priorities" className="mt-3 border-t border-line-soft pt-3">
+      <h3 id="up-next-priorities" className="mb-1 text-xs font-bold text-fg-muted">{LABELS.priorities}</h3>
+      {rows.length ? (
         <ol>
-          {focus.map((t, i) => {
-            const isDone = doneFor(completed.data ?? undefined, t.chapter ?? t.topic, t.subject, result.submission.id);
-            const step = t.action !== "none" ? `${STEP_LABEL[t.action]}: ` : "";
+          {rows.map((row, i) => {
+            const isDone = doneFor(completed.data ?? undefined, chapterLevel ? row.topic : null, row.subject, result.submission.id);
             return (
-              <li key={`${t.subject}|${t.topic}`} className="flex items-center gap-2.5 border-b border-line-soft py-2.5 last:border-b-0">
+              <li key={`${row.subject}|${row.topic}`} className="flex items-center gap-2.5 border-b border-line-soft py-2 last:border-b-0">
                 {completed.data === null ? <Skeleton className="size-6 shrink-0 rounded-full" /> : <RankCircle rank={i + 1} done={isDone} />}
                 <span className="min-w-0 text-dense leading-snug">
-                  <span className="sr-only">{i + 1}{isDone ? ", done" : ""}: </span>
+                  <span className="sr-only">Priority {i + 1}{isDone ? ", done" : ""}: </span>
                   <span className="font-semibold text-heading">
-                    {step}
-                    {t.topic}
+                    <span aria-hidden>P{i + 1} · </span>
+                    {row.topic}
                   </span>
-                  <span className="block text-xs text-fg-muted">
-                    {pct(t.mastery)} accuracy · {fmt1(t.effort_hours)}h estimate
+                  <span className="block text-xs tabular-nums text-fg-muted">
+                    {Math.round(row.mastery)}% now · +{fmt1(row.gain)} marks
                   </span>
                 </span>
               </li>
@@ -67,7 +66,7 @@ export function PersonalPlanPanel({ result, pending, completed, className }: { r
       ) : (
         <p className="text-dense text-fg-muted">Every chapter on this paper is at the target. Keep it warm with mixed practice.</p>
       )}
-      {result && completed.data === null && completed.error != null ? (
+      {completed.data === null && completed.error != null ? (
         <ErrorState
           className="mt-2"
           what="Could not load your completed actions."
@@ -76,36 +75,17 @@ export function PersonalPlanPanel({ result, pending, completed, className }: { r
           detail={errorMessage(completed.error)}
         />
       ) : null}
-      <div className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-fg-muted">
-        {result ? done !== null ? <span>{plural(done, "action")} completed</span> : (
-          <span aria-busy={completed.loading} className="inline-flex items-center">
-            <span role="status" className="sr-only">{completed.loading ? "Loading completed actions" : "Completed actions unavailable"}</span>
-            <Skeleton className="h-3 w-28" />
-          </span>
-        ) : null}
-        <Link href={routes.student.plan} className={cn(link, tapTarget, "text-xs")}>
-          Full plan
-        </Link>
-        <Link href={`${routes.student.plan}#pending-actions`} className={cn(link, tapTarget, "text-xs")}>
-          Pending Actions
-        </Link>
-      </div>
-    </Panel>
-  );
-}
-
-/** "What to Deprioritize": the chapters that earn the least from more time now. */
-export function DeprioritisePanel({ result, pending, className }: { result: Result | null; pending: Pending; className?: string }) {
-  return (
-    <Panel icon={Ban} title="What to Deprioritize" tone="warn" className={className}>
-      {result ? <DeprioritiseList result={result} /> : <SideWaiting pending={pending} text="Shown once your plan is built." />}
-    </Panel>
+      <Link href={routes.student.plan} className={cn(link, tapTarget, "mt-1 text-xs")}>
+        Open study plan
+      </Link>
+    </section>
   );
 }
 
 /**
- * "Next Milestone": the next open test from the teacher (earliest due first); without one, a
- * 10-question practice checkpoint on the plan's first priority; before any graded test, a new test.
+ * "Up next": the next open test from the teacher (earliest due first); without one, a 10-question
+ * practice checkpoint on P1; before any graded test, a new test. The rest of the card (what is due,
+ * the top priorities) comes in as children.
  */
 export function MilestonePanel({
   assignments,
@@ -116,6 +96,7 @@ export function MilestonePanel({
   onRetry,
   pending,
   className,
+  children,
 }: {
   assignments: AssignedTest[] | null;
   assignment?: AssignedTest | null;
@@ -125,13 +106,15 @@ export function MilestonePanel({
   onRetry?: () => void;
   pending?: Pending;
   className?: string;
+  children?: ReactNode;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [today] = useState(todayIst);
   const next = assignment !== undefined ? assignment : [...(assignments ?? [])].filter(isOpen).sort((a, b) => (a.due_date || "9999").localeCompare(b.due_date || "9999"))[0];
-  const first = result?.study_plan.focus[0] ?? null;
+  const first = result?.focus_topics?.rows[0] ?? null;
+  const chapter = first && result?.focus_topics?.level === "chapter" ? first.topic : null;
   const studentKey = result?.submission.student_ref ?? "";
   const section = first ? practiceSection(first.subject) : null;
 
@@ -142,7 +125,7 @@ export function MilestonePanel({
     try {
       const test = await createPractice(
         studentKey,
-        { chapter: first.chapter ?? null, subject: first.subject, kind: "reassess", submission_id: result.submission.id },
+        { chapter, subject: first.subject, kind: "reassess", submission_id: result.submission.id },
         section,
       );
       router.push(routes.student.take(test.id));
@@ -176,7 +159,7 @@ export function MilestonePanel({
           </p>
         </div>
         <LinkButton href={routes.student.take(next.test_id, next.assignment_id)} variant="primary" className="w-full">
-          {resume ? "Resume Test" : "Take Test"}
+          {resume ? "Resume test" : "Take test"}
         </LinkButton>
       </>
     );
@@ -185,17 +168,17 @@ export function MilestonePanel({
       <>
         <div className="pb-3 text-center">
           <p className="text-base font-bold text-heading">Practice Checkpoint</p>
-          <p className="mt-0.5 text-dense text-fg">Next: {first.chapter ?? first.topic}</p>
+          <p className="mt-0.5 text-dense text-fg">Next: {first.topic}</p>
           <p className="mt-0.5 text-xs text-fg-muted">Online practice · {PRACTICE_QUESTIONS} questions</p>
         </div>
         <Button variant="primary" busy={busy} onClick={() => void checkpoint()} className="w-full">
-          Take Test
+          Take test
         </Button>
         {error ? (
           <p role="alert" className="mt-2 text-xs text-danger">
             {error}{" "}
             <Link href={routes.student.newTest} className={link}>
-              Generate a test
+              {LABELS.newTest}
             </Link>
           </p>
         ) : null}
@@ -205,7 +188,7 @@ export function MilestonePanel({
     body = (
       <>
         <p className="mb-3 text-dense text-fg-muted">{pending.note}</p>
-        <LinkButton href={routes.student.newTest} variant="primary" className="w-full">Take Test</LinkButton>
+        <LinkButton href={routes.student.newTest} variant="primary" className="w-full">{LABELS.newTest}</LinkButton>
       </>
     );
   } else {
@@ -216,14 +199,15 @@ export function MilestonePanel({
           <p className="mt-0.5 text-xs text-fg-muted">A full NEET mock or a short practice from past papers</p>
         </div>
         <LinkButton href={routes.student.newTest} variant="primary" className="w-full">
-          Take Test
+          {LABELS.newTest}
         </LinkButton>
       </>
     );
   }
   return (
-    <Panel icon={CalendarDays} title="Next Milestone" tone="info" className={className}>
+    <Panel icon={CalendarDays} title="Up next" tone="info" className={className}>
       {body}
+      {children}
     </Panel>
   );
 }

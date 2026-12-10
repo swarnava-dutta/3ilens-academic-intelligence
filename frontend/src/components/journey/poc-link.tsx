@@ -10,11 +10,11 @@ import { cn } from "@/lib/utils";
 
 const adminOnlyNotes = (staff: ReturnType<typeof staffRoutes>): Record<string, string> => ({
   [staff.owner]: "The owner view is for the institute admin account.",
-  [staff.integrations]: "Integrations are for the institute admin account.",
+  [staff.integrations.split("#", 1)[0]]: "Technical settings are for the institute owner.",
 });
 
 /**
- * A step's "Open ..." link. Owner and Integrations are admin pages, so faculty see a plain note
+ * A step's "Open ..." link. The owner view and technical settings are admin pages, so faculty see a plain note
  * instead of a link that would only bring them back with an access notice.
  */
 export function PocLink({ href, label }: { href: string; label: string }) {

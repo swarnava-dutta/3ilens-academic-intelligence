@@ -24,12 +24,12 @@ interface CohortState {
 }
 
 function scopeKey(query: CohortViewQuery | null): string | null {
-  return query ? JSON.stringify([query.batch_id ?? null, query.test_id ?? null]) : null;
+  return query ? JSON.stringify([query.batch_id ?? null, query.test_id ?? null, query.branch_id ?? query.branchId ?? null]) : null;
 }
 
 function queryFromKey(key: string): CohortViewQuery {
-  const [batch_id, test_id] = JSON.parse(key) as [number | null, number | null];
-  return { batch_id, test_id };
+  const [batch_id, test_id, branch_id] = JSON.parse(key) as [number | null, number | null, number | null];
+  return { batch_id, test_id, branch_id };
 }
 
 function timeLabel(): string {

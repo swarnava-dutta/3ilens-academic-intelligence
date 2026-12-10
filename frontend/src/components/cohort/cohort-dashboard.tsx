@@ -1,13 +1,14 @@
 "use client";
 
 import { useOptionalSession } from "@/components/shell/session-context";
+import { useStaffRoutes } from "@/components/shell/staff-area";
 
 import { ClipboardList } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHealth } from "@/components/app-shell";
 import { getCohortSittings } from "@/lib/api";
-import { plural } from "@/lib/format";
-import type { Cohort, CohortChapter } from "@/lib/types";
+import type { Cohort } from "@/lib/types";
 import { btn, EmptyState, Panel } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { AboutData } from "./about-data";
@@ -16,7 +17,6 @@ import { CohortHeader, StaleBanner } from "./cohort-header";
 import { CohortTabs, type RevealRequest, type TabDef } from "./cohort-tabs";
 import { Toast, type ToastMessage } from "./dialog";
 import { HeadlineTiles } from "./headline";
-import { LogInterventionDialog, todayIso, type LogTarget } from "./log-intervention-dialog";
 import { CohortOverview } from "./overview-tab";
 import { ScopeBar, ScopeNotes } from "./scope-bar";
 import { ScoreDistribution } from "./score-distribution";
@@ -26,8 +26,8 @@ import { BehaviourTab } from "./tab-behaviour";
 import { ChaptersTab } from "./tab-chapters";
 import { ProgressTab } from "./tab-progress";
 import { QuestionsTab } from "./tab-questions";
-import { StudentsTab } from "./tab-students";
 import { TopicMastery } from "./topic-mastery";
+import { TodayRow } from "./today-row";
 import { useCohortParams, type CohortTab } from "./url";
 import { useCohort } from "./use-cohort";
 import { WhatsAppDialog } from "./whatsapp-dialog";
@@ -51,26 +51,42 @@ function LegacyCohort({ cohort }: { cohort: Cohort }) {
 /**
  * Cohort page: one test sitting of one batch (each student once, their latest sheet), or each
  * student's latest test. The title with the batch and test, what needs doing, the navy summary
- * band, then the overview: students who need you (the focal module) beside where the batch stands;
- * re-teach next beside the subjects; answers, questions to check and the change since the last
- * test. Below that the detail, one tab at a time, and "About this data" at the bottom. Links in the
+ * band, then the overview: students who need you (the focal module) beside the chapters to
+ * re-teach; subjects, answers, questions to check and the change since the last test. Below that the detail, one tab at a time, and "About this data" at the bottom. Links in the
  * band, the panels and the notice open a tab or a panel and scroll it into view.
  * Reads the URL (useSearchParams): render inside <Suspense>.
  */
 export function CohortDashboard() {
-  const { params, href, update } = useCohortParams();
+  const { params, current, href, update } = useCohortParams();
+  const branch = Number(new URLSearchParams(current).get("branch_id"));
+  const branchId = Number.isInteger(branch) && branch > 0 ? branch : null;
   // Faculty land here as their Dashboard; the owner reaches it as Cohort intelligence.
-  const pageTitle = useOptionalSession()?.role === "faculty" ? "Dashboard" : "Cohort intelligence";
+  const user = useOptionalSession();
+  const pageTitle = user?.role === "faculty" ? "Dashboard" : "Cohort intelligence";
   const { health } = useHealth();
   const testRef = useRef<HTMLSelectElement>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [whatsApp, setWhatsApp] = useState<{ ids: number[]; names: Map<number, string> } | null>(null);
-  const [logTarget, setLogTarget] = useState<LogTarget | null>(null);
   const [aboutOpen, setAboutOpen] = useState(params.keyOpen);
   const [focusKey, setFocusKey] = useState(params.keyOpen ? 1 : 0);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   const onReveal = useCallback((tab: CohortTab) => setReveal((r) => ({ tab, n: (r?.n ?? 0) + 1 })), []);
+  const router = useRouter();
+  const staff = useStaffRoutes();
+
+  // One student table per role: old links to this page's Students tab open Students & interventions.
+  useEffect(() => {
+    if (params.tab !== "students") return;
+    const q = new URLSearchParams();
+    if (params.batchId !== null) q.set("batch_id", String(params.batchId));
+    if (params.rubricId !== null) q.set("rubric_id", String(params.rubricId));
+    if (branchId !== null) q.set("branch_id", String(branchId));
+    if (params.urgency) q.set("urgency", params.urgency);
+    if (params.chapter) q.set("topic", params.chapter);
+    if (params.notReleased) q.set("release", "unreleased");
+    router.replace(q.size ? `${staff.students()}?${q}` : staff.students());
+  }, [params, branchId, router, staff]);
 
   // First visit (no test and not "all tests"): open the latest class sitting (3+ students) of the
   // batch, or of any batch. Without one: the batch's only test when every student sat that one,
@@ -101,7 +117,7 @@ export function CohortDashboard() {
   }, [resolving, params.batchId, batchKey, update]);
 
   const { cohort, error, scopeGone, updatedLabel, switching, refreshing, refresh, announcement, pollSeconds } = useCohort(
-    resolving ? null : { batch_id: params.batchId, test_id: needsDefault || params.view === "all" ? null : params.rubricId },
+    resolving ? null : { batch_id: params.batchId, branch_id: branchId, test_id: needsDefault || params.view === "all" ? null : params.rubricId },
   );
 
   const openKey = useCallback(() => {
@@ -109,21 +125,22 @@ export function CohortDashboard() {
     setFocusKey((k) => k + 1);
   }, []);
   const pickTest = useCallback(() => {
-    testRef.current?.focus();
-    testRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (window.matchMedia("(max-width: 700px)").matches) {
+      document.getElementById("cohort-scope-trigger")?.click();
+      return;
+    }
+    const select = testRef.current?.isConnected ? testRef.current : document.querySelector<HTMLSelectElement>("[data-cohort-paper]");
+    select?.focus();
+    select?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, []);
-  // The batch's faculty lead, only when one batch is in scope.
-  const lead = cohort?.scope?.batch_id != null ? cohort.batch?.faculty_lead ?? "" : "";
-  const onLog = useCallback((chapter: CohortChapter) => {
-    setLogTarget({ chapter, taughtBy: lead, today: todayIso() });
-  }, [lead]);
   const toLatest = useCallback(() => update({ rubric_id: null, view: null }), [update]);
   const toAllBatches = useCallback(() => update({ batch_id: null, rubric_id: null, view: "all" }), [update]);
 
   if (!cohort) {
-    if (scopeGone) return <ScopeGone kind={scopeGone} onLatest={toLatest} onAllBatches={toAllBatches} />;
-    if (error && !resolving) return <CohortErrorCard title={pageTitle} message={error} onRetry={() => void refresh()} retrying={refreshing} />;
-    return <CohortSkeleton />;
+    return <div className="space-y-3">
+      {user?.role === "faculty" ? <TodayRow batchId={params.batchId} /> : null}
+      {scopeGone ? <ScopeGone kind={scopeGone} onLatest={toLatest} onAllBatches={toAllBatches} /> : error && !resolving ? <CohortErrorCard title={pageTitle} message={error} onRetry={() => void refresh()} retrying={refreshing} /> : <CohortSkeleton />}
+    </div>;
   }
 
   const scope = cohort.scope ?? null;
@@ -137,31 +154,13 @@ export function CohortDashboard() {
     { id: "overview", label: "Overview" },
     { id: "chapters", label: "Chapters", count: chapterCount },
     { id: "questions", label: "Questions", count: items?.length ?? null },
-    { id: "students", label: "Students", count: n },
     { id: "behaviour", label: "Behaviour" },
     { id: "progress", label: "Progress" },
   ];
 
   let panel = null;
   if (params.tab === "overview") {
-    panel = <CohortOverview cohort={cohort} href={href} onLog={onLog} onReveal={onReveal} onOpenKey={openKey} onPickTest={pickTest} />;
-  } else if (params.tab === "students") {
-    panel = (
-      <StudentsTab
-        cohort={cohort}
-        params={params}
-        update={update}
-        onWhatsApp={(ids, names) => setWhatsApp({ ids, names })}
-        onReleased={(count) => {
-          void refresh();
-          setToast(
-            count > 0
-              ? { kind: "success", message: `Released ${plural(count, "report")}.` }
-              : { kind: "error", message: `Released ${plural(-count, "report")}; some could not be released - see the list.` },
-          );
-        }}
-      />
-    );
+    panel = <CohortOverview cohort={cohort} href={href} onReveal={onReveal} onOpenKey={openKey} />;
   } else if (params.tab === "chapters") {
     panel = <ChaptersTab cohort={cohort} />;
   } else if (params.tab === "questions") {
@@ -208,6 +207,9 @@ export function CohortDashboard() {
           />
         }
       />
+      {user?.role === "faculty" ? <TodayRow batchId={params.batchId} refreshKey={updatedLabel}
+        scopeLabel={`Tests and sheets for ${scope?.batch_name ?? "all batches"}`}
+      /> : null}
       {error && !scopeGone ? <StaleBanner message={error} updatedLabel={updatedLabel} /> : null}
       <ScopeNotes cohort={cohort} testRef={testRef} onOpenKey={openKey} />
 
@@ -215,12 +217,7 @@ export function CohortDashboard() {
         <ScopeGone kind={scopeGone} onLatest={toLatest} onAllBatches={toAllBatches} />
       ) : (
         <div className={cn("min-w-0 max-w-full space-y-4 transition-opacity duration-150", busy && "pointer-events-none opacity-60")}>
-          <ActionStrip
-            cohort={cohort}
-            notReleasedHref={href({ tab: "students", release: "provisional", urgency: null })}
-            onReveal={onReveal}
-            onPickPaper={pickTest}
-          />
+          <ActionStrip cohort={cohort} />
 
           {!scope ? (
             <LegacyCohort cohort={cohort} />
@@ -264,21 +261,6 @@ export function CohortDashboard() {
         submissionIds={whatsApp?.ids ?? []}
         names={whatsApp?.names ?? new Map()}
         whatsappMode={health?.whatsapp_mode ?? null}
-      />
-      <LogInterventionDialog
-        target={logTarget}
-        onClose={() => setLogTarget(null)}
-        onLogged={(count) => {
-          void refresh();
-          if (count > 0) {
-            setLogTarget(null);
-            setToast({
-              kind: "success",
-              message: `Logged for ${plural(count, "student")} - the effect is measured at their next test.`,
-              action: { label: "See progress", href: href({ tab: "progress" }), onClick: () => onReveal("progress") },
-            });
-          }
-        }}
       />
       <Toast toast={toast} onClose={closeToast} />
     </div>

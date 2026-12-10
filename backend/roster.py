@@ -60,6 +60,7 @@ import voice
 from visibility import staff_visible_clause
 from analytics import norm as _norm, num as _num
 from database import (
+    Batch,
     InterventionRecord,
     ReleaseStatus,
     StudentSubmission,
@@ -278,27 +279,31 @@ def _paper(sub: StudentSubmission) -> dict[str, Any]:
 class _FollowUps:
     """outcomes.follow_up per record, computed once."""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, branch_id: int | None = None) -> None:
         self.db = db
+        self.branch_id = branch_id
         self.cache: dict[int, tuple[str, dict[str, Any] | None]] = {}
 
     def __call__(self, rec: InterventionRecord) -> tuple[str, dict[str, Any] | None]:
         if rec.id not in self.cache:
-            self.cache[rec.id] = outcomes.follow_up(self.db, rec)
+            self.cache[rec.id] = outcomes.follow_up(self.db, rec, branch_id=self.branch_id)
         return self.cache[rec.id]
 
 
-def _records_by_student(db: Session, refs: set[str]) -> dict[tuple[str, bool, int], list[InterventionRecord]]:
+def _records_by_student(db: Session, refs: set[str], branch_id: int | None = None) -> dict[tuple[str, bool, int], list[InterventionRecord]]:
     """Intervention records of these refs keyed by (student_ref, is_demo, institution_id),
     newest applied first."""
     if not refs:
         return {}
-    rows = db.scalars(
+    query = (
         select(InterventionRecord)
         .join(StudentSubmission, StudentSubmission.id == InterventionRecord.submission_id)
         .where(InterventionRecord.student_ref.in_(sorted(refs)), staff_visible_clause())
         .order_by(InterventionRecord.applied_at.desc(), InterventionRecord.id.desc())
-    ).all()
+    )
+    if branch_id is not None:
+        query = query.join(Batch, InterventionRecord.batch_id == Batch.id).where(Batch.branch_id == branch_id)
+    rows = db.scalars(query).all()
     out: dict[tuple[str, bool, int], list[InterventionRecord]] = {}
     for rec in rows:
         if not sittings.is_institute_complete(db.get(StudentSubmission, rec.submission_id)):
@@ -616,7 +621,8 @@ def _topic_summary(rows: list[dict[str, Any]], follow: _FollowUps) -> list[dict[
 # --------------------------------------------------------------------------- #
 # Entry point
 # --------------------------------------------------------------------------- #
-def _load(db: Session, *, batch_id: int | None, rubric_id: int | None, demo: bool | None) -> list[StudentSubmission]:
+def _load(db: Session, *, batch_id: int | None, rubric_id: int | None, demo: bool | None,
+          branch_id: int | None = None) -> list[StudentSubmission]:
     query = select(StudentSubmission).where(staff_visible_clause()).options(
         selectinload(StudentSubmission.result),
         selectinload(StudentSubmission.rubric),
@@ -624,6 +630,8 @@ def _load(db: Session, *, batch_id: int | None, rubric_id: int | None, demo: boo
     )
     if batch_id is not None:
         query = query.where(StudentSubmission.batch_id == batch_id)
+    if branch_id is not None:
+        query = query.join(Batch, StudentSubmission.batch_id == Batch.id).where(Batch.branch_id == branch_id)
     if rubric_id is not None:
         query = query.where(StudentSubmission.rubric_id == rubric_id)
     if demo is not None:
@@ -631,10 +639,12 @@ def _load(db: Session, *, batch_id: int | None, rubric_id: int | None, demo: boo
     return list(db.scalars(query).all())
 
 
-def _history(db: Session, scope_subs: list[StudentSubmission]) -> dict[StudentKey, list[StudentSubmission]]:
+def _history(db: Session, scope_subs: list[StudentSubmission], branch_id: int | None = None) -> dict[StudentKey, list[StudentSubmission]]:
     """Every graded paper (any batch / test) of the students in scope (sittings.history), oldest first."""
     out: dict[StudentKey, list[StudentSubmission]] = {}
     for sub in sittings.history(db, scope_subs):
+        if branch_id is not None and (sub.batch is None or sub.batch.branch_id != branch_id):
+            continue
         if _graded_paper(sub):
             out.setdefault(sittings.person_key(sub), []).append(sub)
     for subs in out.values():
@@ -650,16 +660,17 @@ def build_roster(
     demo: bool | None = None,
     urgency: str | None = None,
     topic: str | None = None,
+    branch_id: int | None = None,
 ) -> dict[str, Any]:
     """A StudentRoster dict. urgency / topic narrow `rows` only (latest urgency; latest mastery of
     the topic < 60); summary and topics always describe the batch + test + demo scope."""
-    scope_subs = _load(db, batch_id=batch_id, rubric_id=rubric_id, demo=demo)
+    scope_subs = _load(db, batch_id=batch_id, rubric_id=rubric_id, demo=demo, branch_id=branch_id)
     grouped: dict[StudentKey, list[StudentSubmission]] = {}
     for sub in scope_subs:
         grouped.setdefault(sittings.person_key(sub), []).append(sub)
-    history = _history(db, scope_subs)
-    records = _records_by_student(db, {ref for ref, _demo in grouped})
-    follow = _FollowUps(db)
+    history = _history(db, scope_subs, branch_id)
+    records = _records_by_student(db, {ref for ref, _demo in grouped}, branch_id)
+    follow = _FollowUps(db, branch_id)
     batches: dict[int, Any] = {}
     families = sittings.Families(db)
     narrowed = batch_id is not None or rubric_id is not None

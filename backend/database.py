@@ -34,7 +34,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker, validates
 from sqlalchemy.schema import CreateTable
 from sqlalchemy.types import TypeDecorator
 
@@ -135,8 +135,39 @@ class Batch(Base):
     exam: Mapped[str | None] = mapped_column(String(50), nullable=True, default=_default_exam)
     exam_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # ISO date
     faculty_lead: Mapped[str | None] = mapped_column(String(120), nullable=True)  # free text (no users table)
+    branch_id: Mapped[int | None] = mapped_column(ForeignKey("branches.id"), nullable=True, index=True)
+    faculty_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id"), nullable=True, index=True)
 
     institution: Mapped[Institution] = relationship(back_populates="batches")
+    branch: Mapped[Branch | None] = relationship(lazy="joined")
+
+
+class Branch(Base):
+    __tablename__ = "branches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    institution_id: Mapped[int] = mapped_column(ForeignKey("institutions.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    city: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Staff(Base):
+    __tablename__ = "staff"
+    __table_args__ = (UniqueConstraint("institution_id", "email", name="uq_staff_institution_email"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    institution_id: Mapped[int] = mapped_column(ForeignKey("institutions.id"), index=True)
+    branch_id: Mapped[int | None] = mapped_column(ForeignKey("branches.id"), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(160))
+    role: Mapped[str] = mapped_column(String(32))
+    subjects: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+    @validates("email")
+    def _email(self, _key: str, value: str) -> str:
+        return value.strip().lower()
 
 
 class Rubric(Base):
@@ -376,6 +407,10 @@ class InterventionRecord(Base):
     baseline_mastery: Mapped[float | None] = mapped_column(Float, nullable=True)  # captured at record time
     predicted_gain_pct: Mapped[float | None] = mapped_column(Float, nullable=True)  # effort model, at record time
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    due_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retest_test_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
@@ -476,6 +511,12 @@ class BankQuestion(Base):
 # --------------------------------------------------------------------------- #
 # (table, column, SQLite column DDL). Every column is nullable; NULL = documented default.
 MIGRATION_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("batches", "branch_id", "INTEGER REFERENCES branches(id)"),
+    ("batches", "faculty_id", "INTEGER REFERENCES staff(id)"),
+    ("intervention_records", "due_date", "VARCHAR(10)"),
+    ("intervention_records", "status", "VARCHAR(32)"),
+    ("intervention_records", "decision_note", "TEXT"),
+    ("intervention_records", "retest_test_id", "INTEGER"),
     ("batches", "exam", "VARCHAR(50)"),
     ("batches", "exam_date", "VARCHAR(10)"),
     ("rubrics", "rubric_hash", "VARCHAR(64)"),
@@ -535,6 +576,8 @@ MIGRATION_COLUMNS: tuple[tuple[str, str, str], ...] = (
 # several columns are comma-separated. Indexes named in UNIQUE_INDEXES are created UNIQUE; an index
 # whose stored columns differ is dropped and created again.
 MIGRATION_INDEXES: tuple[tuple[str, str, str], ...] = (
+    ("ix_batches_branch_id", "batches", "branch_id"),
+    ("ix_batches_faculty_id", "batches", "faculty_id"),
     ("ix_student_submissions_file_hash", "student_submissions", "file_hash"),
     ("ix_student_submissions_student_ref", "student_submissions", "student_ref"),
     ("ix_student_submissions_intake_batch_id", "student_submissions", "intake_batch_id"),
@@ -919,6 +962,7 @@ class TestAssignmentRecipient(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     assignment_id: Mapped[int] = mapped_column(ForeignKey("test_assignments.id"))
     email: Mapped[str] = mapped_column(String(160), index=True)
+    student_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
@@ -967,6 +1011,7 @@ class TestAttemptSession(Base):
 
 
 MIGRATION_COLUMNS += (
+    ("test_assignment_recipients", "student_key", "VARCHAR(160)"),
     ("plan_actions", "pending_key", "VARCHAR(64)"),
     ("test_attempts", "attempt_token", "VARCHAR(64)"),
     ("practice_tests", "origin", "VARCHAR(16)"),

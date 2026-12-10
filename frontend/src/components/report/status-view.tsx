@@ -86,7 +86,7 @@ function HumanReviewPanel({
     (hold === "no_answers" || hold === "paper") &&
     pendingLog(pending).some((e) => (e.message ?? "").startsWith(STALE_ZERO_HOLD));
   return (
-    <DetailPanel id="review-status" titleId="review-title" title="Human Review Required" icon={ClipboardCheck} tone="warn">
+    <DetailPanel id="review-status" titleId="review-title" title="Needs your check" icon={ClipboardCheck} tone="warn">
       <div>
         <div className="min-w-0">
           <p className="text-dense text-warn-700">

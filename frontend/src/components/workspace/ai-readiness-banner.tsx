@@ -1,6 +1,7 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
+import { useSession } from "@/components/shell/session-context";
 import Link from "next/link";
 import { useState } from "react";
 import { ChevronDown, Server } from "lucide-react";
@@ -22,6 +23,7 @@ const BACKEND_COMMAND = String.raw`cd backend && .venv\Scripts\python -m uvicorn
  */
 export function AiReadinessBanner({ health, error, loading, refresh }: HealthState) {
   const staff = useStaffRoutes();
+  const { role } = useSession();
   const [retrying, setRetrying] = useState(false);
 
   async function retry() {
@@ -61,14 +63,16 @@ export function AiReadinessBanner({ health, error, loading, refresh }: HealthSta
         tone="warn"
         title="Reading and grading are switched off on this server."
         action={
-          <Link href={staff.integrations} className={cn(link, "inline-flex min-h-11 max-w-full items-center sm:min-h-9")}>
-            Open Data &amp; integration
-          </Link>
+          role === "admin" ? (
+            <Link href={staff.integrations} className={cn(link, "inline-flex min-h-11 max-w-full items-center sm:min-h-9")}>
+              Open technical settings
+            </Link>
+          ) : undefined
         }
       >
         <p>
-          Sheets can be uploaded, but they are not read or graded until the provider keys are added and the server is
-          restarted.
+          Sheets can be uploaded, but they are not read or graded until the provider keys are added.{" "}
+          {role === "admin" ? "Add the keys in Settings." : "The institute owner can add the keys in Settings."}
         </p>
         <details className="group mt-1 min-w-0 text-xs text-fg-muted">
           <summary className={cn("flex min-h-11 w-fit cursor-pointer list-none items-center gap-2 rounded-control font-semibold hover:text-heading sm:min-h-9 [&::-webkit-details-marker]:hidden", focusRing)}>
@@ -83,7 +87,7 @@ export function AiReadinessBanner({ health, error, loading, refresh }: HealthSta
                 <code className="break-all font-mono">{item}</code>
               </span>
             ))}
-            . Add them to the project-root <code className="font-mono">.env</code> file and restart the backend.
+            .
           </p>
         </details>
       </Notice>

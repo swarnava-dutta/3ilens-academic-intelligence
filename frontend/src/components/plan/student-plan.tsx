@@ -15,13 +15,13 @@ import { getMyHistory, type StudentIdentity } from "@/lib/student-api";
 import type { CalendarActivity, HistoryEntry, Result, StudyPlan } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { cn } from "@/lib/utils";
-import { testName } from "@/components/student/format";
+import { LABELS, testName } from "@/components/student/format";
 import { DeprioritiseList, PlanChecklist, StudyTimeTable, fmt1, subjectHours } from "./plan-parts";
 
 /** Evidence older than this is described as "Last assessed on …" with a retest suggested. */
 const DATED_DAYS = 30;
 
-const PLAN_DESCRIPTION = "Assessment practice or external review; no teaching content. Complete via submitted evidence or self-report.";
+const PLAN_DESCRIPTION = "Work from the top. Practise each priority, or record a review when you have completed it.";
 
 const ACTIVITY: Record<CalendarActivity, string> = {
   learn: "practice",
@@ -90,32 +90,6 @@ function WeekTable({ plan }: { plan: StudyPlan }) {
   );
 }
 
-/** Keep the effort-note preview compact, with the rest available on the same page. */
-function EffortNotes({ flags }: { flags: StudyPlan["effort_flags"] }) {
-  const list = (items: typeof flags) => (
-    <ul className="space-y-1.5 text-xs text-fg">
-      {items.map((f) => (
-        <li key={`${f.topic}-${f.kind}`} className="wrap-anywhere">
-          <span className="font-semibold text-heading">{f.topic}:</span> {f.message}
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <div className="mt-3 border-t border-panel-warn-border pt-2.5">
-      {list(flags.slice(0, 3))}
-      {flags.length > 3 ? (
-        <details className="mt-2">
-          <summary className={cn(link, "min-h-11 cursor-pointer py-3 text-xs sm:min-h-0 sm:py-0")}>
-            View all {flags.length} effort notes
-          </summary>
-          <div className="mt-2">{list(flags.slice(3))}</div>
-        </details>
-      ) : null}
-    </div>
-  );
-}
-
 /** The latest marked paper (oral checks are not a paper) and its report. */
 async function latestReport(
   me: StudentIdentity,
@@ -134,7 +108,7 @@ async function latestReport(
 /** Pending actions in a panel of the page's own look (the list itself is the shared one). */
 function PendingPanel({ studentKey, className }: { studentKey: string; className?: string }) {
   return (
-    <Panel id="pending-actions" icon={ListChecks} title="Pending Actions" description="Kept for later, by date." className={cn("scroll-mt-[calc(var(--shell-top)+1rem)]", className)}>
+    <Panel id="pending-actions" icon={ListChecks} title={LABELS.pending} description="Kept for later, by date." className={cn("scroll-mt-[calc(var(--shell-top)+1rem)]", className)}>
       <PendingActions studentKey={studentKey} panel={false} showCompleted note />
     </Panel>
   );
@@ -153,16 +127,7 @@ export function StudentPlan() {
   const { data, error, loading, reload } = useAsync(fetcher);
 
   if (data === null && loading) return <PanelSkeleton rows={4} label="Loading your plan" />;
-  if (data === null && error) {
-    return (
-      <div className="space-y-3">
-        <Panel icon={Target} title="Personal preparation plan" description={PLAN_DESCRIPTION} tone="plan">
-          <ErrorState what="Could not load your plan." onRetry={() => void reload()} retrying={loading} detail={errorMessage(error)} />
-        </Panel>
-        {key ? <PendingPanel studentKey={key} /> : null}
-      </div>
-    );
-  }
+  if (data === null && error) return <ErrorState what="Could not load your study plan." onRetry={() => void reload()} retrying={loading} detail={errorMessage(error)} />;
   if (!data || !data.result) {
     return (
       <div className="space-y-3">
@@ -178,8 +143,8 @@ export function StudentPlan() {
             }
             action={
               data?.partialOnly ? (
-                <Link href={routes.student.newTest} className={btn.primary}>
-                  Take a full test
+                <Link href={`${routes.student.newTest}?kind=mock`} className={btn.primary}>
+                  {LABELS.newTest}
                 </Link>
               ) : data ? (
                 <Link href={routes.student.report(data.entry.submission_id)} className={btn.primary}>
@@ -187,8 +152,8 @@ export function StudentPlan() {
                 </Link>
               ) : (
                 <>
-                  <Link href={routes.student.newTest} className={btn.primary}>
-                    Generate a test
+                  <Link href={`${routes.student.newTest}?kind=mock`} className={btn.primary}>
+                    {LABELS.newTest}
                   </Link>
                   <Link href={routes.student.upload} className={btn.secondary}>
                     Upload a solved paper
@@ -217,12 +182,12 @@ export function StudentPlan() {
   return (
     <div className="space-y-3">
       {thin ? (
-        <Notice tone="info" action={<Link href={routes.student.newTest} className={cn(link, "whitespace-nowrap")}>Take a full test</Link>}>
+        <Notice tone="info" action={<Link href={`${routes.student.newTest}?kind=mock`} className={cn(link, "whitespace-nowrap")}>{LABELS.newTest}</Link>}>
           Your plan rests on little evidence. Take a full test first so the priorities mean more.
         </Notice>
       ) : null}
       {age > DATED_DAYS ? (
-        <Notice tone="info" action={<Link href={routes.student.newTest} className={cn(link, "whitespace-nowrap")}>Take a new test</Link>}>
+        <Notice tone="info" action={<Link href={`${routes.student.newTest}?kind=mock`} className={cn(link, "whitespace-nowrap")}>{LABELS.newTest}</Link>}>
           Last assessed on {fmtISTDate(assessed)}. A new test brings these priorities up to date.
         </Notice>
       ) : null}
@@ -231,8 +196,7 @@ export function StudentPlan() {
         label="Study plan summary"
         items={[
           { label: "Weekly study time", value: fmt1(plan.study_hours), unit: <span>h</span>, caption: "Available each week", icon: Clock },
-          { label: "Focus priorities", value: focusRows.length, caption: focusRows[0] ? <span className="line-clamp-2" title={`Top: ${focusRows[0].topic}`}>Top: {focusRows[0].topic}</span> : "No priorities on this test", icon: Target },
-          { label: "Days to exam", value: plan.days_to_exam ?? "—", caption: plan.strategy_title?.replace(/^\d+ days left · /, "") ?? "", icon: CalendarDays },
+          { label: LABELS.priorities, value: focusRows.length, caption: "Ranked by marks you can gain", icon: Target },
           { label: "Last assessed", value: <span className="text-lg">{fmtISTDate(assessed)}</span>, caption: <span className="line-clamp-2" title={entry.rubric_name}>{test}</span>, icon: FileText },
         ]}
       />
@@ -256,9 +220,6 @@ export function StudentPlan() {
           tone="plan"
           description={PLAN_DESCRIPTION}
         >
-          <p className="mb-3 max-w-prose text-dense text-fg-muted">
-            From <span className="font-semibold text-heading">{test}</span>, assessed <time dateTime={assessed} className="whitespace-nowrap tabular-nums">{fmtISTDate(assessed)}</time>.
-          </p>
           <PlanChecklist result={result} limit={5} />
           <p className="mt-3 text-dense">
             <Link href={`${routes.student.report(result.submission.id)}#focus`} className={link}>
@@ -271,32 +232,17 @@ export function StudentPlan() {
           <div className="grid min-w-0 content-start gap-3">
             <Panel icon={Ban} title="What to Deprioritize" tone="warn">
               <DeprioritiseList result={result} limit={5} />
-              {plan.effort_flags.length ? <EffortNotes flags={plan.effort_flags} /> : null}
             </Panel>
 
-            <Panel
-              icon={CalendarDays}
-              title="This Week"
-              description={
-                hasWeek
-                  ? `About ${plannedMinutesText(plan.planned_minutes_total ?? 0)} · from your latest report`
-                  : undefined
-              }
-            >
-              {hasWeek ? (
-                <>
-                  <WeekTable plan={plan} />
-                  <Notice tone="info" className="mt-3">
-                    Minutes weigh each chapter&apos;s share of NEET marks, so they can differ from your priorities. Change dates on Pending Actions; the week follows your test.
-                  </Notice>
-                </>
-              ) : (
-                <EmptyState
-                  title={thin ? "No study blocks yet" : "No study blocks this week."}
-                  body={thin ? "Keep a next action above, then take a full test for broader priorities and study blocks." : "Every chapter on your latest paper is at the target."}
-                />
-              )}
-            </Panel>
+            {/* No blocks: the notice at the top (little evidence) or the plan above already says why. */}
+            {hasWeek ? (
+              <Panel icon={CalendarDays} title="This Week" description={`About ${plannedMinutesText(plan.planned_minutes_total ?? 0)} · from your latest report`}>
+                <WeekTable plan={plan} />
+                <Notice tone="info" className="mt-3">
+                  Minutes weigh each chapter&apos;s share of NEET marks, so they can differ from your priorities. Change dates on pending actions; the week follows your test.
+                </Notice>
+              </Panel>
+            ) : null}
           </div>
           {key ? <PendingPanel studentKey={key} /> : null}
         </div>

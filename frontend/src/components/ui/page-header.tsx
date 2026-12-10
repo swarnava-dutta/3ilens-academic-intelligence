@@ -1,13 +1,14 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { TopTools, useTopToolsContext } from "@/components/shell/top-tools";
+import { useOwnerScope } from "@/components/shell/branch-scope";
+import { branchScoped } from "@/components/shell/nav-config";
 
 /**
  * Page title on the canvas (not boxed): optional breadcrumbs, the h1, at most one line of
- * description, then the page controls and primary action followed by shell tools when signed in.
- * Tools wrap under the title on phones.
+ * description, then page controls and the primary action. Global tools live in AppShell.
  */
 export function PageHeader({
   title,
@@ -28,20 +29,21 @@ export function PageHeader({
   breadcrumbs?: ReactNode;
   className?: string;
 }) {
-  const shell = useTopToolsContext();
+  const scope = useOwnerScope();
+  const pathname = usePathname();
+  const showScope = scope.enabled && branchScoped(pathname) && !(typeof description === "string" && description.includes(scope.label));
   return (
     <header className={cn("mb-[18px]", className)}>
       {breadcrumbs ? <div className="mb-2">{breadcrumbs}</div> : null}
       <div className="flex min-h-[54px] min-w-0 items-start justify-between gap-3 max-[700px]:flex-col max-[700px]:items-stretch">
         <div className="min-w-0">
           <h1 className="max-w-[40ch] text-balance text-title font-bold tracking-[-0.025em] break-words text-heading">{greeting ?? title}</h1>
-          {description ? <div className="mt-[3px] text-sm text-fg-muted">{description}</div> : null}
+          {description || showScope ? <div className="mt-[3px] text-sm text-fg-muted">{description}{showScope ? <span>{description ? " · " : ""}{scope.label}</span> : null}</div> : null}
         </div>
-        {controls || primary || shell ? (
+        {controls || primary ? (
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 pt-1 max-[700px]:justify-start">
             {controls}
             {primary}
-            {shell ? <TopTools /> : null}
           </div>
         ) : null}
       </div>

@@ -113,13 +113,11 @@ function PagePanel({ id, data }: { id: number; data: OcrReviewData }) {
 export function ReviewEditor({
   submission,
   onChanged,
-  reviewer: sharedReviewer,
-  onReviewerChange,
   self = false,
 }: {
   submission: Submission;
   onChanged: () => void;
-  /** Reviewer name shared with the panel's other actions (re-run); kept here when absent. */
+  /** Accepted by existing callers; the signed-in session supplies the review identity. */
   reviewer?: string;
   onReviewerChange?: (value: string) => void;
   self?: boolean;
@@ -128,9 +126,8 @@ export function ReviewEditor({
   const id = submission.id;
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [edits, setEdits] = useState<Record<number, string>>({});
-  const [ownReviewer, setOwnReviewer] = useState(session?.name ?? "");
-  const reviewer = sharedReviewer ?? ownReviewer;
-  const setReviewer = onReviewerChange ?? setOwnReviewer;
+  const reviewer = session?.name ?? "";
+  const [showAllAnswers, setShowAllAnswers] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<null | "approve" | "correct" | "rescan">(null);
   const [error, setError] = useState<string | null>(null);
@@ -160,23 +157,26 @@ export function ReviewEditor({
 
   if (state.kind === "loading") {
     return (
-      <DetailPanel title="Review Editor" icon={ClipboardCheck}><p role="status" className="flex items-center gap-2 py-2 text-sm text-fg-muted">
+      <DetailPanel title="Check this sheet" icon={ClipboardCheck}><p role="status" className="flex items-center gap-2 py-2 text-sm text-fg-muted">
         <Loader2 className="size-4 animate-spin" aria-hidden strokeWidth={1.75} /> Loading the transcript and page images…
       </p></DetailPanel>
     );
   }
-  if (state.kind === "error") return <DetailPanel title="Review Editor" icon={ClipboardCheck}><Notice tone="warn">{state.message}</Notice></DetailPanel>;
+  if (state.kind === "error") return <DetailPanel title="Check this sheet" icon={ClipboardCheck}><Notice tone="warn">{state.message}</Notice></DetailPanel>;
 
   const data = state.data;
   const answers = [...data.answers].sort((a, b) =>
     Number(b.confidence !== null && b.confidence < data.threshold)
       - Number(a.confidence !== null && a.confidence < data.threshold) || a.question - b.question);
   const changed = answers.filter((a) => edits[a.question] !== undefined && edits[a.question] !== a.answer);
+  const flaggedAnswers = answers.filter((a) => (a.confidence !== null && a.confidence < data.threshold)
+    || a.uncertain_words.length > 0 || a.source_pages.some((page) => data.flagged_pages.includes(page)));
+  const shownAnswers = showAllAnswers || !data.has_transcript ? answers : flaggedAnswers.slice(0, 5);
   const name = reviewer.trim();
 
   async function submit(action: "approve" | "correct") {
     if (!self && !name) {
-      setError("Enter the reviewer's name.");
+      setError("Sign in as faculty to check this sheet.");
       return;
     }
     setBusy(action);
@@ -214,11 +214,11 @@ export function ReviewEditor({
   }
 
   return (
-    <DetailPanel title={self ? "Check Your Answers" : "Review Editor"} icon={ClipboardCheck} description="Compare the original source with the reading · Confirm or save corrections" bodyClassName="space-y-3">
+    <DetailPanel title={self ? "Check answers" : "Check this sheet"} icon={ClipboardCheck} description="Compare the flagged answers with the original pages, then confirm or save corrections." bodyClassName="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
         <span className="text-xs tabular-nums text-fg-muted">Threshold {Math.round(data.threshold * 100)}% (any page below it)</span>
         {data.flagged_pages.length ? (
-          <Pill className="bg-warn-50 text-warn-700">Flagged page(s) {data.flagged_pages.join(", ")}</Pill>
+          <Pill className="whitespace-nowrap bg-warn-50 text-warn-700">{data.flagged_pages.length} flagged pages</Pill>
         ) : null}
         {!data.has_transcript ? (
           <Pill className="bg-bad-50 text-bad-600">No OCR transcript (vision call skipped)</Pill>
@@ -235,11 +235,19 @@ export function ReviewEditor({
         </DetailPanel>
 
         <DetailPanel title="Answer Corrections" icon={ClipboardCheck} className="[&>div:first-child_h3]:text-base" bodyClassName="space-y-3">
-          {answers.length === 0 ? (
-            <p className="text-sm text-fg-muted">No rubric questions were returned for this sheet.</p>
+          <p className="text-sm text-fg-muted" aria-live="polite">
+            {showAllAnswers || !data.has_transcript ? `Showing all ${answers.length} answers.` : `Showing ${shownAnswers.length} of ${flaggedAnswers.length} flagged answers first.`}
+          </p>
+          {data.has_transcript && (flaggedAnswers.length < answers.length || answers.length > 5) ? (
+            <button type="button" className={btnSecondary} aria-expanded={showAllAnswers} onClick={() => setShowAllAnswers((value) => !value)}>
+              {showAllAnswers ? "Show flagged answers" : `View all ${answers.length} answers`}
+            </button>
+          ) : null}
+          {shownAnswers.length === 0 ? (
+            <p className="text-sm text-fg-muted">{answers.length ? "No individual answers were flagged. View all answers to check the sheet." : "No rubric questions were returned for this sheet."}</p>
           ) : (
             <ol className="max-h-[70vh] divide-y divide-line-soft overflow-y-auto pr-1">
-              <DetailItems>{answers.map((a) => {
+              <DetailItems>{shownAnswers.map((a) => {
                 const value = edits[a.question] ?? a.answer;
                 const low = a.confidence !== null && a.confidence < data.threshold;
                 return (
@@ -264,10 +272,11 @@ export function ReviewEditor({
                       </p>
                     ) : null}
                     <label className="mt-2 block">
-                      <span className="sr-only">Answer to question {a.question}</span>
+                      <span className="mb-1 block text-xs font-medium text-fg-muted">Answer to question {a.question}</span>
                       <textarea
                         className={cn(inputClass, "min-h-20", value !== a.answer && "border-accent-700 bg-accent-50")}
                         value={value}
+                        disabled={busy !== null}
                         onChange={(e) => setEdits((prev) => ({ ...prev, [a.question]: e.target.value }))}
                         placeholder={data.has_transcript ? "Blank (not attempted)" : "Type the student's answer from the page"}
                       />
@@ -296,7 +305,7 @@ export function ReviewEditor({
           <div className="grid gap-2 sm:grid-cols-2">
             {self ? null : <label className="block">
               <span className="mb-1 block text-xs font-medium text-fg-muted">Reviewer name</span>
-              <input className={inputClass} value={reviewer} onChange={(e) => setReviewer(e.target.value)} maxLength={120} placeholder="e.g. Ms. Kavya" />
+              <input className={inputClass} value={reviewer || "Sign in as faculty"} readOnly aria-readonly="true" />
             </label>}
             <label className="block">
               <span className="mb-1 block text-xs font-medium text-fg-muted">Note (optional)</span>

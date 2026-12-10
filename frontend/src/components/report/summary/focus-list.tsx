@@ -270,7 +270,7 @@ export function routeLine(result: Result): string | null {
 }
 
 /**
- * "Priority for final exam preparation": the server's chapters (or subjects, when no chapters were read) below the
+ * "Exam Priorities": the server's chapters (or subjects, when no chapters were read) below the
  * target, ranked by the marks reaching it adds. Each row has a rank circle, the chapter with its subject
  * and score now, the marks it adds (with a bar in its subject's colour), what to study, and its
  * questions in two labelled groups (skipped / wrong, in the order of the advice). The first few rows

@@ -17,14 +17,15 @@ const STYLE: Record<SheetState, { tone: Tone; Icon: typeof Clock; spin?: boolean
  * A sheet's processing state as a tag (Received, Validating, Needs input, Scoring, Report ready,
  * Failed): the state colour plus an icon, so it never relies on colour alone.
  */
-export function SheetStateTag({ submission, className }: { submission: Pick<Submission, "status" | "current_step">; className?: string }) {
+export function SheetStateTag({ submission, className }: { submission: Pick<Submission, "status" | "current_step" | "release_status" | "low_confidence_answers">; className?: string }) {
   const { state } = sheetStage(submission);
   const s = STYLE[state];
   const { Icon } = s;
   return (
     <span className={cn(tag(s.tone), className)}>
       <Icon className={cn("size-3.5 shrink-0", s.spin && "motion-safe:animate-spin")} strokeWidth={1.75} aria-hidden />
-      {SHEET_STATE_LABEL[state]}
+      {submission.status === "COMPLETED" ? submission.release_status === "RELEASED" ? "Released"
+        : (submission.low_confidence_answers ?? 0) > 0 ? "Needs your check" : "Ready to release" : SHEET_STATE_LABEL[state]}
     </span>
   );
 }

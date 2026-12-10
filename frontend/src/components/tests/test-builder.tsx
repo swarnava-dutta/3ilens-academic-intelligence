@@ -31,10 +31,7 @@ import { useAsync } from "@/lib/use-async";
 import { DIFFICULTIES, OBJECTIVE_LABEL, PATTERNS, PRACTICE_SECONDS_PER_QUESTION, SUBJECTS, minutes } from "./format";
 import { SubjectDot } from "./section-pills";
 
-type Mode = "mock" | "practice";
-
 interface Setup {
-  mode: Mode;
   objective: TestObjective;
   pattern: MockPattern;
   subject: MockSectionKey;
@@ -45,11 +42,11 @@ interface Setup {
   yearTo: string;
   outOfSyllabus: boolean;
   seed: string;
-  title: string;
+  /** null: the suggested title (purpose · pattern or subject · date) until the user edits it. */
+  title: string | null;
 }
 
 const INITIAL: Setup = {
-  mode: "mock",
   objective: "full_mock",
   pattern: "neet",
   subject: "Physics",
@@ -60,7 +57,7 @@ const INITIAL: Setup = {
   yearTo: "",
   outOfSyllabus: false,
   seed: "",
-  title: "",
+  title: null,
 };
 
 /** Sections a subject draws from (question_bank.SECTION_KEYS). */
@@ -83,7 +80,7 @@ type Errors = Partial<Record<"count" | "chapters" | "years" | "seed" | "form", s
 function buildInput(s: Setup, available: number | null): { input: MockTestInput } | { errors: Errors } {
   const errors: Errors = {};
   const input: MockTestInput = { include_out_of_syllabus: s.outOfSyllabus };
-  if (s.mode === "mock") {
+  if (s.objective === "full_mock" || s.objective === "baseline") {
     input.pattern = s.pattern;
   } else {
     const count = toInt(s.count);
@@ -114,8 +111,8 @@ function buildInput(s: Setup, available: number | null): { input: MockTestInput 
  * test by subject, chapters (with how many questions each holds), difficulty and years, with the
  * blueprint shown as it is built in a summary card beside the form (under it below 1101 px). No
  * model call: questions are drawn from the past-paper bank.
- * "Save test" keeps it (questions and key fixed) and opens its page; "Try it now without saving"
- * hands the request to `onTry` (the generator's in-browser test). The random seed sits under Advanced.
+ * "Save as draft" keeps the paper and key and opens its page; "Preview online" hands the request
+ * to `onTry` (the generator's in-browser test). The random seed sits under Advanced.
  * Students build their own tests in components/student/test-builder.tsx.
  */
 export function TestBuilder({ onTry, trying = false, initialObjective, initialChapter }: {
@@ -128,13 +125,13 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
   const router = useRouter();
   const [s, setS] = useState<Setup>(() => ({
     ...INITIAL,
-    mode: initialChapter || initialObjective === "reassessment" ? "practice" : INITIAL.mode,
-    objective: initialObjective ?? INITIAL.objective,
+    objective: initialObjective ?? (initialChapter ? "topic_diagnostic" : INITIAL.objective),
     chapters: initialChapter ? [initialChapter] : [],
   }));
   const [subjectPicked, setSubjectPicked] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
+  const fullPaper = s.objective === "full_mock" || s.objective === "baseline";
   const set = <K extends keyof Setup>(key: K, value: Setup[K]) => setS((prev) => ({ ...prev, [key]: value }));
   const chapters = useAsync(useCallback(() => getBankChapters(s.outOfSyllabus), [s.outOfSyllabus]));
 
@@ -159,10 +156,16 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
   const count = toInt(s.count);
   const pattern = PATTERNS.find((p) => p.value === s.pattern) ?? PATTERNS[0];
 
+  const autoTitle = [
+    OBJECTIVE_LABEL[s.objective],
+    fullPaper ? pattern.label.replace(/ \(.*\)$/, "") : chosen.length === 1 ? chosen[0] : subject,
+    new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+  ].join(" · ");
+
   const validCount = count !== null && count >= 5 && count <= 50 ? count : null;
   // The blueprint as it is built: questions, time and the subjects they come from.
   const blueprint: { total: number | null; time: string | null; basis: string; rows: [string, number | null][] } =
-    s.mode === "mock"
+    fullPaper
       ? {
           total: pattern.perSection * 4,
           time: minutes(pattern.minutes),
@@ -178,7 +181,7 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
           rows: [[subject, validCount]],
         };
   const filters = [
-    s.mode === "practice" && s.difficulties.length ? s.difficulties.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ") : null,
+    !fullPaper && s.difficulties.length ? s.difficulties.map((d) => d[0].toUpperCase() + d.slice(1)).join(", ") : null,
     s.yearFrom.trim() || s.yearTo.trim() ? `Years ${s.yearFrom.trim() || "any"} to ${s.yearTo.trim() || "any"}` : null,
     s.outOfSyllabus ? "Includes out of syllabus" : null,
   ].filter((x): x is string => Boolean(x));
@@ -192,7 +195,7 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
       return;
     }
     const { input } = built;
-    const request: TestInput = { ...input, title: s.title.trim(), origin: "staff", objective: s.objective };
+    const request: TestInput = { ...input, title: s.title?.trim() || autoTitle, origin: "staff", objective: s.objective };
     setBusy(true);
     setErrors({});
     try {
@@ -205,7 +208,7 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
       setErrors(
         errorCode(err) === "not_enough_questions"
           ? {
-              [s.mode === "practice" ? "count" : "form"]:
+              [fullPaper ? "form" : "count"]:
                 `${message} Lower the number of questions, or widen the chapters, difficulty or years.`,
             }
           : { form: message },
@@ -231,31 +234,26 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
       className="grid min-w-0 gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(250px,26%)] min-[1101px]:items-start"
     >
       <div className="min-w-0 space-y-4">
-        <Panel title="Test Type" icon={Layers}>
-          <div className="space-y-4">
-            <RadioGroup<Mode>
-              label="Type"
-              value={s.mode}
-              onChange={(v) => setS((prev) => ({ ...prev, mode: v, objective: v === "mock" ? "full_mock" : "practice" }))}
-              variant="card"
-              columns={2}
-              options={[
-                { value: "mock", label: "Full mock", description: "The whole paper in an exam pattern." },
-                { value: "practice", label: "Practice test", description: "5 to 50 questions from chosen chapters." },
-              ]}
-            />
-
-            <Field label="Purpose of this test" className="max-w-sm">
-              <Select value={s.objective} onChange={(e) => set("objective", e.target.value as TestObjective)}>
-                {Object.entries(OBJECTIVE_LABEL).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+        <Panel title="Purpose" icon={Layers}>
+          <RadioGroup<TestObjective>
+            label="Purpose"
+            hideLabel
+            value={s.objective}
+            onChange={(v) => { set("objective", v); setErrors({}); }}
+            variant="card"
+            columns={3}
+            options={[
+              { value: "full_mock", label: OBJECTIVE_LABEL.full_mock, description: "The whole paper in an exam pattern." },
+              { value: "baseline", label: OBJECTIVE_LABEL.baseline, description: "The whole paper to establish a starting score." },
+              { value: "unit_test", label: OBJECTIVE_LABEL.unit_test, description: "5 to 50 questions from a unit's chapters." },
+              { value: "topic_diagnostic", label: OBJECTIVE_LABEL.topic_diagnostic, description: "5 to 50 questions to check chosen topics." },
+              { value: "reassessment", label: OBJECTIVE_LABEL.reassessment, description: "5 to 50 questions to check improvement." },
+              { value: "practice", label: OBJECTIVE_LABEL.practice, description: "5 to 50 questions for focused practice." },
+            ]}
+          />
         </Panel>
 
-        {s.mode === "mock" ? (
+        {fullPaper ? (
           <Panel title="Exam Pattern" icon={LayoutGrid}>
             <RadioGroup<MockPattern>
               label="Pattern"
@@ -403,10 +401,10 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
               label="Title"
               optional
               className="max-w-xl"
-              helper={`Left empty: "${s.mode === "mock" ? "Mock test" : "Practice test"}".`}
+              helper="Suggested from the purpose and date · change it to a name your batch will recognise."
             >
               <Input
-                value={s.title}
+                value={s.title ?? autoTitle}
                 maxLength={200}
                 placeholder="NEET-A weekly test 12"
                 onChange={(e) => set("title", e.target.value)}
@@ -472,7 +470,6 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
                 {filters.map((f) => <Tag key={f} tone="info" className="min-w-0 max-w-full" title={f}><span className="min-w-0 truncate">{f}</span></Tag>)}
               </p>
             ) : null}
-            <p className="text-xs text-fg-muted">Official past-paper questions (PYQs), each labelled with its paper.</p>
             {errors.form ? (
               <Notice tone="bad" title="The test could not be made.">
                 {errors.form}
@@ -480,17 +477,16 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
             ) : null}
             <div className="grid gap-2">
               <Button type="submit" variant="primary" busy={busy} disabled={trying || scopeLoading} className="w-full">
-                Save test
+                Save as draft
               </Button>
               {onTry ? (
-                <Button busy={trying} disabled={busy || scopeLoading} onClick={tryNow} className="w-full" title="Try it now without saving">
-                  Try without saving
+                <Button variant="quiet" busy={trying} disabled={busy || scopeLoading} onClick={tryNow} className="w-full underline underline-offset-2" title="Preview this paper online without saving">
+                  Preview online
                 </Button>
               ) : null}
             </div>
             <p className={helperCls}>
-              Saving makes a draft with fixed questions and key. Check the paper and the key on the next page, then
-              approve it before you assign it to a batch or to named students.
+              Next: check the paper and key, then approve.
             </p>
           </div>
         </Panel>

@@ -97,7 +97,7 @@ export function filterRows(rows: RosterRow[], p: RosterParams): RosterRow[] {
         if (!waitingOnFaculty(r)) return false;
         break;
       case "flagged":
-        if (r.priority.tier === null) return false;
+        if (r.priority.tier === null || r.priority.tier >= 4) return false;
         break;
       case "ungraded":
         if (r.latest) return false;
@@ -175,8 +175,8 @@ export function sortRows(rows: RosterRow[], sort: RosterSort, view: RosterView |
 
 /** Segment counts for the status control under every other active filter (view, topic, release,
  * search), so a segment's number is always the number of rows it shows. */
-export function segmentCounts(rows: RosterRow[], p: RosterParams): Record<"all" | Urgency | "ungraded", number> {
-  const base = filterRows(rows, { ...p, urgency: null, view: p.view === "ungraded" ? null : p.view });
+export function segmentCounts(rows: RosterRow[], p: RosterParams): Record<"all" | Urgency | "ungraded" | "flagged", number> {
+  const base = filterRows(rows, { ...p, urgency: null, view: p.view === "ungraded" || p.view === "flagged" ? null : p.view });
   const count = (u: Urgency) => base.filter((r) => r.latest?.urgency === u).length;
   return {
     all: base.length,
@@ -184,6 +184,7 @@ export function segmentCounts(rows: RosterRow[], p: RosterParams): Record<"all" 
     needs_attention: count("needs_attention"),
     on_track: count("on_track"),
     ungraded: base.filter((r) => !r.latest).length,
+    flagged: base.filter((r) => r.priority.tier !== null && r.priority.tier < 4).length,
   };
 }
 
@@ -193,7 +194,7 @@ export function describeNarrowing(p: RosterParams): string[] {
   if (p.urgency) parts.push(URGENCY_LABELS[p.urgency]);
   if (p.view) parts.push(VIEW_LABELS[p.view]);
   if (p.topic) parts.push(`${p.topic} below ${WEAK_MASTERY}%`);
-  if (p.release) parts.push(p.release === "released" ? "released" : "not released");
+  if (p.release) parts.push(p.release === "released" ? "Released" : "Ready to release");
   if (p.q.trim()) parts.push(`matching “${p.q.trim()}”`);
   return parts;
 }

@@ -2,9 +2,8 @@
   3iLens in Docker: everything start.bat needs, in the order that gets the app up fastest.
 
   1. Docker: install Docker Desktop with winget if it is missing; start it if the engine is not running.
-  2. .env: create it from .env.example if missing. Add the two container secrets (INTERNAL_API_TOKEN,
-     SESSION_SECRET) once, as random values. Values are never printed.
-  3. Free the ports: stop servers started by start-local.bat from this folder (local, not Docker).
+  2. .env: create a minimal one if missing. The two container secrets (INTERNAL_API_TOKEN,
+     SESSION_SECRET) go to .env.docker once, as random values.
   4. Build the two images only when their sources changed since the last build (fingerprint of file
      names, sizes and times). Otherwise skip the build. The images build in parallel.
   5. Start both containers in parallel (docker compose up -d), wait until both answer, open the browser.
@@ -54,10 +53,16 @@ Say "ok" "Docker engine is running."
 # 2. .env and the two container secrets ------------------------------------------------------------------
 $envFile = Join-Path $Root ".env"
 if (-not (Test-Path $envFile)) {
-  Copy-Item (Join-Path $Root ".env.example") $envFile
-  Say "warn" ".env was missing, so it was created from .env.example. Add your ANTHROPIC_API_KEY there for live grading."
+  # Minimal settings file. Every setting and its default is listed in API_CONTRACT.md ("Settings").
+  Set-Content -Path $envFile -Encoding UTF8 -Value @(
+    "# 3iLens settings. Add your Anthropic key for live grading; see API_CONTRACT.md (Settings) for the rest.",
+    "ANTHROPIC_API_KEY=",
+    "OPENAI_API_KEY="
+  )
+  Say "warn" ".env was missing, so a minimal one was created. Add your ANTHROPIC_API_KEY there for live grading."
 }
-$envText = Get-Content $envFile -Raw -ErrorAction SilentlyContinue
+$secretFile = Join-Path $Root ".env.docker"   # container-only secrets (INTERNAL_API_TOKEN, SESSION_SECRET)
+$envText = Get-Content $secretFile -Raw -ErrorAction SilentlyContinue
 if ($null -eq $envText) { $envText = "" }
 function New-Secret { $b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); return ([Convert]::ToBase64String($b) -replace '[+/=]', '') }
 $added = @()
@@ -65,21 +70,17 @@ foreach ($key in "INTERNAL_API_TOKEN", "SESSION_SECRET") {
   if ($envText -notmatch "(?m)^\s*$key\s*=\s*\S") {
     $line = "$key=$(New-Secret)"
     if ($envText.Length -gt 0 -and -not $envText.EndsWith("`n")) { $line = "`r`n" + $line }
-    Add-Content -Path $envFile -Value $line -Encoding UTF8
-    $envText = Get-Content $envFile -Raw
+    Add-Content -Path $secretFile -Value $line -Encoding UTF8
+    $envText = Get-Content $secretFile -Raw
     $added += $key
   }
 }
-if ($added.Count) { Say "ok" ("Added to .env: " + ($added -join ", ") + " (random values, not shown).") }
-
-# 3. Free ports 3000 / 8000 from local (non-Docker) servers of this folder -----------------------------------
-$proc = Join-Path $Root "scripts\server-processes.ps1"
-if (Test-Path $proc) { & $proc -Root $Root -Action Stop *> $null }
+if ($added.Count) { Say "ok" ("Added to .env.docker: " + ($added -join ", ") + " (random values, not shown).") }
 
 # 4. Build only when sources changed ----------------------------------------------------------------------
 function Get-Fingerprint {
   $skip = @("node_modules", ".next", ".venv", "__pycache__", ".pytest_cache", ".test-runs", "tests")
-  $roots = @("frontend", "backend", "docker")
+  $roots = @("frontend", "backend", "docker", "scripts")
   $sb = New-Object System.Text.StringBuilder
   foreach ($r in $roots) {
     $stack = New-Object System.Collections.Stack
@@ -124,8 +125,8 @@ Say "....." "Starting the backend and frontend containers..."
 if ($LASTEXITCODE -ne 0) { Say "error" "The containers could not start. If port 3000 or 8000 is used by another program, close it and try again."; exit 1 }
 
 function Test-Url([string]$url) {
-  try { $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3 -MaximumRedirection 0 -ErrorAction Stop; return $r.StatusCode -lt 500 }
-  catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -lt 500) { return $true }; return $false }
+  try { return (Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 3 -MaximumRedirection 0 -ErrorAction Stop).StatusCode -eq 200 }
+  catch { return $false }
 }
 $deadline = (Get-Date).AddSeconds(180)
 $apiUp = $false; $webUp = $false

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { CircleCheck, Coins, ChartNoAxesCombined, TriangleAlert } from "lucide-react";
+import { CircleCheck, Coins, TriangleAlert } from "lucide-react";
 import { BarList } from "@/components/charts";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
@@ -24,10 +24,20 @@ function Row({ label, value, children }: { label: string; value: ReactNode; chil
   );
 }
 
+/** This institution's AI cost per graded live sheet against the target (Cost & speed and Pilot evidence). */
+export function sheetCost(data: OwnerDashboard) {
+  const ops = data.operations;
+  const spend = data.spend ?? null;
+  const target = numOrNull(spend?.target_inr ?? ops?.target_inr) ?? 5;
+  const perSheet = numOrNull(spend ? spend.per_graded_sheet_inr : ops?.avg_cost_per_student_inr);
+  return { target, perSheet, over: perSheet !== null && perSheet > target };
+}
+
 /**
- * Cost and speed tab: AI spend (this institution's sheets, other calls tagged with it, and calls
- * recorded without any institution), grading time, tick-reading confidence, sheet and release
- * counts. The only place on the page that counts sheets rather than students.
+ * Cost & speed: this institution's AI cost per sheet against the target, its AI spend by purpose,
+ * grading time, tick-reading confidence, and sheet and release counts. Platform calls recorded
+ * without an institution are not the owner's bill, so they are left out. The only place on the
+ * page that counts sheets rather than students.
  */
 export function CostPanel({ data }: { data: OwnerDashboard }) {
   const [details, setDetails] = useState(false);
@@ -36,9 +46,7 @@ export function CostPanel({ data }: { data: OwnerDashboard }) {
   const ops = data.operations;
   const spend = data.spend ?? null;
   const release = data.release ?? null;
-  const target = numOrNull(spend?.target_inr ?? ops?.target_inr) ?? 5;
-  const perSheet = numOrNull(spend ? spend.per_graded_sheet_inr : ops?.avg_cost_per_student_inr);
-  const over = perSheet !== null && perSheet > target;
+  const { target, perSheet, over } = sheetCost(data);
   const latencyTarget = numOrNull(ops?.target_latency_seconds) ?? 300;
   const p95 = numOrNull(ops?.p95_latency_seconds);
   const scope = data.operations_scope ?? null;
@@ -64,40 +72,27 @@ export function CostPanel({ data }: { data: OwnerDashboard }) {
 
   const bars = spend
     ? [
-        { label: "Grading, this institution", value: spend.grading_inr },
-        ...spend.institution_other_by_purpose.map((p) => ({ label: `${cap(p.label)}, this institution`, value: p.cost_inr })),
-        ...spend.unlinked_by_purpose.map((p) => ({ label: `${cap(p.label)}, not linked`, value: p.cost_inr })),
+        { label: "Grading", value: spend.grading_inr },
+        ...spend.institution_other_by_purpose.map((p) => ({ label: cap(p.label), value: p.cost_inr })),
       ].filter((b) => b.value > 0)
     : [];
   const barMax = Math.max(0, ...bars.map((b) => b.value));
 
   return (
-    <div className="grid gap-3 min-[1101px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-      <Panel title="Cost & Usage" icon={Coins} description="Per sheet · Traced provider calls">
+    <Panel id="cost" title="Cost & speed" icon={Coins} description="This institution's traced AI calls and grading speed" className="scroll-mt-20" bodyClassName="grid gap-4 min-[1101px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div className="min-w-0">
         <div className="mb-3 rounded-control border border-border bg-kpi p-3">
-          <Figure label="Per Graded Live Sheet" value={perSheet === null ? "—" : inr(perSheet)} tone={over ? "rose" : "default"} hint={`Target ${inr(target)}${spend ? ` · ${spend.live_graded_sheets} traced live sheets` : ""}`} />
+          <Figure label="AI cost per graded live sheet" value={perSheet === null ? "—" : inr(perSheet)} tone={over ? "rose" : "default"} hint={
+            <span className="inline-flex flex-wrap items-center gap-2">
+              {perSheet === null ? `No traced live sheet yet; target ${inr(target)}` : <Tag tone={over ? "bad" : "ok"} icon={over ? TriangleAlert : CircleCheck}>{over ? "Over" : "Within"} the {inr(target)} target</Tag>}
+              {spend ? `${spend.live_graded_sheets} traced live sheet${spend.live_graded_sheets === 1 ? "" : "s"}` : null}
+            </span>
+          } />
         </div>
         <dl className="mt-1">
           <Row label="AI spend, this institution" value={inr(spend ? spend.grading_inr + spend.institution_other_inr : ops?.total_cost_inr)}>
             {spend ? `Grading, ${spend.grading_calls} call${spend.grading_calls === 1 ? "" : "s"}` : `${ops?.calls ?? 0} calls`}
           </Row>
-          <Row label="Per graded live sheet" value={perSheet === null ? "—" : inr(perSheet)}>
-            {perSheet === null ? (
-              `No traced live sheet yet; target ${inr(target)}`
-            ) : (
-              <span className="inline-flex flex-wrap items-center gap-2">
-                <Tag tone={over ? "bad" : "ok"} icon={over ? TriangleAlert : CircleCheck}>
-                  {over ? "Over" : "Within"} the {inr(target)} target
-                </Tag>
-                {spend ? `${spend.live_graded_sheets} sheet${spend.live_graded_sheets === 1 ? "" : "s"}` : null}
-              </span>
-            )}
-          </Row>
-          {spend ? (
-            <Row label="Not linked to any institution" value={inr(spend.unlinked_inr)}>
-              {spend.unlinked_by_purpose.length ? "Calls recorded without an institution" : "Nothing recorded without an institution"}
-            </Row>
-          ) : null}
           <Row
             label="Grading time per sheet"
             value={ops?.avg_latency_seconds === null || ops?.avg_latency_seconds === undefined ? "—" : `${fmt(ops.avg_latency_seconds, 0)} s`}
@@ -142,17 +137,15 @@ export function CostPanel({ data }: { data: OwnerDashboard }) {
           </div>
         </dl>
         <Disclosure open={details} onToggle={() => setDetails((v) => !v)} controls="owner-sheet-operations">
-          {details ? "Hide Sheet Counts" : "View Sheet Counts"}
+          {details ? "Hide sheet counts" : "View sheet counts"}
         </Disclosure>
-      </Panel>
+      </div>
 
       {spend ? (
-        <Panel title="Spend Breakdown" icon={ChartNoAxesCombined}>
-          <div className="mb-3 rounded-control border border-border bg-kpi p-3">
-            <Figure label="All Recorded Spend" value={inr(spend.total_inr)} hint={(data.institutions?.length ?? 1) <= 1 ? "The same total as the operations cost page" : "All traced provider calls"} />
-          </div>
+        <section aria-labelledby="owner-spend-title" className="min-w-0">
+          <h4 id="owner-spend-title" className="mb-2 text-sm font-semibold text-heading">AI spend by purpose</h4>
           <div id="owner-spend-breakdown">
-            {bars.length ? <BarList items={(allSpend ? bars : bars.slice(0, 5)).map((b) => ({ label: b.label, value: b.value, max: barMax, valueLabel: inr(b.value) }))} /> : <p className="text-dense text-fg-muted">No positive spend recorded by purpose.</p>}
+            {bars.length ? <BarList items={(allSpend ? bars : bars.slice(0, 5)).map((b) => ({ label: b.label, value: b.value, max: barMax, valueLabel: inr(b.value) }))} /> : <p className="text-dense text-fg-muted">No AI spend recorded for this institution yet.</p>}
           </div>
           {bars.length > 5 ? <Disclosure open={allSpend} onToggle={() => setAllSpend((v) => !v)} controls="owner-spend-breakdown">{allSpend ? "Show fewer" : `View all ${bars.length} purposes`}</Disclosure> : null}
           {data.is_demo ? (
@@ -161,9 +154,9 @@ export function CostPanel({ data }: { data: OwnerDashboard }) {
               sheets and answer keys.
             </Notice>
           ) : null}
-        </Panel>
+        </section>
       ) : null}
-    </div>
+    </Panel>
   );
 }
 

@@ -10,7 +10,7 @@ type ReportViewMode = "student" | "teacher";
 /** Which area the report is open in: a student's own report, or staff reading any report. */
 export type ReportArea = "student" | "institute";
 
-const FACULTY_FOLDS: string[] = [FOLD.review, FOLD.teaching, FOLD.reading, FOLD.audit, FOLD.lab];
+const FACULTY_FOLDS: string[] = [FOLD.review, FOLD.teaching, FOLD.reading, FOLD.audit, FOLD.plan, FOLD.lab];
 
 type Ctx = {
   area: ReportArea;

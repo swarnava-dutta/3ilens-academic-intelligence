@@ -10,16 +10,13 @@ import {
   getPlanActions,
   type PlanAction,
   type PlanActionDraft,
-  type PlanActionKind,
 } from "@/lib/actions-api";
 import { errorMessage } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { useAsync } from "@/lib/use-async";
-import { PlanActionButtons } from "./plan-action-buttons";
-
-const KIND_LABEL: Record<PlanActionKind, string> = { practice: "Practice", review: "Review", reassess: "Retest" };
+import { KIND_LABEL, PlanActionButtons } from "./plan-action-buttons";
 
 export type PendingBucket = "overdue" | "today" | "upcoming";
 
@@ -180,6 +177,7 @@ export function PendingActions({
   className,
   compact = false,
   note = false,
+  summary = false,
 }: {
   studentKey: string;
   panel?: boolean;
@@ -191,9 +189,19 @@ export function PendingActions({
   compact?: boolean;
   /** Show the short test-start explanation once on the Plan page. */
   note?: boolean;
+  /** Reports link to the canonical Study Plan instead of repeating its action list. */
+  summary?: boolean;
 }) {
   const { data, error, loading, reload } = usePlanActions(studentKey, showCompleted);
   const [today] = useState(todayIst);
+
+  if (summary) return (
+    <p id="pending-actions" aria-busy={!data && loading} className={cn("flex flex-wrap items-center gap-x-1 text-sm text-fg-muted", className)}>
+      <span>{error && !data ? "Planned actions unavailable" : data ? `Planned for later: ${plural(data.pending.length, "action")}` : "Loading planned actions…"}</span>
+      <span aria-hidden>·</span>
+      <Link id="more-plan" href={routes.student.plan} className={cn(link, "inline-flex min-h-11 items-center whitespace-nowrap sm:min-h-0")}>Open Study Plan</Link>
+    </p>
+  );
 
   const empty = data !== null && data.pending.length === 0 && data.done.length === 0;
   if (hideWhenEmpty && empty) return null;

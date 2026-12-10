@@ -146,7 +146,8 @@ def test_a_test_is_assigned_to_batches_with_a_date(api):
                             "target": "batch", "student_emails": [],
                             "due_date": "2026-12-20", "delivery_mode": "online", "max_attempts": 1,
                             "duration_min": None, "result_visibility": "after_release", "started": 0,
-                            "submitted": 0, "expired": 0, "printed_sheets": 0}
+                            "submitted": 0, "expired": 0, "printed_sheets": 0,
+                            "eligible": 0, "not_started": []}
     check_interface(first.json(), "AssignmentOut")
     api.post(f"/api/tests/{test_id}/assignments", json={"batch_id": other_id, "due_date": "2026-12-15"})
     duplicate = api.post(f"/api/tests/{test_id}/assignments", json={"batch_id": 1, "due_date": "2026-12-27"})

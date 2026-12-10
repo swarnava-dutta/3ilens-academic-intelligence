@@ -65,7 +65,7 @@ export function QueueRow({
   const completed = s.status === "COMPLETED";
   const released = s.release_status === "RELEASED";
   const answersToConfirm = hasAnswersToConfirm(s);
-  const reportAction = released ? "Open report" : answersToConfirm ? "Open review" : "Release report";
+  const reportAction = released ? "Open report" : answersToConfirm ? "Check answers" : "Release";
   const flagged = review || failed;
 
   const uploaded = formatUploaded(s.created_at, now);
@@ -117,11 +117,6 @@ export function QueueRow({
               {s.student_name}
             </Link>
             {s.is_demo ? <Tag title="Sample row made for the demo; it was not read or graded">Sample</Tag> : null}
-            {completed && released ? (
-              <Tag tone="ok" title="Faculty signed off; the student can see this result">
-                Released
-              </Tag>
-            ) : null}
           </div>
           <div className="mt-0.5 truncate text-xs tabular-nums text-fg-muted" title={studentIdentity}>
             {studentIdentity}
@@ -149,7 +144,7 @@ export function QueueRow({
           <td className={cn(CELL, DESKTOP_CELL)}>
             <div className="flex flex-wrap items-center gap-2">
               {answersToConfirm
-                ? <Tag tone="warn" icon={TriangleAlert} title={confirmTitle} className="shrink-0 whitespace-nowrap">Needs review</Tag>
+                ? <Tag tone="warn" icon={TriangleAlert} title={confirmTitle} className="shrink-0 whitespace-nowrap">Needs your check</Tag>
                 : <SheetStateTag submission={s} />}
               {stage ? (
                 <span className="w-full max-w-[12rem] text-xs text-fg-muted" title={s.current_step}>
@@ -228,8 +223,8 @@ export function QueueRow({
                 Retry
               </button>
             ) : review ? (
-              <Link href={reportHref} className={cn(btn.secondary, "px-2 text-xs max-[700px]:h-11!")} aria-label={`Open review for ${s.student_name}`}>
-                Open review
+              <Link href={reportHref} className={cn(btn.secondary, "px-2 text-xs max-[700px]:h-11!")} aria-label={`Check answers for ${s.student_name}`}>
+                Check answers
               </Link>
             ) : (
               <Link href={reportHref} className={cn(btn.quiet, "px-2 max-[700px]:h-11!")} aria-label={`Details for ${s.student_name}`}>
@@ -244,7 +239,7 @@ export function QueueRow({
         <td colSpan={3} className="px-4 pt-0 pb-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {answersToConfirm
-              ? <Tag tone="warn" icon={TriangleAlert} title={confirmTitle} className="shrink-0 whitespace-nowrap">Needs review</Tag>
+              ? <Tag tone="warn" icon={TriangleAlert} title={confirmTitle} className="shrink-0 whitespace-nowrap">Needs your check</Tag>
               : showStatus ? <SheetStateTag submission={s} /> : null}
             {isVoice ? <Tag icon={Mic} title={voiceText ?? undefined} className="max-w-full">{voiceText}</Tag> : null}
             {completed ? (s.partial_attempt ? <Tag>Incomplete attempt</Tag> : <UrgencyBadge urgency={s.urgency} size="sm" />) : null}

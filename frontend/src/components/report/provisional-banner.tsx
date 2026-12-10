@@ -2,10 +2,10 @@
 
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { Button, Notice } from "@/components/ui";
+import { useOptionalSession } from "@/components/shell/session-context";
 import type { ReleaseInfo, RubricRef, Submission } from "@/lib/types";
 import { palette } from "@/theme";
 import { fmtISTDate } from "./format";
-import { FOLD, openFoldAndScroll } from "./report-events";
 import { useReportView } from "./report-view-mode";
 import { keyIsDraft } from "./use-rubric";
 
@@ -23,17 +23,17 @@ export function ReportSubmissionProvider({ submission, children }: { submission:
 export function releaseText(release: ReleaseInfo, rubric: RubricRef, teacher = false): string {
   if (release.status === "RELEASED") {
     const who = release.reviewed_by ?? (teacher ? "faculty" : "your teacher");
-    return `Reviewed by ${who}${release.reviewed_at ? ` on ${fmtISTDate(release.reviewed_at)}` : ""}.`;
+    return `Released by ${who}${release.reviewed_at ? ` on ${fmtISTDate(release.reviewed_at)}` : ""}.`;
   }
   const draft = keyIsDraft(rubric);
   if (teacher) {
     return draft
-      ? "Provisional: not released to the student yet. Check the marks and the answer key (drafted from the paper), then release them."
-      : "Provisional: not released to the student yet. Check the marks, then release them.";
+      ? "Ready to release. Check the marks and the answer key (drafted from the paper), then release them."
+      : "Ready to release. Check the marks, then release them.";
   }
   return draft
-    ? "Provisional until your teacher releases it: the marks are not reviewed yet and the answer key was drafted from the paper, so marks may change."
-    : "Provisional until your teacher releases it: the marks are not reviewed yet, so they may change.";
+    ? "Awaiting teacher release. Your teacher will check the marks and the answer key drafted from the paper; marks may change."
+    : "Awaiting teacher release. Your teacher will check the marks; they may change.";
 }
 
 /** What "provisional" means for this sheet, in one or two plain sentences. */
@@ -48,9 +48,9 @@ function explanation(rubric: RubricRef, hardToRead: number): string {
 
 /**
  * One-line release notice under the header (the release state is not repeated as a tag): a warn
- * notice with its stripe while provisional, an ok one once reviewed, each with at most one action. In
- * the student view "What this means" opens a short plain explanation in place; in the teacher view
- * "Review and release" goes to the review fold. Phones get a short line.
+ * notice with its stripe while provisional, an ok one once reviewed. In the student view "What this
+ * means" opens a short plain explanation in place; the teacher view is status text only. Phones get a
+ * short line.
  */
 export function ProvisionalNotice({
   release,
@@ -69,15 +69,13 @@ export function ProvisionalNotice({
 }) {
   const released = release.status === "RELEASED";
   const { teacher } = useReportView();
+  const faculty = useOptionalSession()?.role === "faculty";
   const ownPractice = useContext(ReportSubmissionContext)?.origin === "student";
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  // Teachers act from the header's "Check & release"; the notice only states where things are.
   const action =
-    ownPractice || released ? null : teacher ? (
-      <Button size="sm" className="print:hidden" onClick={() => openFoldAndScroll(FOLD.review)}>
-        Review and release
-      </Button>
-    ) : (
+    ownPractice || released || teacher ? null : (
       <Button size="sm" aria-expanded={open} aria-controls={panelId} className="print:hidden" onClick={() => setOpen((v) => !v)}>
         What this means
       </Button>
@@ -94,10 +92,10 @@ export function ProvisionalNotice({
           releaseText(release, rubric, teacher)
         ) : (
           <>
-            <span className="hidden sm:inline">{releaseText(release, rubric, teacher)}</span>
+            <span className="hidden sm:inline">{teacher && !faculty ? "Awaiting faculty release." : hardToRead > 0 && teacher ? "Needs your check. Confirm the hard-to-read answers, then release these marks." : releaseText(release, rubric, teacher)}</span>
             <span className="sm:hidden">
-              <span className="font-semibold">Provisional</span>{" "}
-              {teacher ? "until you release it." : "until your teacher releases it."}
+              <span className="font-semibold">{!teacher ? "Awaiting teacher release" : hardToRead > 0 ? "Needs your check" : "Ready to release"}</span>{" "}
+              {teacher && faculty ? "Use Check & release above." : teacher ? "Awaiting faculty release." : "Your teacher will check these marks."}
             </span>
           </>
         )}

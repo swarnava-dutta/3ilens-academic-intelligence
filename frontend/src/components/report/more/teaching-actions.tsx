@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { ActionPlanTable, ConfusionsCard, InterventionChooser } from "../action-plan";
 import { ExecutiveSummaryCard } from "../executive-summary";
 import { NUDGE_LOOK, SOURCE_LABEL } from "../format";
-import { QRefChip, observedPriorities } from "../immediate-reading";
+import { QRefChip } from "../immediate-reading";
 import { InterventionsPanel } from "../interventions-panel";
 import { DetailTag as Pill } from "../analytics/shared";
 import { DetailPanel as FoldSection } from "../analytics/shared";
@@ -30,16 +30,15 @@ function Nudge({ nudge }: { nudge: TeachingNudge }) {
   );
 }
 
-/** "2 priorities, 3 nudges" for the fold teaser. */
+/** "3 teaching nudges, record an intervention": only what the priorities above do not already say. */
 export function teachingTeaser(result: Result): string {
-  const p = observedPriorities(result).length;
   const n = result.teaching_nudges.length;
   const i = result.interventions.length;
-  return [
-    `${p} ${p === 1 ? "priority" : "priorities"}`,
-    `${n} ${n === 1 ? "nudge" : "nudges"}`,
+  const text = [
+    n ? `${n} teaching ${n === 1 ? "nudge" : "nudges"} for the next class` : null,
     i ? `${i} recorded ${i === 1 ? "intervention" : "interventions"}` : "record an intervention",
-  ].join(", ");
+  ].filter(Boolean).join(", ");
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 /**

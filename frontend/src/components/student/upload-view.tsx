@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { BookOpenCheck, FileText, History, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DocPreview } from "@/components/preview/doc-preview";
@@ -11,15 +12,14 @@ import { MAX_UPLOAD_BYTES, DEFAULT_MAX_PDF_PAGES } from "@/components/workspace/
 import { useSingleIntake } from "@/components/workspace/intake/use-single-intake";
 import { PaperNotice, RubricMatchNotice } from "@/components/workspace/intake/paper-notice";
 import { mismatchHeld } from "@/components/workspace/intake/paper";
-import { Breadcrumbs, Button, Checkbox, ErrorState, Field, FileDropzone, IconButton, Input, PageHeader, Panel, Select, Stepper, focusRing, useToast, type Step } from "@/components/ui";
+import { Breadcrumbs, Button, Checkbox, ErrorState, Field, FileDropzone, IconButton, Input, PageHeader, Panel, Select, Stepper, focusRing, link, tapTarget, useToast, type Step } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { routes } from "@/lib/routes";
 import { saveSelfReport } from "@/lib/sheets-api";
 import type { LanguageHint, RubricContent, SelfReportInput, Submission } from "@/lib/types";
-import { inFlight } from "./format";
-import { SheetsTable } from "./sheets-table";
-import { useHistory, useMe, useSheets } from "./use-student";
-import { EMPTY_SELF_REPORT, PageChecklist, SelfReportedTime, selfReportInput } from "./test-sheet-upload";
+import { LABELS, sheetStage, stageNote, STAGE_LABEL } from "./format";
+import { useMe, useSheets } from "./use-student";
+import { EMPTY_SELF_REPORT, PageTips, SelfReportedTime, selfReportInput } from "./test-sheet-upload";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.docx,application/pdf,image/png,image/jpeg,image/webp";
 const STUDENT_AUDIENCE = { audience: "student" as const };
@@ -41,8 +41,6 @@ export function StudentUploadView() {
   const { toast } = useToast();
   const { health } = useHealth();
   const sheets = useSheets(me);
-  const finished = (sheets.data ?? []).filter((s) => s.status === "COMPLETED").length;
-  const history = useHistory(me, finished);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sent, setSent] = useState<number[]>([]);
   const [year, setYear] = useState("");
@@ -50,7 +48,6 @@ export function StudentUploadView() {
   const [language, setLanguage] = useState<LanguageHint>("en");
   const [paperCode, setPaperCode] = useState("");
   const [time, setTime] = useState(EMPTY_SELF_REPORT);
-  const [checks, setChecks] = useState([false, false, false]);
   const [paperConfirmation, setPaperConfirmation] = useState<{ code: string; key: RubricContent | null } | null>(null);
   const [pendingTime, setPendingTime] = useState<number | null>(null);
   const [savingTime, setSavingTime] = useState(false);
@@ -98,7 +95,6 @@ export function StudentUploadView() {
   function pick(file: File | undefined) {
     if (!file) return;
     setSendError(null);
-    setChecks([false, false, false]);
     setPaperConfirmed(false);
     void sheet.chooseFile(file);
     // After the pick (which names the sheet after its file): the name always comes from the account.
@@ -108,10 +104,10 @@ export function StudentUploadView() {
   async function upload() {
     if (pendingTime !== null || savingTime) return;
     setSendError(null);
-    if (!checks.every(Boolean) || !paperConfirmed) {
-      setSendError("Check every page and confirm the paper code and question count before uploading.");
-      return;
-    }
+    if (!rubric.ready) { setSendError("Check the answer key and choose Use this key first."); return; }
+    if (!sheet.file) { setSendError("Choose your solved answer sheet first."); return; }
+    if (sheet.checking || sheet.inspecting) { setSendError("Wait for the file check to finish, then try again."); return; }
+    if (!paperConfirmed) { setSendError("Confirm that the paper code, question count and marking scheme match this key."); return; }
     if (year && (!/^\d{4}$/.test(year) || Number(year) < 1980 || Number(year) > 2100)) {
       setSendError("Enter a paper year from 1980 to 2100, or leave it blank.");
       return;
@@ -137,7 +133,6 @@ export function StudentUploadView() {
         });
         if (submission) {
           sheets.setData((previous) => [submission, ...(previous ?? []).filter((row) => row.id !== submission.id)]);
-          setChecks([false, false, false]);
           setPaperConfirmed(false);
           if (Object.values(report).some((value) => value !== null && value !== undefined)) {
             setSavingTime(true);
@@ -182,7 +177,7 @@ export function StudentUploadView() {
     } finally { setSavingTime(false); }
   }
 
-  const mine = (sheets.data ?? []).filter((s) => sent.includes(s.id) || inFlight(s));
+  const mine = (sheets.data ?? []).filter((s) => sent.includes(s.id));
   const keyState = rubric.status;
   const steps: Step[] = [
     {
@@ -216,17 +211,26 @@ export function StudentUploadView() {
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader
-        title="Assessment intake"
+        title={LABELS.upload}
         description="Check the paper and key, then submit a solved answer sheet for grading."
-        breadcrumbs={<Breadcrumbs items={[{ label: "Assessments", href: routes.student.tests }, { label: "Assessment intake" }]} />}
+        breadcrumbs={<Breadcrumbs items={[{ label: LABELS.assessments, href: routes.student.tests }, { label: LABELS.upload }]} />}
       />
-      <Stepper steps={steps} label="Assessment intake progress" />
+      <Stepper steps={steps} label="Solved paper upload progress" />
 
-      <Panel icon={FileText} title="Paper details" description="Use the details printed on your paper.">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-          <Field label="Exam">
-            <Select defaultValue="NEET" disabled={busy}><option value="NEET">NEET</option><option value="JEE" disabled>JEE — not available</option></Select>
-          </Field>
+
+
+      <div className="grid gap-4">
+        <Panel
+          icon={BookOpenCheck}
+          title="Question paper or answer key"
+          action={<RubricSourceToggle state={rubric} disabled={busy} />}
+          className="min-w-0"
+        >
+          <details className="mb-4 rounded-control border border-line bg-surface">
+            <summary className={`min-h-11 cursor-pointer px-3 py-3 text-dense font-semibold text-heading ${focusRing}`}>Paper details (optional)</summary>
+            <div className="px-3 pb-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+
           <Field label="Paper year" optional><Input type="number" min={1980} max={2100} value={year} onChange={(event) => setYear(event.target.value)} disabled={busy} /></Field>
           <Field label="Paper code / set" optional><Input maxLength={60} value={paperCode} onChange={(event) => { setPaperCode(event.target.value); setPaperConfirmed(false); }} disabled={busy} /></Field>
           <Field label="Source" optional helper="For example: NTA 2019, coaching mock"><Input maxLength={120} value={source} onChange={(event) => setSource(event.target.value)} disabled={busy} /></Field>
@@ -244,24 +248,20 @@ export function StudentUploadView() {
             </p>
           </details>
         ) : null}
-      </Panel>
-
-      <div className="grid gap-4 xl:grid-cols-2 xl:grid-rows-[auto_1fr] xl:items-start">
-        <Panel
-          icon={BookOpenCheck}
-          title="Question paper or answer key"
-          description="Add one file or both, then check the drafted key."
-          action={<RubricSourceToggle state={rubric} disabled={busy} />}
-          className="min-w-0 xl:col-start-1 xl:row-start-1"
-        >
+            </div>
+          </details>
           <RubricSourceControl {...STUDENT_AUDIENCE} state={rubric} disabled={busy} bare />
         </Panel>
 
+        <div className="min-w-0 empty:hidden"><RubricDraftWorkbench state={rubric} disabled={busy} audience="student" /></div>
+        {!rubric.ready && sendError ? <p role="alert" className="text-dense text-danger">{sendError}</p> : null}
+        {!rubric.ready && pendingTime ? <Button busy={savingTime} onClick={() => void retryTime()}>Save self-reported details for report #{pendingTime}</Button> : null}
+        {rubric.ready ? (
         <Panel
           icon={Upload}
-          title="Upload and check your sheet"
+          title="Answer sheet"
           tone="plan"
-          className="min-w-0 xl:col-start-2 xl:row-span-2 xl:row-start-1"
+          className="min-w-0"
           description={
             <>
               <span className="font-medium text-fg">{user.name}</span> · {user.batchLabel} · from your account
@@ -279,7 +279,7 @@ export function StudentUploadView() {
                     {sheet.checking ? ", checking the file" : sheet.inspection?.pages ? `, ${sheet.inspection.pages} pages` : ""}
                   </p>
                 </div>
-                <IconButton icon={X} label="Remove this file" onClick={() => { sheet.clearFile(); setChecks([false, false, false]); setPaperConfirmed(false); }} disabled={busy} />
+                <IconButton icon={X} label="Remove this file" onClick={() => { sheet.clearFile(); setPaperConfirmed(false); }} disabled={busy} />
               </div>
             ) : (
               <FileDropzone
@@ -300,8 +300,8 @@ export function StudentUploadView() {
             {duplicate ? <p role="status" className="text-dense text-warning">This is the same file as your upload #{duplicate.id}. Check the preview and choose a corrected copy if this was accidental.</p> : null}
             {sheet.file ? (
               <>
-                <PageChecklist checks={checks} onChange={setChecks} disabled={busy} />
-                <Checkbox label="I checked the paper code or set, question count and marking scheme against this key" checked={paperConfirmed} onChange={(event) => setPaperConfirmed(event.target.checked)} disabled={busy || !rubric.ready} description="If it differs, add the matching paper or key on the left." />
+                <PageTips />
+                <Checkbox label="I checked the paper code or set, question count and marking scheme against this key" checked={paperConfirmed} onChange={(event) => setPaperConfirmed(event.target.checked)} disabled={busy || !rubric.ready} description="If it differs, replace the paper or key above." />
               </>
             ) : null}
             <details className="rounded-control border border-line bg-surface">
@@ -310,7 +310,7 @@ export function StudentUploadView() {
                 <SelfReportedTime value={time} onChange={setTime} disabled={busy || savingTime} />
               </div>
             </details>
-            {sheet.fileMessage ? (
+            {sheet.fileMessage && !sheet.pageProblem ? (
               <p role={sheet.fileMessage.tone === "error" ? "alert" : "status"} className={sheet.fileMessage.tone === "error" ? "text-dense text-danger" : "text-dense text-fg-muted"}>
                 {sheet.fileMessage.text}
               </p>
@@ -321,7 +321,7 @@ export function StudentUploadView() {
               </p>
             ) : null}
             {sendError ? (
-              <p role="alert" className="text-dense text-danger">
+              <p id="upload-error" role="alert" className="text-dense text-danger">
                 {sendError}
               </p>
             ) : null}
@@ -330,8 +330,8 @@ export function StudentUploadView() {
               <Button
                 variant="primary"
                 busy={busy}
-                disabled={!!blocked || !sheet.file || sheet.checking || sheet.inspecting || !!sheet.pageProblem || !checks.every(Boolean) || !paperConfirmed || !!pendingTime}
-                aria-describedby={blocked ? "upload-blocked" : undefined}
+                disabled={pendingTime !== null}
+                aria-describedby={sendError ? "upload-error" : undefined}
                 onClick={() => void upload()}
               >
                 {sheet.uploading && sheet.progress > 0 && sheet.progress < 100 ? `Uploading ${sheet.progress}%` : "Upload and grade"}
@@ -346,40 +346,20 @@ export function StudentUploadView() {
             </div>
           </div>
         </Panel>
-        <div className="min-w-0 empty:hidden xl:col-span-2 xl:row-start-3">
-          <RubricDraftWorkbench state={rubric} disabled={busy} audience="student" />
-        </div>
 
-        <Panel
-          id="grading"
-          icon={History}
-          title="Grading and reports"
-          description="Latest sheets first · status updates automatically."
-          className="min-w-0 xl:col-start-1 xl:row-start-2"
-          flush
-        >
-          <SheetsTable
-            sheets={sheets.data ? mine : null}
-            history={history.data ?? []}
-            loading={!sheets.data && sheets.loading}
-            caption="Sheets being graded"
-            error={
-              !sheets.data && sheets.error ? (
-                <ErrorState
-                  what="Could not load your sheets."
-                  onRetry={() => void sheets.reload()}
-                  retrying={sheets.loading}
-                  detail={errorMessage(sheets.error)}
-                />
-              ) : undefined
-            }
-            empty={<p className="text-sm text-fg-muted">Nothing is being graded. Sheets you upload here show their progress in this list.</p>}
-          />
-          <details className="border-t border-line-soft px-3 sm:px-4">
-            <summary className={`min-h-11 cursor-pointer py-3 text-xs font-semibold text-heading ${focusRing}`}>Grading stages</summary>
-            <p className="pb-3 text-xs text-fg-muted">Received · Validating · Needs input · Scoring · Report ready. Open a row to see its report or current progress.</p>
-          </details>
-        </Panel>
+
+        ) : blocked && keyState !== "none" ? <p role="status" className="text-dense text-fg-muted">{blocked}</p> : null}
+        {sent.length ? <Panel id="grading" icon={History} title="Sheets you just sent" description="Status updates automatically." action={<Link href={routes.student.reports} className={`${link} ${tapTarget}`}>Open My Results</Link>}>
+          {!sheets.data && sheets.error ? <ErrorState what="Could not refresh your uploads." onRetry={() => void sheets.reload()} retrying={sheets.loading} detail={errorMessage(sheets.error)} /> : (
+            <>
+              <ul className="divide-y divide-line-soft">
+                {mine.filter((row) => row.status !== "COMPLETED").slice(0, 3).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p></li>)}
+              </ul>
+              {mine.filter((row) => row.status !== "COMPLETED").length > 3 ? <p className="text-dense text-fg-muted">More uploads are in progress. View all in My Results.</p> : null}
+              {mine.length && mine.every((row) => row.status === "COMPLETED") ? <p role="status" className="text-dense text-fg-muted">Grading is complete. Your reports are in My Results.</p> : null}
+            </>
+          )}
+        </Panel> : null}
       </div>
     </div>
   );

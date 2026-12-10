@@ -120,6 +120,8 @@ export function errorStatus(err: unknown): number | null {
 /** Dashboard filters shared by /students, /cohort and the queue (URL search params). */
 export interface DashboardQuery {
   batch_id?: number | null;
+  branchId?: number | null;
+  branch_id?: number | null;
   rubric_id?: number | null;
   urgency?: Urgency | null;
   topic?: string | null;
@@ -131,9 +133,10 @@ type QueryValue = string | number | boolean | null | undefined;
 function queryParams(query?: Record<string, QueryValue> | DashboardQuery): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(query ?? {})) {
+    if (key === "branch_id" && query?.branchId != null) continue;
     if (value === null || value === undefined) continue;
     const text = String(value).trim();
-    if (text) out[key] = text;
+    if (text) out[key === "branchId" ? "branch_id" : key] = text;
   }
   return out;
 }
@@ -300,12 +303,15 @@ export async function getCohort(filters?: DashboardQuery): Promise<Cohort> {
 /** Scope of the cohort page: one test (any key version id) of one batch, or each student's latest test. */
 export interface CohortViewQuery {
   batch_id?: number | null;
+  branch_id?: number | null;
+  branchId?: number | null;
   /** Any version id of the test; null = each student's latest test. */
   test_id?: number | null;
 }
 
 function cohortViewParams(query?: CohortViewQuery) {
-  return { batch_id: query?.batch_id, test_id: query?.test_id, per_student: true };
+  return { batch_id: query?.batch_id, branch_id: query?.branchId ?? query?.branch_id,
+    test_id: query?.test_id, per_student: true };
 }
 
 /** GET /api/cohort?per_student=true: one row per student plus the cohort page fields. */
@@ -500,6 +506,7 @@ export function reportPdfUrl(id: number, version?: number): string {
 function outputFilters(filters?: DashboardQuery) {
   return {
     batch_id: filters?.batch_id,
+    branch_id: filters?.branchId ?? filters?.branch_id,
     rubric_id: filters?.rubric_id,
     urgency: filters?.urgency,
     topic: filters?.topic,
@@ -532,6 +539,8 @@ export function downloadUrl(relativePath: string): string {
  * urgency / topic narrow the rows only; summary and topics always describe the scope. */
 interface RosterQuery {
   batch_id?: number | null;
+  branchId?: number | null;
+  branch_id?: number | null;
   rubric_id?: number | null;
   demo?: boolean | null;
   urgency?: Urgency | null;
@@ -596,6 +605,8 @@ export async function createIntervention(input: InterventionInput): Promise<Inte
 /** Newest first. */
 export async function getInterventions(filters?: {
   batch_id?: number | null;
+  branchId?: number | null;
+  branch_id?: number | null;
   student_ref?: string | null;
   submission_id?: number | null;
   institution_id?: number | null;
@@ -609,6 +620,8 @@ export async function deleteIntervention(id: number): Promise<void> {
 
 export async function getInterventionEffectiveness(filters?: {
   batch_id?: number | null;
+  branchId?: number | null;
+  branch_id?: number | null;
   institution_id?: number | null;
 }): Promise<InterventionEffectiveness> {
   return (
@@ -622,15 +635,21 @@ export async function runWhatIf(input: WhatIfInput): Promise<WhatIfResult> {
 
 export async function getWhatIfOptions(filters?: {
   batch_id?: number | null;
+  branchId?: number | null;
+  branch_id?: number | null;
   institution_id?: number | null;
 }): Promise<WhatIfOptions> {
   return (await api.get<WhatIfOptions>("/api/whatif/options", { params: queryParams(filters) })).data;
 }
 
 // --- Owner dashboard (FR-5.9) - no login in this PoC ------------------------ //
-export async function getOwnerDashboard(institutionId?: number | null): Promise<OwnerDashboard> {
+export async function getOwnerDashboard(
+  institutionId?: number | null, options?: { branchId?: number | null },
+): Promise<OwnerDashboard> {
   return (
-    await api.get<OwnerDashboard>("/api/owner/dashboard", { params: queryParams({ institution_id: institutionId }) })
+    await api.get<OwnerDashboard>("/api/owner/dashboard", {
+      params: queryParams({ institution_id: institutionId, branch_id: options?.branchId }),
+    })
   ).data;
 }
 

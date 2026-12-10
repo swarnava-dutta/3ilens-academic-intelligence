@@ -11,12 +11,12 @@ import type { StaffBase } from "@/lib/staff-routes";
 export function ShellSkeleton({ base }: { base?: StaffBase } = {}) {
   return (
     <>
-      <div data-surface="ink" aria-hidden className="fixed inset-y-0 left-0 z-40 hidden w-[clamp(190px,14.6vw,242px)] bg-rail lg:block print:hidden">
+      <div data-surface="ink" aria-hidden className="fixed inset-y-0 left-0 z-40 hidden w-[clamp(230px,17vw,260px)] bg-rail lg:block print:hidden">
         <div className="flex h-full min-h-0 flex-col px-[11px] pt-3 pb-[22px]">
-          <div className="mb-6 flex shrink-0 items-center px-1">
+          <div className="mb-4 flex shrink-0 items-center px-1">
             <Brand href={base} size="md" />
           </div>
-          <div className="mb-6 flex shrink-0 items-center gap-2.5 rounded-panel border border-profile-border bg-white/5 px-2.5 py-[13px]">
+          <div className="mb-3 flex shrink-0 items-center gap-2 rounded-panel border border-profile-border bg-white/5 px-2 py-2">
             <span className="size-[46px] shrink-0 rounded-full border-2 border-accent-50 bg-avatar" />
             <div className="grid flex-1 gap-2">
               <span className="h-4 w-24 rounded-control bg-white/15" />
@@ -24,28 +24,27 @@ export function ShellSkeleton({ base }: { base?: StaffBase } = {}) {
             </div>
           </div>
           <div className="mb-6 -mx-1.5 min-h-0 flex-1 overflow-hidden p-1.5">
-            {Array.from({ length: 6 }, (_, i) => (
-              <div key={i} className="flex min-h-12 items-center gap-[15px] border-b border-white/12 px-3.5 py-[13px]">
+            {Array.from({ length: base === "/institute" ? 9 : 5 }, (_, i) => (
+              <div key={i} className="flex min-h-10 items-center gap-2 border-b border-white/12 px-2.5 py-2">
                 <span className="size-[22px] rounded-control bg-white/10" />
                 <span className="h-3 w-28 rounded-control bg-white/10" />
               </div>
             ))}
           </div>
-          <div className="mt-auto grid shrink-0 gap-[9px] rounded-panel border border-target-border bg-white/4 p-3.5">
+          {!base ? <div className="mt-auto grid shrink-0 gap-[9px] rounded-panel border border-target-border bg-white/4 p-3.5">
             <span className="h-4 w-36 rounded-control bg-white/15" />
             <span className="h-3 w-28 rounded-control bg-white/10" />
             <span className="h-3 w-20 rounded-control bg-white/10" />
-            <p className="text-xs text-pretty text-secondary-muted">Proof of concept: demo <span className="whitespace-nowrap">sign-in</span>, local data, WhatsApp delivery simulated.</p>
-          </div>
+          </div> : null}
         </div>
       </div>
       <div data-surface="ink" aria-hidden className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-rail px-3 text-white lg:hidden print:hidden">
         <Brand href={base} size="sm" />
-        <span className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-control border border-white/30 bg-white/8 px-2.5 text-sm font-semibold">
+        {base ? <span className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-control border border-white/30 bg-white/8 px-2.5 text-sm font-semibold">
           <Menu className="size-5" strokeWidth={1.75} />Menu
-        </span>
+        </span> : <span className="size-11 shrink-0 rounded-full border border-white/30 bg-white/8" />}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col bg-app lg:pl-[var(--shell-left)] print:pl-0">
+      <div className="flex min-w-0 flex-1 flex-col bg-app lg:pl-[clamp(230px,17vw,260px)] print:pl-0">
         <div className="mx-auto w-full max-w-app flex-1 px-gutter py-3">
           <div aria-hidden className="mb-[18px] flex min-h-[54px] items-center justify-between gap-3 max-[700px]:flex-col max-[700px]:items-stretch">
             <div className="grid gap-2">

@@ -5,19 +5,23 @@
 # - the backend keeps its own SQLite database in the `db` volume. On the very first start it imports a
 #   copy of backend/3ilens.db from this folder (read-only), so the local database is never changed;
 # - uploads/ and artifacts/ are shared with this folder.
-# Secrets come from .env (start.bat creates it from .env.example and adds the two container secrets).
+# Settings come from .env; the two container secrets from .env.docker (start.bat creates both).
 
 name: 3ilens
 
 services:
   backend:
+    container_name: backend
     build:
       context: ./backend
       dockerfile: ../docker/backend.Dockerfile
       additional_contexts:
         docker: ./docker
+        scripts: ./scripts
     image: 3ilens-backend:latest
-    env_file: .env
+    env_file:
+      - .env
+      - .env.docker
     environment:
       DATABASE_URL: sqlite:////data/3ilens.db
       HOST_REPO_ROOT: ${HOST_REPO_ROOT:-}
@@ -32,17 +36,18 @@ services:
     restart: unless-stopped
 
   frontend:
+    container_name: frontend
     build:
       context: ./frontend
       dockerfile: ../docker/frontend.Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
     image: 3ilens-frontend:latest
+    # INTERNAL_API_TOKEN and SESSION_SECRET come from .env.docker (container-only; start.bat creates it).
+    env_file: .env.docker
     environment:
       # Server-side calls (route handlers, the session gate) reach the backend over the compose network.
       API_INTERNAL_URL: http://backend:8000
-      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN must be set in .env (start.bat adds it)}
-      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET must be set in .env (start.bat adds it)}
     ports:
       - "3000:3000"
     restart: unless-stopped

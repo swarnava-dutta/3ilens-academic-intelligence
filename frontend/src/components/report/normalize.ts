@@ -237,6 +237,9 @@ function normalizeBatch(raw: unknown, fallbackId: number): Batch {
     strategy_mode:
       mode === "broad" || mode === "focused" || mode === "revision" || mode === "consolidation" ? mode : null,
     faculty_lead: strOrNull(b?.faculty_lead),
+    branch_id: numOrNull(b?.branch_id),
+    branch_name: strOrNull(b?.branch_name),
+    faculty_id: numOrNull(b?.faculty_id),
   };
 }
 

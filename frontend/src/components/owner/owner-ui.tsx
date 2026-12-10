@@ -227,5 +227,15 @@ export function dayText(iso: string | null | undefined): string {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }).replace(" ", "\u00a0");
 }
 
+/** "Today", "Yesterday", "3 days ago", then the day ("27 Nov") once a week has passed. */
+export function agoText(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const midnight = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(new Date()) - midnight(d)) / 86_400_000);
+  return days < 1 ? "Today" : days === 1 ? "Yesterday" : days < RELATIVE_DAYS ? `${days} days ago` : dayText(iso);
+}
+
 /** Link classes shared by the owner tables (the shared accent link). */
 export const linkCls = link;

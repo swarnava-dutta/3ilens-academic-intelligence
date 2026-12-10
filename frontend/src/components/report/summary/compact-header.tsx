@@ -1,9 +1,10 @@
 "use client";
 
-import { Ellipsis, FileDown, MessageCircle, Pencil, Printer } from "lucide-react";
+import { ClipboardCheck, Ellipsis, FileDown, MessageCircle, Pencil, Printer } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage, renameSubmission, reportPdfUrl } from "@/lib/api";
-import { setMyShare } from "@/lib/me-api";
+import { myReportPdfUrl, setMyShare } from "@/lib/me-api";
+import { useOptionalSession } from "@/components/shell/session-context";
 import type { Result } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { fmtISTDate, studentName } from "../format";
@@ -11,15 +12,16 @@ import { Checkbox, PageHeader, Tag, btn, field } from "@/components/ui";
 import { useReportView, ViewSwitch } from "../report-view-mode";
 import { Menu, type MenuItem } from "./menu";
 import { linkButton } from "./tokens";
+import { FOLD, openFoldAndScroll } from "../report-events";
 
 const primaryButton = btn.primary;
 const secondaryButton = btn.secondary;
 
-export function PracticeSharing({ submission }: { submission: Result["submission"] }) {
+/** The student's own practice report: a Private / Shared switch with its one-line state. */
+function PracticeSharing({ submission }: { submission: Result["submission"] }) {
   const [shared, setShared] = useState(submission.shared_with_institute);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const helpId = useId();
   async function update(next: boolean) {
     setSaving(true);
     setError(null);
@@ -33,14 +35,10 @@ export function PracticeSharing({ submission }: { submission: Result["submission
     }
   }
   return (
-    <div className="mt-3 space-y-1 print:hidden">
-      <Checkbox role="switch" checked={shared} disabled={saving} aria-describedby={helpId}
-        onChange={(e) => void update(e.target.checked)} label="Share with my institute" />
-      <p id={helpId} className="text-xs text-fg-muted">
-        {shared ? "Shared with your institute. Your teacher can see this practice report."
-          : "Private: only you can see this practice report. Share it so your teacher can see it too."}
-      </p>
-      {saving ? <p role="status" className="text-xs text-fg-muted">Saving sharing preference...</p> : null}
+    <div className="min-w-0 max-w-72">
+      <Checkbox role="switch" checked={shared} disabled={saving} onChange={(e) => void update(e.target.checked)}
+        label="Share with my institute"
+        description={saving ? "Saving…" : shared ? "Shared: your teacher can see this report." : "Private: only you can see this report."} />
       {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
     </div>
   );
@@ -162,7 +160,8 @@ function reportSubtitle(result: Result, countdown: boolean): string {
 /**
  * Students see the test title, date and exam countdown. Staff see the student's name, batch and
  * test, with the view switch and rename control. The menu retains print and staff sharing actions;
- * students download and manage practice sharing in the Download & Share panel.
+ * students get Download PDF and Print directly in the header, and on their own practice the
+ * Private / Shared switch. "Check & release" is the one release action on the page.
  */
 export function CompactHeader({
   result,
@@ -181,8 +180,12 @@ export function CompactHeader({
 }) {
   const { submission } = result;
   const { teacher, area } = useReportView();
+  const faculty = useOptionalSession()?.role === "faculty";
   const name = studentName(submission);
-  const archived = version !== undefined;
+  const archived = version !== undefined || result.superseded === true;
+  const needsRelease = faculty && teacher && !archived && result.release.status !== "RELEASED" && submission.origin !== "student";
+  const practiceSharing = area === "student" && submission.origin === "student" && !archived;
+  const pdfHref = area === "student" ? myReportPdfUrl(submission.id) : reportPdfUrl(submission.id);
   // Sharing with a parent is a staff step; a student's own report only prints.
   const items: MenuItem[] = [
     ...(archived || area === "student"
@@ -241,15 +244,26 @@ export function CompactHeader({
       }
       controls={<ViewSwitch className="print:hidden" />}
       primary={
-        <div className="flex shrink-0 flex-wrap items-center gap-2 print:hidden">
-          {archived || area === "student" ? null : (
-            <a href={reportPdfUrl(submission.id)} className={primaryButton}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0 print:hidden">
+          {practiceSharing ? <PracticeSharing key={submission.id} submission={submission} /> : null}
+          {needsRelease ? (
+            <button type="button" className={cn(primaryButton, "min-h-11 sm:min-h-9")} onClick={() => openFoldAndScroll(FOLD.review)}>
+              <ClipboardCheck className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+              Check &amp; release
+            </button>
+          ) : null}
+          {archived ? null : (
+            <a href={pdfHref} className={cn(needsRelease ? secondaryButton : primaryButton, "min-h-11 sm:min-h-9")}>
               <FileDown className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
-              <span className="sm:hidden">PDF</span>
-              <span className="hidden sm:inline">Download PDF</span>
+              Download PDF
             </a>
           )}
-          <Menu
+          {area === "student" || items.length === 1 ? (
+            <button type="button" className={cn(secondaryButton, "min-h-11 sm:min-h-9")} onClick={() => window.print()}>
+              <Printer className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
+              Print
+            </button>
+          ) : <Menu
             label="More actions"
             button={
               <>
@@ -258,7 +272,7 @@ export function CompactHeader({
               </>
             }
             items={items}
-          />
+          />}
         </div>
       }
       className="[&_h1]:max-w-[40ch] [&_h1]:text-balance"

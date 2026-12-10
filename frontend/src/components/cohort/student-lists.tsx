@@ -50,8 +50,8 @@ export function RankingCard({ ranking, mixed }: { ranking: RankingRow[]; mixed: 
     <Panel icon={Users} titleId="cohort-ranking-title" title="Class Ranking"
       description={mixed ? "Observed percentage · Different papers" : `${plural(rows.length, "completed student")} · Observed score`}
       action={rows.length > EDGE ? <div className="flex flex-wrap gap-2">
-        <button type="button" aria-expanded={showAll} onClick={() => { setEdgeOnly(false); setShowAll((v) => !v); }} className={TOGGLE}>{showAll ? "Show Top 5" : "View All"}</button>
-        {rows.length > EDGE * 2 ? <button type="button" aria-pressed={edgeOnly} onClick={() => { setShowAll(false); setEdgeOnly((v) => !v); }} className={TOGGLE}>{edgeOnly ? "Show Top 5" : "Top & Bottom"}</button> : null}
+        <button type="button" aria-expanded={showAll} onClick={() => { setEdgeOnly(false); setShowAll((v) => !v); }} className={TOGGLE}>{showAll ? "Show fewer" : "View all"}</button>
+        {rows.length > EDGE * 2 ? <button type="button" aria-pressed={edgeOnly} onClick={() => { setShowAll(false); setEdgeOnly((v) => !v); }} className={TOGGLE}>{edgeOnly ? "Show top 5" : "Top & bottom"}</button> : null}
       </div> : null}>
 
       {mixed ? <Notice className="mb-3">Different papers vary in difficulty · Percentages describe graded evidence in this scope.</Notice> : null}
@@ -111,7 +111,7 @@ export function AtRiskCard({ rows }: { rows: AtRiskRow[] }) {
   return (
     <Panel icon={TriangleAlert} titleId="cohort-atrisk-title" title="At-risk Students"
       description={list.length ? `${plural(list.length, "student")} · Below 55% or several weak topics` : "Nobody is at risk in this view"}
-      action={list.length > EDGE ? <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className={TOGGLE}>{showAll ? "Show Top 5" : "View All"}</button> : null}>
+      action={list.length > EDGE ? <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className={TOGGLE}>{showAll ? "Show fewer" : "View all"}</button> : null}>
 
       {list.length === 0 ? (
         <p className="text-sm text-fg-muted">No student meets the at-risk rule here.</p>

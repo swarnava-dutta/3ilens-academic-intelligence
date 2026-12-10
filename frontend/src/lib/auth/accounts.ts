@@ -1,6 +1,6 @@
 import "server-only";
 
-import { verifySessionToken } from "./token";
+import { studentRefFor, verifySessionToken } from "./token";
 import type { AuthIdentity, AuthSession, DemoAccount } from "./types";
 
 const common = {
@@ -15,7 +15,12 @@ const common = {
  * /api/health on 9 December 2026): institution 1 (its placeholder name stays hidden), batch 1 "NEET-A"
  * with its lead "Dr. A. Rao (demo)", and the student "AIPMT 2016 sample student" (report 3). Batch 1
  * holds every graded sheet, so each account opens on real data.
+ *
+ * The Docker release starts from an empty database that scripts/seed_demo_institute.py fills with synthetic
+ * students, batch 1 included. DEMO_STUDENT_NAME (for example "Aditi Demo 01") signs the student account in as
+ * one of them instead.
  */
+const releaseStudent = process.env.DEMO_STUDENT_NAME?.trim() || null;
 export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   {
     ...common,
@@ -23,12 +28,12 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
     email: "student@3ilens.test",
     password: "demo-student",
     role: "student",
-    name: "AIPMT 2016 sample student",
+    name: releaseStudent ?? "AIPMT 2016 sample student",
     roleLabel: "Student",
     batchId: 1,
     batchLabel: "NEET-A",
-    studentKey: "aipmt-2016-sample-student",
-    demo: false,
+    studentKey: releaseStudent ? studentRefFor(releaseStudent) : "aipmt-2016-sample-student",
+    demo: releaseStudent !== null,
     home: "/student",
   },
   {

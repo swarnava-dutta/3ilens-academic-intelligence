@@ -24,6 +24,7 @@ from visibility import is_staff_visible, staff_visible_clause
 from analytics import norm as _norm, num as _num
 from config import get_settings
 from database import (
+    Batch,
     Institution,
     InterventionRecord,
     StudentSubmission,
@@ -102,6 +103,7 @@ def build_record(
     hours: float | None = None,
     compliance: float | None = None,
     note: str | None = None,
+    due_date: str | None = None,
     now: datetime | None = None,
 ) -> InterventionRecord:
     """A new (unsaved) InterventionRecord against a completed submission, with the baseline mastery
@@ -142,6 +144,7 @@ def build_record(
         baseline_mastery=round(mastery, 1),
         predicted_gain_pct=whatif.predicted_gain_pct(mastery, hours, h),
         note=note,
+        due_date=due_date,
         is_demo=bool(sub.is_demo),
         created_at=now,
     )
@@ -155,6 +158,7 @@ def record(db: Session, body: Any) -> InterventionRecord:
     row = build_record(
         sub, topic=body.topic, kind=body.kind, action=body.action, applied_by=body.applied_by,
         source=body.source, applied_at=body.applied_at, hours=body.hours, compliance=body.compliance, note=body.note,
+        due_date=body.due_date.isoformat() if body.due_date is not None else None,
     )
     db.add(row)
     db.commit()
@@ -173,7 +177,7 @@ def delete(db: Session, intervention_id: int) -> None:
 # --------------------------------------------------------------------------- #
 # Follow-up
 # --------------------------------------------------------------------------- #
-def follow_up(db: Session, rec: InterventionRecord) -> tuple[str, dict[str, Any] | None]:
+def follow_up(db: Session, rec: InterventionRecord, *, branch_id: int | None = None) -> tuple[str, dict[str, Any] | None]:
     """(outcome_status, InterventionOutcome | None) from the earliest later completed test that
     covers the topic."""
     baseline_sub = db.get(StudentSubmission, rec.submission_id)
@@ -188,10 +192,10 @@ def follow_up(db: Session, rec: InterventionRecord) -> tuple[str, dict[str, Any]
         )
         .order_by(StudentSubmission.created_at, StudentSubmission.id)
     ).all()
-    return _follow_up(rec, baseline_sub, later, sittings.Families(db))
+    return _follow_up(rec, baseline_sub, later, sittings.Families(db), branch_id=branch_id)
 
 
-def follow_ups(db: Session, records: list[InterventionRecord]) -> list[tuple[str, dict[str, Any] | None]]:
+def follow_ups(db: Session, records: list[InterventionRecord], *, branch_id: int | None = None) -> list[tuple[str, dict[str, Any] | None]]:
     """follow_up for each record (same order) with two queries in all: the baselines, and every
     completed sheet of the records' students (results and rubrics loaded with them)."""
     if not records:
@@ -221,7 +225,7 @@ def follow_ups(db: Session, records: list[InterventionRecord]) -> list[tuple[str
             s for s in sheets.get(rec.student_ref, [])
             if rec.applied_at is not None and s.created_at is not None
             and _aware(s.created_at) > _aware(rec.applied_at) and s.id != rec.submission_id
-        ], families)
+        ], families, branch_id=branch_id)
         for rec in records
     ]
 
@@ -229,10 +233,13 @@ def follow_ups(db: Session, records: list[InterventionRecord]) -> list[tuple[str
 def _follow_up(
     rec: InterventionRecord, baseline_sub: StudentSubmission | None, later: list[StudentSubmission],
     families: sittings.Families | None = None,
+    *, branch_id: int | None = None,
 ) -> tuple[str, dict[str, Any] | None]:
     """follow_up from the baseline sheet and the student's later completed sheets (oldest first)."""
     if baseline_sub is None or not sittings.is_institute_complete(baseline_sub):
         return "pending", None
+    if branch_id is not None:
+        later = [s for s in later if s.batch is not None and s.batch.branch_id == branch_id]
     baseline_entry = (
         find_topic(baseline_sub.result.topic_mastery, rec.topic)
         if baseline_sub is not None and baseline_sub.result is not None else None
@@ -290,6 +297,10 @@ def record_out(db: Session, row: InterventionRecord, followed: tuple[str, dict[s
         "baseline_mastery": row.baseline_mastery,
         "predicted_gain_pct": row.predicted_gain_pct,
         "note": row.note,
+        "due_date": row.due_date,
+        "status": row.status or "assigned",
+        "decision_note": row.decision_note,
+        "retest_test_id": row.retest_test_id,
         "is_demo": bool(row.is_demo),
         "created_at": row.created_at,
         "outcome_status": status,
@@ -305,12 +316,18 @@ def _records(
     submission_id: int | None = None,
     institution_id: int | None = None,
     limit: int | None = None,
+    batch_ids: list[int] | None = None,
+    branch_id: int | None = None,
 ) -> list[InterventionRecord]:
     query = select(InterventionRecord).join(
         StudentSubmission, StudentSubmission.id == InterventionRecord.submission_id
     ).where(staff_visible_clause())
     if batch_id is not None:
         query = query.where(InterventionRecord.batch_id == batch_id)
+    if batch_ids is not None:
+        query = query.where(InterventionRecord.batch_id.in_(batch_ids))
+    if branch_id is not None:
+        query = query.join(Batch, InterventionRecord.batch_id == Batch.id).where(Batch.branch_id == branch_id)
     if student_ref is not None:
         query = query.where(InterventionRecord.student_ref == student_ref)
     if submission_id is not None:
@@ -331,11 +348,12 @@ def records_out(
     submission_id: int | None = None,
     institution_id: int | None = None,
     limit: int | None = None,
+    branch_id: int | None = None,
 ) -> list[dict[str, Any]]:
     """InterventionRecord dicts, newest applied_at first."""
     rows = _records(db, batch_id=batch_id, student_ref=student_ref, submission_id=submission_id,
-                    institution_id=institution_id, limit=limit)
-    return [record_out(db, row, f) for row, f in zip(rows, follow_ups(db, rows))]
+                    institution_id=institution_id, limit=limit, branch_id=branch_id)
+    return [record_out(db, row, f) for row, f in zip(rows, follow_ups(db, rows, branch_id=branch_id))]
 
 
 def result_extras(db: Any, *, sub: Any, result: Any) -> dict[str, Any]:
@@ -441,14 +459,15 @@ def _empty(institution_id: int | None, batch_id: int | None) -> dict[str, Any]:
     }
 
 
-def effectiveness(db: Any, *, institution_id: int | None = None, batch_id: int | None = None) -> dict[str, Any]:
+def effectiveness(db: Any, *, institution_id: int | None = None, batch_id: int | None = None,
+                  batch_ids: list[int] | None = None, branch_id: int | None = None) -> dict[str, Any]:
     """An InterventionEffectiveness over the records in scope (observational)."""
     if db is None:
         return _empty(institution_id, batch_id)
-    rows = _records(db, batch_id=batch_id, institution_id=institution_id)
+    rows = _records(db, batch_id=batch_id, institution_id=institution_id, batch_ids=batch_ids, branch_id=branch_id)
     if not rows:
         return _empty(institution_id, batch_id)
-    followed = [(row, *f) for row, f in zip(rows, follow_ups(db, rows))]
+    followed = [(row, *f) for row, f in zip(rows, follow_ups(db, rows, branch_id=branch_id))]
     measured = [(row, o) for row, status, o in followed if status in MEASURED and o is not None]
     control_map = _control_changes(db, measured, rows)
     treated = _mean([o["mastery_change"] for _, o in measured])

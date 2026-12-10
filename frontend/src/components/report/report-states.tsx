@@ -13,13 +13,13 @@ import { cn } from "@/lib/utils";
 import type { ReportArea } from "./report-view-mode";
 
 /** The list each area's reports live in, as the rail names it. */
-const LIST_LABEL: Record<ReportArea, string> = { student: "My Results", institute: "Review & release" };
+const LIST_LABEL: Record<ReportArea, string> = { student: "My Results", institute: "Intake & review" };
 
 export function ReportBreadcrumbs({ area = "institute", title = "Report" }: { area?: ReportArea; title?: string }) {
   const staff = useStaffRoutes();
   return (
     <div className="min-w-0 print:hidden">
-      <Breadcrumbs items={[{ label: LIST_LABEL[area], href: area === "student" ? routes.student.reports : staff.reports }, { label: title?.trim() || "Report" }]} />
+      <Breadcrumbs items={[{ label: LIST_LABEL[area], href: area === "student" ? routes.student.reports : `${staff.intake()}#queue` }, { label: title?.trim() || "Report" }]} />
     </div>
   );
 }
@@ -85,17 +85,14 @@ export function ReportNotFound({ id, area = "institute" }: { id?: string; area?:
             "This report link is not valid."
           )
         }
-        body="It may have been removed, or the link may be wrong. Find it in Review & release or Students, or upload the sheet on Intake & review."
+        body="It may have been removed, or the link may be wrong. Find it in Intake & review or Students."
         action={
           <>
-            <Link href={staff.reports} className={btn.primary}>
-              Go to Review &amp; release
+            <Link href={`${staff.intake()}#queue`} className={btn.primary}>
+              Go to Intake &amp; review
             </Link>
             <Link href={staff.students()} className={btn.secondary}>
               Go to Students
-            </Link>
-            <Link href={staff.intake()} className={btn.secondary}>
-              Go to Intake
             </Link>
           </>
         }

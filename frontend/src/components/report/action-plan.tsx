@@ -182,7 +182,7 @@ export function ActionPlanTable({ result }: { result: Result }) {
     <FoldSection
       id="action-plan-table"
       title="Teacher actions by priority"
-      description="Teacher action and a measurable retest per priority. Provisional until teacher review."
+      description="Teacher action and a measurable retest per priority. Check with your teacher before starting."
     >
       {priorities.length === 0 ? (
         <p className="text-sm text-fg-muted">

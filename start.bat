@@ -7,15 +7,14 @@ rem
 rem  Double-click this file. It will:
 rem    1. install Docker Desktop if it is missing (winget), or start it if it
 rem       is installed but not running
-rem    2. create .env from .env.example if it is missing, and add the two
-rem       container secrets once (random values, never shown)
-rem    3. stop any local (non-Docker) 3iLens servers from start-local.bat
+rem    2. create a minimal .env if it is missing, and the two container
+rem       secrets in .env.docker once (random values, never shown)
 rem    4. build the images only when the code changed since the last build
 rem       (first run: a few minutes; later starts: seconds)
 rem    5. start the backend and frontend containers in parallel, wait until
 rem       both answer, and open http://localhost:3000
 rem
-rem  Stop: stop.bat.   Run without Docker: start-local.bat / stop-local.bat.
+rem  Stop: stop.bat.
 rem  Switches (set before running): THREEILENS_NO_BROWSER=1, THREEILENS_NO_PAUSE=1,
 rem  THREEILENS_REBUILD=1 (force a rebuild of both images).
 rem ===========================================================================

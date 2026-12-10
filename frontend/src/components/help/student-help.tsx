@@ -132,6 +132,19 @@ const SECTIONS: HelpSection[] = [
     ),
   },
   {
+    id: "demo-account",
+    title: "Demo account & preferences",
+    icon: CircleHelp,
+    children: <>
+      <Points>
+        <li>Account details are fixed. Name, exam, exam year, password recovery and mobile verification cannot be changed here.</li>
+        <li>Reminders appear in the app on your dashboard and study plan. Email, SMS, WhatsApp reminders and parent accounts are available in the MVP.</li>
+        <li>The interface is in English and follows your device’s reduce-motion setting.</li>
+        <li>Payments, receipts, data-copy requests and deletion requests are available in the MVP.</li>
+      </Points>
+    </>,
+  },
+  {
     id: "questions",
     title: "Questions",
     icon: CircleHelp,

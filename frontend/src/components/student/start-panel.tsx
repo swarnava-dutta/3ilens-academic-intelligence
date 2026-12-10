@@ -1,6 +1,7 @@
 import { ClipboardList, FileUp, Rocket } from "lucide-react";
 import { LinkButton, Panel } from "@/components/ui";
 import { routes } from "@/lib/routes";
+import { LABELS } from "./format";
 
 /**
  * The two ways to add evidence (journey S17-S19): upload a paper already solved, or generate a test
@@ -8,21 +9,22 @@ import { routes } from "@/lib/routes";
  * is the fastest first assessment); afterwards a new test does.
  */
 export function StartPanel({ firstUse, className }: { firstUse: boolean; className?: string }) {
+  if (!firstUse) return null;
   const paths = [
     {
       key: "upload",
-      title: "Upload a solved paper",
+      title: LABELS.upload,
       body: "Add a solved sheet and its key for a score and preparation priorities.",
       href: routes.student.upload,
-      label: "Upload a paper",
+      label: LABELS.upload,
       Icon: FileUp,
     },
     {
       key: "generate",
-      title: "Generate a test",
+      title: LABELS.newTest,
       body: "Choose a NEET mock or chapter practice. Take it online or print a PDF.",
       href: routes.student.newTest,
-      label: "Generate a test",
+      label: LABELS.newTest,
       Icon: ClipboardList,
     },
   ];
@@ -49,7 +51,7 @@ export function StartPanel({ firstUse, className }: { firstUse: boolean; classNa
                 <span className="max-w-[27ch] min-w-0 text-balance">{title}</span>
               </h4>
               <p className="line-clamp-2 text-dense leading-normal text-fg-muted" title={body}>{body}</p>
-              <LinkButton href={href} variant={i === 0 ? "primary" : "secondary"} icon={<Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />} className="mt-auto max-w-full self-start">
+              <LinkButton href={href} variant="secondary" icon={<Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />} className="mt-auto max-w-full self-start">
                 {label}
               </LinkButton>
             </li>

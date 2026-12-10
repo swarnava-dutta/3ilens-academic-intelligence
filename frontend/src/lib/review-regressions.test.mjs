@@ -59,6 +59,7 @@ function hooks() {
       useRef(initial) { return values[next(() => ({ current: initial }))]; },
       useEffect(effect) { effects.push(effect); },
       useCallback(callback) { return callback; }, useMemo(factory) { return factory(); }, useId() { return "test-id"; },
+      useSyncExternalStore(_subscribe, _snapshot, serverSnapshot) { return serverSnapshot(); },
     },
     run(callback) { cursor = 0; effects.length = 0; return callback(); },
     effects,
@@ -255,11 +256,18 @@ test("F08_loaded_assignment_remounts_form_with_existing_rules", () => {
   const runtime = hooks();
   const load = loader({ react: runtime.react, "@/components/ui": ui, "@/lib/use-async": { useAsync: () => idle([{ id: 7, name: "Batch" }]) }, "@/lib/api": {} });
   const { AssignPanel } = load("components/tests/assign-panel.tsx");
-  const render = (data) => runtime.run(() => AssignPanel({ test: { id: 12, status: "approved", duration_min: 60 }, state: idle(data), onAssigned() {}, onToast() {} }));
+  const render = (data) => runtime.run(() => AssignPanel({ test: { id: 12, status: "approved", duration_min: 60 }, ownBatch: 7, state: idle(data), onAssigned() {}, onToast() {} }));
   const form = (tree) => nodes(tree, (node) => typeof node.type === "function" && node.type.name === "AssignmentForm")[0];
+  // The faculty's own batch is preselected while assignments load; the form waits for them.
   const before = form(render(null));
   assert.equal(before.props.disabled, true);
+  assert.equal(before.props.batchId, 7);
   const rules = { id: 27, batch_id: 7, due_date: "2026-12-20", duration_min: 90, max_attempts: 3, result_visibility: "immediate" };
+  // Loaded assignments are listed first; editing one opens the form with its rules.
+  const listed = render([rules]);
+  assert.equal(form(listed), undefined);
+  const link = propsOf(listed, "DataTable")[0].columns.find((column) => column.key === "link");
+  propsOf(link.cell(rules), "Button").find((button) => button["aria-label"]?.startsWith("Edit")).onClick();
   const after = form(render([rules]));
   assert.notEqual(before.key, after.key);
   assert.equal(after.props.existing, rules);
@@ -289,7 +297,7 @@ test("F10_latest_report_failure_does_not_claim_no_improvement", () => {
     "./confidence-panel": {}, "./use-student": { useMe: () => ({ studentKey: null }), useLatestReport: () => ({ history: idle([previous, latest]), latest, previous, report: idle(null, new Error("offline")), basis: null }), useReport: () => idle({ topic_mastery: [] }) } });
   const { StudentProgressView } = load("components/student/progress-view.tsx");
   const tree = runtime.run(StudentProgressView);
-  assert.ok(propsOf(tree, "ErrorState").some((error) => error.what === "Could not load the latest report."));
+  assert.ok(propsOf(tree, "ErrorState").some((error) => error.what === "Could not load your performance trend."));
   assert.ok(!propsOf(tree, "EmptyState").some((empty) => empty.title.startsWith("No chapter moved")));
 });
 
@@ -313,24 +321,26 @@ test("F11_approved_answers_have_no_outstanding_review_warning", () => {
   assert.ok(!propsOf(grid, "button").find((button) => button["data-qcell"] !== undefined)["aria-label"].includes("hard to read"));
 });
 
-test("F12_refresh_failure_keeps_received_upload_rows_and_report_links", () => {
+test("F12_refresh_failure_keeps_received_upload_rows_and_report_links", async () => {
   const runtime = hooks();
-  const row = { id: 8, test_id: 12, status: "PENDING" };
+  const row = { id: 8, test_id: 12, status: "PENDING", original_filename: "sheet.pdf" };
   const me = { studentKey: session.studentKey, name: session.name };
-  const load = loader({ react: runtime.react, "@/components/ui": ui, "@/components/shell/session-context": { useSession: () => session },
+  const sheet = { file: new File(["scan"], "sheet.pdf"), check: () => true, clearFile() {} };
+  const load = loader({ react: runtime.react, "next/link": "Link", "@/components/ui": ui, "@/components/shell/session-context": { useSession: () => session },
     "@/components/shell/health": { useHealth: () => ({ health: null }) }, "@/lib/api": { errorMessage: () => "Network error" },
     "@/lib/use-async": { useAsync: () => idle({ id: 12, title: "Paper", total: 2, duration_min: 10 }) },
+    "@/lib/sheets-api": { uploadTestSheet: async () => row },
+    // The refresh after the upload fails; the last received rows stay in the data.
     "./use-student": { useMe: () => me, useSheets: () => idle([row], new Error("offline")) },
-    "@/components/workspace/intake/use-single-intake": { useSingleIntake: () => ({ file: null }) }, "./sheets-table": { SheetsTable: "SheetsTable" } });
+    "@/components/workspace/intake/use-single-intake": { useSingleIntake: () => sheet } });
   const { TestSheetUpload } = load("components/student/test-sheet-upload.tsx");
-  const tree = runtime.run(() => TestSheetUpload({ testId: 12 }));
-  const table = propsOf(tree, "SheetsTable")[0];
-  assert.deepEqual(plain(table.sheets), [row]);
-  assert.equal(table.error, undefined);
+  const render = () => runtime.run(() => TestSheetUpload({ testId: 12 }));
+  propsOf(render(), "Checkbox")[0].onChange({ target: { checked: true } });
+  propsOf(render(), "Button").find((button) => textOf(button.children) === "Upload and grade").onClick();
+  await new Promise((resolve) => setImmediate(resolve));
+  const tree = render();
   assert.ok(propsOf(tree, "ErrorState").some((error) => error.what.includes("last received rows")));
-  const { SheetsTable } = load("components/student/sheets-table.tsx");
-  const received = runtime.run(() => SheetsTable(table));
-  assert.equal(propsOf(received, "DataTable")[0].rowHref(row), "/student/reports/8");
+  assert.ok(propsOf(tree, "Link").some((link) => link.href === "/student/reports/8"));
 });
 
 test("F13_staff_saved_action_does_not_offer_an_inoperative_change_date", async () => {
@@ -352,7 +362,7 @@ test("F13_staff_saved_action_does_not_offer_an_inoperative_change_date", async (
 test("owned_practice_listing_does_not_invent_ownership_from_browser_history", async () => {
   const rows = [{ id: 12, origin: "staff", student_key: null }, { id: 13, origin: "student", student_key: session.studentKey, created_at: "2026-12-09" }];
   const urls = [];
-  const load = loader({ axios: { get: async (url) => { urls.push(url); return { data: rows }; } }, "./me-api": {}, "./tests-api": {} },
+  const load = loader({ axios: { get: async (url) => { urls.push(url); return { data: rows }; } }, "./me-api": { studentRequest: (_key, fetcher) => fetcher() }, "./tests-api": {} },
     { window: { localStorage: { getItem: () => "[12]" } } });
   const { getMyPracticeTests } = load("lib/student-api.ts");
   assert.deepEqual(plain(await getMyPracticeTests({ studentKey: session.studentKey }, [12])), [rows[1]]);

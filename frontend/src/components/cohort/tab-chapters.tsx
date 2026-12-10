@@ -104,7 +104,7 @@ function ChapterMean({ c }: { c: CohortChapter }) {
   );
 }
 
-const CORNERS = { topLeft: "Deprioritize", topRight: "Maintain", bottomLeft: "Quick Wins", bottomRight: "Re-teach First" };
+const CORNERS = { topLeft: "Deprioritize", topRight: "Maintain (keep warm)", bottomLeft: "Quick wins", bottomRight: "Re-teach first" };
 
 /**
  * Chapters placed by their share of NEET marks and the class mean (chapters with two or more
@@ -165,7 +165,7 @@ export function WeightMap({ cohort, compact = false }: { cohort: Cohort; compact
       <Panel icon={Target}
         title="Re-teach First"
         tone="plan"
-        action={top.length > 5 ? <button type="button" className={cn(link, "min-h-11 sm:min-h-0")} aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show Fewer" : "View All"}</button> : null}
+        action={top.length > 5 ? <button type="button" className={cn(link, "min-h-11 sm:min-h-0")} aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : "View all"}</button> : null}
         description={`Above median weight · Below ${RETEACH_LINE}% · Heaviest first`}
       >
         {top.length ? (
@@ -230,7 +230,7 @@ function ChapterTable({ cohort }: { cohort: Cohort }) {
     <Panel icon={BookOpen}
       title="Cohort topic heatmap"
       description={`${plural(count, "chapter")} · Weakest first · ${RETEACH_LINE}% re-teach line`}
-      action={count > 5 || chapters.some((c) => c.subject_level) ? <button type="button" className={cn(link, "min-h-11 sm:min-h-0")} aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show Top 5" : "View All"}</button> : null}
+      action={count > 5 || chapters.some((c) => c.subject_level) ? <button type="button" className={cn(link, "min-h-11 sm:min-h-0")} aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : "View all"}</button> : null}
       flush
       bodyClassName="max-w-full overflow-x-auto"
     >
@@ -475,7 +475,7 @@ function Confusions({ cohort }: { cohort: Cohort }) {
           </li>
         ))}
       </ul>
-      {list.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "mt-2 min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All"}</button> : null}
+      {list.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "mt-2 min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all"}</button> : null}
     </Panel>
   );
 }

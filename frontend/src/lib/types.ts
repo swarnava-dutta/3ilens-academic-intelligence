@@ -118,6 +118,9 @@ export interface Batch {
   strategy_mode: StrategyMode | null;
   /** Free-text faculty lead (no users table in the PoC); PATCH /api/batches/{id}. */
   faculty_lead: string | null;
+  branch_id: number | null;
+  branch_name: string | null;
+  faculty_id: number | null;
 }
 
 export interface Health {
@@ -1328,7 +1331,7 @@ export interface CohortBatchCompare {
 export interface CohortSummaryLine {
   kind: CohortSummaryKind;
   text: string;
-  /** Relative query ("?tab=students&urgency=at_risk") on /cohort. */
+  /** Relative query for a cohort view or a batch-filtered student list. */
   href: string;
 }
 
@@ -2047,6 +2050,8 @@ export interface BatchPatchInput {
   exam_date?: string | null;
   /** null (or blank) clears it; max 120 characters. */
   faculty_lead?: string | null;
+  branch_id?: number | null;
+  faculty_id?: number | null;
 }
 
 export interface ReleaseInput {
@@ -2380,6 +2385,10 @@ export interface InterventionRecord {
   created_at: string;
   outcome_status: OutcomeStatus;
   outcome: InterventionOutcome | null;
+  due_date: string | null;
+  status: InterventionStatus;
+  decision_note: string | null;
+  retest_test_id: number | null;
 }
 
 export interface InterventionInput {
@@ -2394,6 +2403,16 @@ export interface InterventionInput {
   hours: number | null;
   compliance: number | null;
   note: string | null;
+  due_date?: string | null;
+}
+
+export type InterventionStatus = "assigned" | "retest_assigned" | "continue" | "revised" | "closed";
+
+export interface InterventionPatchInput {
+  status?: InterventionStatus;
+  due_date?: string | null;
+  decision_note?: string | null;
+  retest_test_id?: number | null;
 }
 
 export interface EffectRow {
@@ -2873,6 +2892,99 @@ export interface OwnerDashboard {
   signals?: OwnerSignal[];
   spend?: OwnerSpend | null;
   operations_scope?: OwnerOpsScope | null;
+  branches: BranchStats[];
+  faculty_perf: FacultyStats[];
+  scope_branch_id: number | null;
+  delivery: OwnerDelivery;
+}
+
+export interface BranchStats {
+  id: number;
+  name: string;
+  city: string;
+  batches: number;
+  faculty_count: number;
+  students: number;
+  graded: number;
+  avg_pct: number | null;
+  at_risk: number;
+  released: number;
+  release_pending: number;
+  median_release_hours: number | null;
+  interventions_logged: number;
+  interventions_improved: number;
+  last_test_date: string | null;
+}
+
+export interface FacultyStats {
+  staff_id: number | null;
+  name: string;
+  branch_id: number | null;
+  branch_name: string | null;
+  batches: number;
+  students: number;
+  graded: number;
+  avg_pct: number | null;
+  at_risk: number;
+  released: number;
+  median_release_hours: number | null;
+  interventions_logged: number;
+  interventions_improved: number;
+  last_active: string | null;
+}
+
+export interface OwnerDelivery {
+  reports_delivered: number;
+  reports_pending: number;
+  students_with_report: number;
+  students_total: number;
+}
+
+export interface BranchOut {
+  id: number;
+  name: string;
+  city: string;
+  batch_ids: number[];
+  faculty_count: number;
+  student_count: number;
+}
+
+export interface BranchInput {
+  name: string;
+  city: string;
+}
+
+export interface BranchPatchInput {
+  name?: string;
+  city?: string;
+}
+
+export type StaffRole = "faculty" | "academic_head";
+
+export interface StaffOut {
+  id: number;
+  name: string;
+  email: string;
+  role: StaffRole;
+  branch_id: number | null;
+  branch_name: string | null;
+  subjects: string[];
+  batch_ids: number[];
+}
+
+export interface StaffInput {
+  name: string;
+  email: string;
+  role: StaffRole;
+  branch_id: number | null;
+  subjects: string[];
+}
+
+export interface StaffPatchInput {
+  name?: string;
+  role?: StaffRole;
+  branch_id?: number | null;
+  subjects?: string[];
 }
 
 // --- LMS export (FR-5.10) - read-only, X-API-Key ----------------------------- //
@@ -3114,6 +3226,8 @@ export interface AssignmentOut {
   submitted?: number;
   expired?: number;
   printed_sheets?: number;
+  eligible: number | null;
+  not_started: string[];
 }
 
 export interface TestSummary {

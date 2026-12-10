@@ -2,13 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ChartColumn, ClipboardCheck, Crosshair, FileText, ShieldCheck, TrendingUp, TriangleAlert, Trophy } from "lucide-react";
+import { ChartColumn, ClipboardCheck, FileText, TrendingUp, Trophy } from "lucide-react";
 import { DataTable as ChartTable, LineChart } from "@/components/charts";
 import { SubjectDot } from "@/components/plan/plan-parts";
-import { usePlanActions } from "@/components/report/pending-actions";
 import {
-  DataTable,
-  Button,
   EmptyState,
   ErrorState,
   KpiBand,
@@ -21,18 +18,16 @@ import {
   Tag,
   link,
   tapTarget,
-  type DataTableColumn,
   type KpiItem,
 } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
-import { incompleteText, isPartialCounts } from "@/lib/attempt-scope";
 import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import type { HistoryEntry, Result, TopicMastery } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { assessConfidence, RECENT_DAYS } from "./confidence";
-import { CONFIDENCE_TONE, ConfidencePanel } from "./confidence-panel";
-import { comparable, daysBetween, fmtDate, isFullPaper, istDay, marks, papersOnly, pct, signedMarks, testName, todayIst } from "./format";
+import { ConfidencePanel } from "./confidence-panel";
+import { LABELS, comparable, daysBetween, fmtDate, isFullPaper, istDay, marks, papersOnly, pct, signedMarks, testName, todayIst } from "./format";
 import { trendWords } from "./home-panels";
 import { useLatestReport, useMe, useReport } from "./use-student";
 
@@ -119,30 +114,16 @@ function dayLabels(series: HistoryEntry[]): string[] {
 export function StudentProgressView() {
   const me = useMe();
   const [today] = useState(todayIst);
-  const [showAllTests, setShowAllTests] = useState(false);
   const { history, latest, previous, report, basis } = useLatestReport(me);
   const before = useReport(previous?.submission_id ?? null);
-  const actions = usePlanActions(me.studentKey ?? "", true);
-  const pendingActions = me.studentKey ? (
-    <div className="mt-3 border-t border-line-soft pt-3">
-      {actions.data ? (
-        <p className="flex flex-wrap items-center gap-2 text-dense text-fg-muted">
-          <span className="whitespace-nowrap tabular-nums">{plural(actions.data.pending.length, "pending action")}</span>
-          <span aria-hidden>·</span>
-          <Link href={`${routes.student.plan}#pending-actions`} className={cn(link, tapTarget, "whitespace-nowrap")}>Open Study Plan</Link>
-        </p>
-      ) : actions.loading ? (
-        <p role="status" className="text-dense text-fg-muted">Loading your planned actions…</p>
-      ) : (
-        <ErrorState what="Could not load your planned actions." onRetry={() => void actions.reload()} retrying={actions.loading} detail={errorMessage(actions.error)} />
-      )}
-    </div>
-  ) : null;
+  const retryAll = () => { void history.reload(); void report.reload(); void before.reload(); };
 
   const header = (
-    <PageHeader title="Performance Trend" description="Your graded tests over time, what changed, and when each subject was last assessed." />
+    <PageHeader title={LABELS.trend} description="Your graded tests over time, what changed, and when each subject was last assessed." />
   );
 
+  const failure = (!history.data && history.error) || (latest && !report.data && report.error) || (previous && !before.data && before.error);
+  if (failure) return <div className="space-y-4">{header}<ErrorState what="Could not load your performance trend." onRetry={retryAll} retrying={history.loading || report.loading || before.loading} detail={errorMessage(failure)} /></div>;
   if (!history.data) {
     return (
       <div className="space-y-4">
@@ -150,16 +131,15 @@ export function StudentProgressView() {
         {history.loading ? (
           <PanelSkeleton rows={5} label="Loading your progress" />
         ) : (
-          <Panel icon={FileText} title="Your Tests">
+          <Panel icon={FileText} title={LABELS.results}>
             <ErrorState
               what="Could not load your graded tests."
-              onRetry={() => void history.reload()}
+              onRetry={retryAll}
               retrying={history.loading}
               detail={errorMessage(history.error)}
             />
           </Panel>
         )}
-        {pendingActions}
       </div>
     );
   }
@@ -169,7 +149,7 @@ export function StudentProgressView() {
     return (
       <div className="space-y-4">
         {header}
-        <Panel icon={TrendingUp} title="Your Tests">
+        <Panel icon={TrendingUp} title={LABELS.trend}>
           <EmptyState
             title="No graded test yet."
             body="Progress starts with your first graded paper or online test. Nothing is estimated before then."
@@ -178,17 +158,22 @@ export function StudentProgressView() {
                 <LinkButton href={routes.student.upload} variant="primary">
                   Upload a solved paper
                 </LinkButton>
-                <LinkButton href={routes.student.newTest}>Generate a test</LinkButton>
+                <LinkButton href={routes.student.newTest}>{LABELS.newTest}</LinkButton>
               </>
             }
           />
         </Panel>
-        {pendingActions}
       </div>
     );
   }
 
   const series = papers.filter((p) => comparable(p, latest));
+  if (!report.data && !report.loading) return (
+    <div className="space-y-4">
+      {header}
+      <Notice tone="info" action={<LinkButton href={routes.student.report(latest.submission_id)}>Open report</LinkButton>}>Your latest report is being prepared. Its analysis appears when it is ready.</Notice>
+    </div>
+  );
   const others = papers.length - series.length;
   const result = report.data ?? null;
   const confidence = assessConfidence(history.data, basis, today);
@@ -198,33 +183,27 @@ export function StudentProgressView() {
   const best = series.reduce<HistoryEntry | null>((top, p) => (!top || p.pct > top.pct ? p : top), null);
   const change = previous ? latest.score - previous.score : null;
 
+  // Change and Best Score only once there are two comparable tests; the score itself is on the dashboard.
   const items: KpiItem[] = [
-    {
-      label: "Latest Score",
-      value: marks(latest.score),
-      unit: `/${marks(latest.total_marks)}`,
-      caption: <>{pct(latest.pct)} · <span className="whitespace-nowrap">{fmtDate(latest.date)}</span></>,
-      icon: Crosshair,
-    },
-    change !== null && previous
-      ? {
-          label: "Change",
-          value: signedMarks(change),
-          unit: Math.abs(change) === 1 ? "mark" : "marks",
-          caption: <>since <span className="whitespace-nowrap">{fmtDate(previous.date)}</span></>,
-          captionTone: change > 0 ? "ok" : change < 0 ? "warn" : "neutral",
-          icon: TrendingUp,
-        }
-      : { label: "Change", value: "—", caption: "No comparable earlier test", icon: TrendingUp },
-    series.length >= 2 && best
-      ? {
-          label: "Best Score",
-          value: String(Math.round(best.pct)),
-          unit: "%",
-          caption: <>Best of {series.length} comparable · <span className="whitespace-nowrap">{fmtDate(best.date)}</span></>,
-          icon: Trophy,
-        }
-      : { label: "Best Score", value: "—", caption: "Needs 2 comparable tests", icon: Trophy },
+    ...(change !== null && previous && series.length >= 2 && best
+      ? [
+          {
+            label: "Change",
+            value: signedMarks(change),
+            unit: Math.abs(change) === 1 ? "mark" : "marks",
+            caption: <>since <span className="whitespace-nowrap">{fmtDate(previous.date)}</span></>,
+            captionTone: change > 0 ? "ok" : change < 0 ? "warn" : "neutral",
+            icon: TrendingUp,
+          } satisfies KpiItem,
+          {
+            label: "Best Score",
+            value: String(Math.round(best.pct)),
+            unit: "%",
+            caption: <>Best of {series.length} comparable · <span className="whitespace-nowrap">{fmtDate(best.date)}</span></>,
+            icon: Trophy,
+          } satisfies KpiItem,
+        ]
+      : []),
     {
       label: "Graded Tests",
       value: String(papers.length),
@@ -232,21 +211,11 @@ export function StudentProgressView() {
       icon: ClipboardCheck,
     },
     {
-      label: "Chapters Below 40%",
-      value: bands ? String(bands.weak) : "—",
-      caption: bands ? `of ${plural(bands.assessed, "chapter")} assessed` : "From your latest report",
-      captionTone: bands && bands.weak ? "bad" : "neutral",
-      icon: TriangleAlert,
+      label: "Chapters Assessed",
+      value: bands ? String(bands.assessed) : "—",
+      caption: <span className="line-clamp-2">{testName(latest.rubric_name)}</span>,
+      icon: ChartColumn,
     },
-    confidence
-      ? {
-          label: "Confidence in Assessment",
-          value: <Tag tone={CONFIDENCE_TONE[confidence.level]}>{confidence.level}</Tag>,
-          caption: "Evidence behind your results",
-          captionTone: CONFIDENCE_TONE[confidence.level] === "ok" ? "ok" : CONFIDENCE_TONE[confidence.level] === "warn" ? "warn" : "neutral",
-          icon: ShieldCheck,
-        }
-      : { label: "Confidence in Assessment", value: "—", caption: "Checking the evidence", icon: ShieldCheck },
   ];
 
   const scorePanel = (
@@ -282,17 +251,16 @@ export function StudentProgressView() {
         </>
       ) : (
         <EmptyState
-          title={`One graded test of this kind so far: ${marks(latest.score)}/${marks(latest.total_marks)} (${pct(latest.pct)}) on ${fmtDate(latest.date)}.`}
+          title="Take another comparable test to see a trend."
           body="Take another test of the same length, subjects and chapters to see whether your score moved."
-          action={<LinkButton href={routes.student.newTest}>Generate a test</LinkButton>}
+          action={<LinkButton href={routes.student.newTest}>{LABELS.newTest}</LinkButton>}
         />
       )}
       {others > 0 ? (
         <Notice tone="info" className="mt-3">
-          {plural(others, "other test")} of a different length, subjects or chapters, or incomplete, {others === 1 ? "is" : "are"} listed below, not in this line.
+          {plural(others, "other test")} of a different length, subjects or chapters, or incomplete, {others === 1 ? "is" : "are"} available in My Results.
         </Notice>
       ) : null}
-      {pendingActions}
     </Panel>
   );
 
@@ -310,37 +278,6 @@ export function StudentProgressView() {
   });
 
   const moved = result && before.data ? movedChapters(result, before.data) : [];
-
-  const allColumns: DataTableColumn<HistoryEntry>[] = [
-    {
-      key: "test",
-      header: "Test",
-      cell: (h) => (
-        <>
-          {testName(h.rubric_name)}
-          {h.outcome_counts && isPartialCounts(h.outcome_counts) ? (
-            <span className="block text-xs font-normal text-fg-muted">{incompleteText(h.outcome_counts)}. Not used for trends.</span>
-          ) : null}
-        </>
-      ),
-      sortValue: (h) => testName(h.rubric_name),
-    },
-    { key: "date", header: "Graded", cell: (h) => <span className="whitespace-nowrap">{fmtDate(h.date)}</span>, sortValue: (h) => h.date },
-    {
-      key: "score",
-      header: "Score",
-      align: "right",
-      cell: (h) => (
-        <span className="whitespace-nowrap tabular-nums">
-          <span className="font-bold text-heading">{marks(h.score)}</span>
-          <span className="text-fg-muted">/{marks(h.total_marks)}</span>
-        </span>
-      ),
-      sortValue: (h) => h.pct,
-    },
-    { key: "pct", header: "%", align: "right", hideBelow: "sm", cell: (h) => <span className="whitespace-nowrap tabular-nums">{pct(h.pct)}</span>, sortValue: (h) => h.pct },
-    { key: "subjects", header: "Subjects", hideBelow: "md", cell: (h) => h.subjects.join(", ") },
-  ];
 
   const chaptersPanel = (
     <Panel
@@ -400,13 +337,16 @@ export function StudentProgressView() {
         {chaptersPanel}
       </div>
 
-      <Panel icon={ChartColumn} title="By Subject">
+      <Panel icon={ChartColumn} title="By Subject" description="Choose a subject for a new practice test on it.">
         <ul className="divide-y divide-line-soft">
           {subjects.map((s) => (
             <li key={s.subject} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h4 className="inline-flex items-center gap-1.5 whitespace-nowrap text-dense font-semibold text-heading">
-                  <SubjectDot subject={s.subject} />{s.subject}
+                  <SubjectDot subject={s.subject} />
+                  <Link href={`${routes.student.newTest}?${new URLSearchParams({ kind: "practice", subject: s.subject })}`} className={cn(link, tapTarget)}>
+                    {s.subject}<span className="sr-only">: {LABELS.newTest}</span>
+                  </Link>
                 </h4>
                 {s.latestPct !== null ? (
                   <p className="text-dense text-fg-muted"><span className="whitespace-nowrap font-bold tabular-nums text-heading">{pct(s.latestPct)}</span> in latest test</p>
@@ -416,9 +356,6 @@ export function StudentProgressView() {
                 {s.last ? <span>Last assessed <span className="whitespace-nowrap">{fmtDate(s.last.date)}</span></span> : <span>Not assessed yet</span>}
                 {s.age !== null && s.age > RECENT_DAYS ? <Tag tone="info">Over {RECENT_DAYS} days ago</Tag> : null}
                 <span className="whitespace-nowrap">{plural(s.tests, "graded test")}</span>
-                <Link href={routes.student.newTest} aria-label={`Take a short ${s.subject} retest`} className={cn(link, tapTarget, "whitespace-nowrap text-xs")}>
-                  Take a short retest
-                </Link>
               </div>
             </li>
           ))}
@@ -438,12 +375,7 @@ export function StudentProgressView() {
             ) : !before.data && before.loading ? (
               <Loading label="Loading the earlier report" />
             ) : !before.data ? (
-              <ErrorState
-                what="Could not load the earlier report."
-                onRetry={() => void before.reload()}
-                retrying={before.loading}
-                detail={errorMessage(before.error)}
-              />
+              <p className="text-dense text-fg-muted">The earlier report is not available yet.</p>
             ) : moved.length ? (
               <>
                 <ul className="divide-y divide-line-soft">
@@ -467,22 +399,7 @@ export function StudentProgressView() {
           </Panel>
       ) : null}
 
-      <Panel
-        icon={FileText}
-        title="Every Graded Test"
-        description="Newest first · Open a test for its full report"
-        action={papers.length > 5 ? <Button size="sm" onClick={() => setShowAllTests((shown) => !shown)} aria-expanded={showAllTests}>{showAllTests ? "Show fewer" : `View all ${papers.length}`}</Button> : undefined}
-        flush
-      >
-        <DataTable
-          columns={allColumns}
-          rows={showAllTests ? [...papers].reverse() : [...papers].reverse().slice(0, 5)}
-          onSortChange={() => setShowAllTests(true)}
-          rowKey={(h) => h.submission_id}
-          rowHref={(h) => routes.student.report(h.submission_id)}
-          caption="Every graded test"
-        />
-      </Panel>
+
     </div>
   );
 }

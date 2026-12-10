@@ -5,7 +5,7 @@ import { OwnerDashboard, OwnerSkeleton } from "@/components/owner/owner-dashboar
 export const metadata: Metadata = {
   title: "Dashboard",
   description:
-    "What needs attention across the institution: students at risk, reports awaiting release, batches, progress, topics, exam behaviour, faculty follow-through, interventions and grading cost.",
+    "Institute and branch monitoring: monthly review, decisions, branch comparison, faculty performance and student progress.",
 };
 
 // Server Component shell; the dashboard is a Client Component that fetches from the FastAPI backend

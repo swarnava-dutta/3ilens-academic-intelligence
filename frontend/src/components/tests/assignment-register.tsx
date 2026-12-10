@@ -4,7 +4,8 @@ import { useStaffRoutes } from "@/components/shell/staff-area";
 import type { staffRoutes } from "@/lib/staff-routes";
 import { ClipboardCheck } from "lucide-react";
 import { useState } from "react";
-import { Button, DataTable, EmptyState, LinkButton, Panel, Tag, type DataTableColumn } from "@/components/ui";
+import { Button, DataTable, EmptyState, LinkButton, Panel, Progress, Tag, type DataTableColumn } from "@/components/ui";
+import { plural } from "@/lib/format";
 import type { AssignmentOut, TestSummary } from "@/lib/types";
 import { DELIVERY_SHORT_LABEL, RESULT_VISIBILITY_LABEL, assignmentTargetLabel, assignmentTargetTitle, daysUntil, dueText } from "./format";
 
@@ -14,11 +15,11 @@ const PREVIEW = 5;
 const assignmentColumns = (staff: ReturnType<typeof staffRoutes>): DataTableColumn<AssignmentRow>[] => [
   {
     key: "assessment",
-    header: "Assessment",
+    header: "Test paper",
+    className: "[&_a]:no-underline",
     cell: ({ test, assignment }) => (
       <span className="block min-w-0 max-w-[36ch] [overflow-wrap:anywhere]">
-        <span className="line-clamp-2 text-balance font-semibold text-heading" title={test.title}>{test.title.replace(/(\d)-(?=\p{L})/gu, "$1\u2011")}</span>
-        <span className="mt-0.5 block text-xs text-fg-muted">ASG-{assignment.id}</span>
+        <span className="line-clamp-2 text-balance font-semibold text-heading underline decoration-kpi-icon/45 underline-offset-2" title={`${test.title} · Assignment ASG-${assignment.id}`}>{test.title.replace(/(\d)-(?=\p{L})/gu, "$1\u2011")}</span>
       </span>
     ),
     sortValue: ({ test }) => test.title,
@@ -36,7 +37,18 @@ const assignmentColumns = (staff: ReturnType<typeof staffRoutes>): DataTableColu
   {
     key: "responses",
     header: "Responses",
-    cell: ({ assignment: a }) => <span className="text-dense tabular-nums">{a.submitted ?? 0} online · {a.printed_sheets ?? 0} printed sheets</span>,
+    cell: ({ assignment: a }) => {
+      const submitted = a.submitted ?? 0;
+      const eligible = a.eligible ?? (a.target === "students" ? a.student_emails?.length : undefined);
+      return (
+        <span className="block min-w-28 text-dense tabular-nums">
+          {eligible ? (
+            <Progress value={submitted} max={eligible} label={`${submitted} of ${eligible} submitted`} className="[&_[role=progressbar]]:h-1.5" />
+          ) : <span className="block font-semibold text-heading">{eligible === 0 ? "0 of 0 submitted" : `${submitted} submitted`}</span>}
+          {a.printed_sheets ? <span className="mt-0.5 block text-xs text-fg-muted">{plural(a.printed_sheets, "printed sheet")} graded</span> : null}
+        </span>
+      );
+    },
   },
   {
     key: "deadline",
@@ -57,9 +69,10 @@ const assignmentColumns = (staff: ReturnType<typeof staffRoutes>): DataTableColu
       <LinkButton
         href={staff.intake({ test: test.id, batch_id: a.batch_id })}
         size="sm"
-        aria-label={`View intake · ${test.title} · ${assignmentTargetLabel(a)}`}
+        className="relative z-10"
+        aria-label={`Grade printed sheets · ${test.title} · ${assignmentTargetLabel(a)}`}
       >
-        View intake
+        Grade printed sheets
       </LinkButton>
     ),
   },
@@ -72,6 +85,7 @@ export function AssignmentRegister({ tests }: { tests: TestSummary[] }) {
     .sort((a, b) => a.assignment.due_date.localeCompare(b.assignment.due_date) || b.assignment.id - a.assignment.id);
   return (
     <Panel
+      id="assignments"
       title="Assignment register"
       icon={ClipboardCheck}
       description="Batch and student assignments · responses, deadlines and release policy."
@@ -87,6 +101,7 @@ export function AssignmentRegister({ tests }: { tests: TestSummary[] }) {
         columns={assignmentColumns(staff)}
         rows={all ? records : records.slice(0, PREVIEW)}
         rowKey={({ assignment }) => assignment.id}
+        rowHref={({ test }) => staff.test(test.id)}
         empty={<EmptyState title="No assignments yet." body="Approve a paper, then assign it to a batch or to students." />}
       />
     </Panel>

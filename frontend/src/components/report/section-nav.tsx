@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { TabLabel, tab } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import {
+  FOLD,
   currentHash,
   focusQuestion,
   foldForHash,
@@ -38,6 +39,7 @@ const SECTION_IDS: string[] = REPORT_SECTIONS.map((s) => s.id);
 
 /** Section that holds the element the URL hash points at (#q-3 and #more-plan live in "more"). */
 function sectionForHash(hash: string): ReportSectionId {
+  if (foldForHash(hash) === FOLD.review) return "summary";
   if (SECTION_IDS.includes(hash)) return hash as ReportSectionId;
   if (foldForHash(hash)) return "more";
   if (/^(subject|focus)-/.test(hash)) return hash.startsWith("subject") ? "subjects" : "focus";
@@ -92,6 +94,7 @@ export function SectionNav() {
       setActive(id);
       const hash = currentHash();
       if (hash === id) return;
+      if (id === "summary" && foldForHash(hash) === FOLD.review) return;
       const target = hash ? document.getElementById(hash) : null;
       const section = document.getElementById(id);
       // Keep #q-3 / #more-plan / #subject-physics while their own section is the one in view.

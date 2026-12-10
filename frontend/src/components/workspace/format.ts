@@ -1,4 +1,4 @@
-import type { Batch, Submission, SubmissionStatus } from "@/lib/types";
+import type { Batch, ReleaseGate, Submission, SubmissionStatus } from "@/lib/types";
 
 /** Shown when GET /api/health is unavailable (matches the seeded mock data). */
 export const FALLBACK_INSTITUTION = "Instit-42";
@@ -156,7 +156,7 @@ export function countByFilter(submissions: Submission[]): Record<QueueFilter, nu
   for (const s of submissions) {
     if (needsTeacher(s)) counts.HUMAN_REVIEW_REQUIRED += 1;
     if (s.status === "PENDING" || s.status === "PROCESSING") counts.PROCESSING += 1;
-    else if (s.status === "COMPLETED" && !hasAnswersToConfirm(s)) counts.COMPLETED += 1;
+    else if (isReadyToRelease(s)) counts.COMPLETED += 1;
     else if (s.status === "FAILED") counts.FAILED += 1;
   }
   return counts;
@@ -173,9 +173,9 @@ export type SheetState = "received" | "validating" | "needs_input" | "scoring" |
 export const SHEET_STATE_LABEL: Record<SheetState, string> = {
   received: "Received",
   validating: "Validating",
-  needs_input: "Needs input",
+  needs_input: "Needs your check",
   scoring: "Scoring",
-  report_ready: "Report ready",
+  report_ready: "Ready to release",
   failed: "Failed",
 };
 
@@ -223,12 +223,20 @@ export function needsTeacher(s: Pick<Submission, "status" | "release_status" | "
   return s.status === "HUMAN_REVIEW_REQUIRED" || hasAnswersToConfirm(s);
 }
 
+export function isReadyToRelease(s: Pick<Submission, "status" | "release_status" | "low_confidence_answers">): boolean {
+  return s.status === "COMPLETED" && s.release_status !== "RELEASED" && !hasAnswersToConfirm(s);
+}
+
+export function canReleaseWithoutChecks(gate: ReleaseGate | null | undefined): boolean {
+  return gate?.can_release === true && !gate.checks.some((check) => check.required && !check.satisfied);
+}
+
 /** Names of the status tabs and counts, used the same way on every page. */
 export const FILTER_LABEL: Record<QueueFilter, string> = {
   ALL: "All",
   PROCESSING: "In progress",
-  COMPLETED: "Ready",
-  HUMAN_REVIEW_REQUIRED: "Needs review",
+  COMPLETED: "Ready to release",
+  HUMAN_REVIEW_REQUIRED: "Needs your check",
   FAILED: "Failed",
 };
 

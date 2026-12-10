@@ -9,6 +9,9 @@ export const metadata: Metadata = {
     "Class results for one test: who needs help, what to re-teach, which questions to check, and the change since the last test.",
 };
 
+/** Faculty open this page as their Dashboard, so the browser title matches their nav label. */
+export const facultyMetadata: Metadata = { ...metadata, title: "Dashboard" };
+
 // Server Component shell. The dashboard is a Client Component that reads its filters from the URL
 // (useSearchParams) and polls the FastAPI backend from the browser, so it sits in a Suspense
 // boundary and the prerendered shell is the loading skeleton.

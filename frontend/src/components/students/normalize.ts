@@ -19,6 +19,9 @@ export function batchOf(v: unknown): Batch {
     strategy_mode:
       mode === "broad" || mode === "focused" || mode === "revision" || mode === "consolidation" ? mode : null,
     faculty_lead: typeof b?.faculty_lead === "string" && b.faculty_lead.trim() ? b.faculty_lead : null,
+    branch_id: numOrNull(b?.branch_id),
+    branch_name: typeof b?.branch_name === "string" ? b.branch_name : null,
+    faculty_id: numOrNull(b?.faculty_id),
   };
 }
 

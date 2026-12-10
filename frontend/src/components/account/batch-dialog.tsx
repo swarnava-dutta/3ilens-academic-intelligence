@@ -7,29 +7,26 @@ import type { Batch, BatchPatchInput } from "@/lib/types";
 import { formatDay, STRATEGY_LABEL, STRATEGY_TONE } from "./format";
 
 /** Today as YYYY-MM-DD on this device (the API refuses a date in the past, in IST). */
-function today(): string {
+export function today(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /**
- * Edits one batch through PATCH /api/batches/{id}: its exam date (or back to the usual NEET date) and,
- * for the institute admin, its faculty lead. Mount it only while open (a fresh form each time).
+ * Faculty edit one batch's exam date (or set it back to the usual NEET date) through PATCH
+ * /api/batches/{id}; owners edit batches on Branches. Mount it only while open (a fresh form each time).
  */
 export function BatchDialog({
   batch,
-  canEditLead,
   onClose,
   onSaved,
 }: {
   batch: Batch;
-  canEditLead: boolean;
   onClose: () => void;
   onSaved: (batch: Batch) => void | Promise<void>;
 }) {
   const id = useId();
   const [examDate, setExamDate] = useState(batch.exam_date_assumed ? "" : (batch.exam_date ?? ""));
-  const [lead, setLead] = useState(batch.faculty_lead ?? "");
   const [dateError, setDateError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<unknown>(null);
@@ -60,9 +57,7 @@ export function BatchDialog({
       document.getElementById(`${id}-date`)?.focus();
       return;
     }
-    const input: BatchPatchInput = { exam_date: examDate || null };
-    if (canEditLead) input.faculty_lead = lead.trim() || null;
-    void save(input);
+    void save({ exam_date: examDate || null });
   }
 
   return (
@@ -112,15 +107,9 @@ export function BatchDialog({
             can move the batch to another mode.
           </Notice>
         ) : null}
-        {canEditLead ? (
-          <Field label="Faculty lead" id={`${id}-lead`} helper="Shown with the batch on Institute dashboard, Cohort intelligence and Students. Leave it empty for none." optional>
-            <Input value={lead} maxLength={120} disabled={saving} onChange={(e) => setLead(e.target.value)} />
-          </Field>
-        ) : (
-          <p className="text-dense text-fg-muted [overflow-wrap:anywhere]">
-            Faculty lead: {batch.faculty_lead || "none"}. The institute owner changes it.
-          </p>
-        )}
+        <p className="text-dense text-fg-muted [overflow-wrap:anywhere]">
+          Faculty lead: {batch.faculty_lead || "none"}. The institute owner changes it.
+        </p>
         {failed ? (
           <ErrorState what={`Could not save ${batch.name}.`} hint="Check the date and try again." detail={errorMessage(failed)} />
         ) : null}

@@ -3,8 +3,9 @@
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import { ChevronRight, Users } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Sparkline } from "@/components/charts/sparkline";
-import { UrgencyBadge, URGENCY_LABELS } from "@/components/shared/urgency-badge";
+import { UrgencyBadge } from "@/components/shared/urgency-badge";
 import { useSession } from "@/components/shell/session-context";
 import { Panel } from "@/components/ui/panel";
 import { focusRing, nameLink, tag, th, tr } from "@/components/ui/styles";
@@ -29,13 +30,23 @@ import {
   URGENCY_COLOR,
   WEAK_MASTERY,
   weakestTopic,
+  whyFirst,
 } from "./format";
 
 const TD = "px-3 py-2.5 align-top text-dense text-fg";
 const LINK_TAG = cn("underline-offset-2 hover:underline", focusRing);
 
+export function RosterStudentRow({ student, children, highlighted = false, studentClassName }: {
+  student: ReactNode; children: ReactNode; highlighted?: boolean; studentClassName?: string;
+}) {
+  return <tr className={cn(tr, "print:break-inside-avoid", highlighted && "bg-primary-soft/30")}>
+    <th scope="row" className={cn(TD, "text-left font-normal", studentClassName)}>{student}</th>
+    {children}
+  </tr>;
+}
+
 const PENDING_NOTE: Record<SubmissionStatus, string> = {
-  HUMAN_REVIEW_REQUIRED: "Held for review, open the sheet",
+  HUMAN_REVIEW_REQUIRED: "Needs your check, open the sheet",
   FAILED: "Processing failed, open the sheet to retry",
   PROCESSING: "Being marked now",
   PENDING: "Queued for marking",
@@ -43,7 +54,7 @@ const PENDING_NOTE: Record<SubmissionStatus, string> = {
 };
 
 const WAITING_WORD: Record<SubmissionStatus, string> = {
-  HUMAN_REVIEW_REQUIRED: "held for review",
+  HUMAN_REVIEW_REQUIRED: "Needs your check",
   FAILED: "failed",
   PROCESSING: "being marked",
   PENDING: "queued",
@@ -62,6 +73,7 @@ interface RosterTableProps {
   onLog: (row: RosterRow) => void;
   /** Extra line under the latest paper for the active view. */
   detail?: RosterDetail;
+  caption: string;
 }
 
 /** Exam-technique line in the report's words: "Skipping too many: 47 of 178 blank, −26 marks to
@@ -76,7 +88,7 @@ function techniqueText(row: RosterRow): string | null {
 
 function releaseText(row: RosterRow): string | null {
   if (!row.latest) return null;
-  return row.latest.release_status === "RELEASED" ? "Released" : "Provisional, not released";
+  return row.latest.release_status === "RELEASED" ? "Released" : "Ready to release";
 }
 
 function WaitingLinks({ waiting }: { waiting: RosterPending[] }) {
@@ -243,11 +255,6 @@ function uniform(rows: RosterRow[], versioned: Set<string>) {
       `Latest paper for all ${rows.length}: ${testLabel(first.test_name, first.test_version, versioned)}, ${plural(first.questions, "question")}.`,
     );
   }
-  if (sameStatus && first) {
-    notes.push(
-      `Every student here is ${URGENCY_LABELS[first.urgency].toLowerCase()}${sameReason ? ` (${sameReason} each)` : ""}.`,
-    );
-  }
   return { shown: { paper: !samePaper, status: !sameStatus, reason: !sameReason } as Shown, note: notes.join(" ") };
 }
 
@@ -260,15 +267,14 @@ function TableRow({
   detail = null,
   shown,
   track,
-}: { row: RosterRow; shown: Shown; track: string } & Omit<RosterTableProps, "rows">) {
+}: { row: RosterRow; shown: Shown; track: string } & Omit<RosterTableProps, "rows" | "caption">) {
   const latest = row.latest;
   const w = weakestLine(row);
   const reason = shortReason(row);
   // Columns after the student one, below 1280 px and from 1280 px (change and weakest join there).
   const span = 2 + Number(shown.paper) + Number(shown.status);
   return (
-    <tr className={cn(tr, "print:break-inside-avoid")}>
-      <th scope="row" className={cn(TD, "text-left font-normal")}>
+    <RosterStudentRow highlighted={row.priority.tier !== null} student={
         <div className="flex min-w-0 flex-col items-start gap-0.5">
           <div className="flex max-w-full min-w-0 items-center">
             <NameButton row={row} onOpen={onOpen} />
@@ -278,6 +284,7 @@ function TableRow({
             <span className="font-mono">{row.student_ref}</span> · {row.batch.name}
             <span className="hidden xl:inline print:hidden"> · {track}</span>
           </p>
+          {row.priority.tier !== null ? <p className="max-w-full break-words text-xs text-fg"><span className="font-semibold">Why first: </span>{whyFirst(row)}</p> : null}
           {w ? (
             <p className="line-clamp-2 max-w-full break-words text-xs text-fg-muted xl:hidden print:hidden" title={w.weakest.topic}>
               Weakest: {w.weakest.topic} {pct0(w.weakest.mastery)}
@@ -291,7 +298,7 @@ function TableRow({
             </>
           )}
         </div>
-      </th>
+      }>
       <td className={cn(TD, "hidden lg:table-cell xl:hidden print:table-cell")}>{track}</td>
       {latest ? (
         <>
@@ -343,7 +350,7 @@ function TableRow({
           </td>
         </>
       )}
-    </tr>
+    </RosterStudentRow>
   );
 }
 
@@ -352,14 +359,15 @@ function MobileCard({
   tag: which,
   versioned,
   onOpen,
+  onLog,
   detail = null,
   shown,
-}: { row: RosterRow; shown: Shown } & Omit<RosterTableProps, "rows" | "onLog">) {
+}: { row: RosterRow; shown: Shown } & Omit<RosterTableProps, "rows" | "caption">) {
   const latest = row.latest;
   const w = weakestLine(row);
   const reason = shortReason(row);
   return (
-    <li className="border-b border-border-soft last:border-b-0">
+    <li className={cn("border-b border-border-soft last:border-b-0", row.priority.tier !== null && "bg-primary-soft/30")}>
       <button
         type="button"
         onClick={(e) => onOpen(row, e.currentTarget)}
@@ -389,6 +397,7 @@ function MobileCard({
             </span>
           )}
         </span>
+        {row.priority.tier !== null ? <span className="mt-1 block break-words text-xs text-fg"><span className="font-semibold">Why first: </span>{whyFirst(row)}</span> : null}
         {latest ? (
           <>
             {shown.paper ? (
@@ -409,9 +418,6 @@ function MobileCard({
                 <span className="shrink-0 whitespace-nowrap tabular-nums">{pct0(w.weakest.mastery)}</span>
               </span>
             ) : null}
-            <span className="mt-1 block">
-              <ActionStatus row={row} compact />
-            </span>
             {row.newer ? (
               <span className="mt-1 block text-xs text-fg-muted">
                 Newer: {shortOf(row.newer)} {pct0(row.newer.pct)} (outside filter)
@@ -425,18 +431,24 @@ function MobileCard({
           </span>
         )}
       </button>
+      {/* Outside the card button (no nested buttons), so the phone gets the same Log intervention as the table. */}
+      {latest ? (
+        <div className="-mt-1 px-4 pb-3">
+          <ActionStatus row={row} onLog={() => onLog(row)} compact />
+        </div>
+      ) : null}
     </li>
   );
 }
 
 /** One row per student: a table from 701 px (fewer columns below 1280 px, where the rail leaves under 1000 px), a list on phones. A column
  * with the same value on every row (one paper, one status) is said once above the table instead. */
-export function RosterTable({ rows, tag: which, versioned, onOpen, onLog, detail = null }: RosterTableProps) {
+export function RosterTable({ rows, tag: which, versioned, onOpen, onLog, detail = null, caption }: RosterTableProps) {
   const user = useSession();
   const track = `${user.exam} ${user.examYear}`;
   const { shown, note } = uniform(rows, versioned);
   return (
-    <Panel icon={Users} title="Individual student view · scoped evidence" flush className="overflow-hidden">
+    <Panel icon={Users} title="Students" description={caption} flush className="overflow-hidden">
       {note ? <p className="border-b border-border-soft px-4 py-2.5 text-dense text-fg-muted">{note}</p> : null}
       <div className="min-w-0 max-w-full overflow-x-auto">
       <table className="hidden w-full min-w-[760px] table-fixed border-collapse min-[701px]:table lg:min-w-[880px] print:table print:min-w-0">
@@ -495,7 +507,7 @@ export function RosterTable({ rows, tag: which, versioned, onOpen, onLog, detail
       </div>
       <ul className="min-[701px]:hidden print:hidden" aria-label="Students">
         {rows.map((r) => (
-          <MobileCard key={rowKey(r)} row={r} tag={which} versioned={versioned} onOpen={onOpen} detail={detail} shown={shown} />
+          <MobileCard key={rowKey(r)} row={r} tag={which} versioned={versioned} onOpen={onOpen} onLog={onLog} detail={detail} shown={shown} />
         ))}
       </ul>
     </Panel>

@@ -2,8 +2,8 @@
 
 import { Download, MonitorPlay, Play, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useMemo, useState, type FormEvent } from "react";
 import { PaperDownload } from "@/components/tests/paper-download";
 import {
   Breadcrumbs,
@@ -17,6 +17,7 @@ import {
   Notice,
   PageHeader,
   Panel,
+  PanelSkeleton,
   RadioGroup,
   Select,
   Tag,
@@ -32,6 +33,7 @@ import { createMyTest } from "@/lib/student-api";
 import { getBankChapters } from "@/lib/tests-api";
 import type { MockDifficulty, MockPattern, MockSectionKey, TestInput, TestOut } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
+import { LABELS } from "./format";
 import { useLatestReport, useMe } from "./use-student";
 
 type Kind = "mock" | "practice" | "mixed";
@@ -76,15 +78,28 @@ const sectionsOf = (subject: MockSectionKey) => (subject === "Biology" ? ["Botan
  * the browser before the attempt is submitted.
  */
 export function StudentTestBuilder() {
+  return <Suspense fallback={<PanelSkeleton rows={5} label="Loading your practice test" />}><BuilderFromQuery /></Suspense>;
+}
+
+function BuilderFromQuery() {
+  const params = useSearchParams();
+  const subject = SUBJECTS.find((s) => s.value.toLowerCase() === params.get("subject")?.toLowerCase())?.value ?? "Physics";
+  const rawKind = params.get("kind");
+  const kind: Kind = rawKind === "mock" || rawKind === "mixed" ? rawKind : "practice";
+  const chapter = params.get("chapter")?.trim().slice(0, 200) ?? "";
+  return <Builder key={params.toString()} initialKind={kind} initialSubject={subject} initialChapter={chapter} />;
+}
+
+function Builder({ initialKind, initialSubject, initialChapter }: { initialKind: Kind; initialSubject: MockSectionKey; initialChapter: string }) {
   const router = useRouter();
   const me = useMe();
-  const [kind, setKind] = useState<Kind>("practice");
+  const [kind, setKind] = useState<Kind>(initialKind);
   const [pattern, setPattern] = useState<MockPattern>("neet");
-  const [subject, setSubject] = useState<MockSectionKey>("Physics");
+  const [subject, setSubject] = useState<MockSectionKey>(initialSubject);
   const [count, setCount] = useState("20");
-  const [mixedSubjects, setMixedSubjects] = useState<MockSectionKey[]>(["Physics", "Chemistry"]);
+  const [mixedSubjects, setMixedSubjects] = useState<MockSectionKey[]>(initialSubject === "Biology" ? ["Botany", "Zoology"] : [initialSubject, initialSubject === "Physics" ? "Chemistry" : "Physics"]);
   const [mixedCounts, setMixedCounts] = useState<Partial<Record<MockSectionKey, string>>>({ Physics: "10", Chemistry: "10", Botany: "10", Zoology: "10" });
-  const [chapters, setChapters] = useState<string[]>([]);
+  const [chapters, setChapters] = useState<string[]>(initialChapter && initialKind !== "mock" ? [initialChapter] : []);
   const [difficulties, setDifficulties] = useState<MockDifficulty[]>([]);
   const [format, setFormat] = useState<Format>("online");
   const [yearFrom, setYearFrom] = useState("1988");
@@ -189,7 +204,7 @@ export function StudentTestBuilder() {
     }
   }
 
-  const crumbs = <Breadcrumbs items={[{ label: "Assessments", href: routes.student.tests }, { label: "Generate a test" }]} />;
+  const crumbs = <Breadcrumbs items={[{ label: LABELS.assessments, href: routes.student.tests }, { label: LABELS.newTest }]} />;
 
   if (created) {
     return (
@@ -223,10 +238,10 @@ export function StudentTestBuilder() {
               Take it online instead
             </LinkButton>
           </div>
-          <p className="mt-4 text-dense text-fg">Upload the answer sheet later from Tests.</p>
+          <p className="mt-4 text-dense text-fg">Upload the answer sheet later from Assessments.</p>
           <p className="mt-4 text-dense">
             <Link href={routes.student.tests} className={link}>
-              Back to your tests
+              Back to Assessments
             </Link>
           </p>
         </Panel>
@@ -237,15 +252,14 @@ export function StudentTestBuilder() {
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader
-        title="Generate a test"
-        description="Choose your assessment, then take it online or on paper."
+        title={LABELS.newTest}
+        description="Choose a NEET or AIPMT practice test, then take it online or on paper."
         breadcrumbs={crumbs}
       />
       <Notice tone="info">Questions come from official NEET and AIPMT past papers (PYQ). Each question names its source after submission.</Notice>
       <form onSubmit={submit} noValidate className="grid gap-4 xl:grid-cols-12 xl:items-start">
         <Panel icon={SlidersHorizontal} title="Choose your assessment" description="Type, subjects and chapters." className="min-w-0 xl:col-span-8">
           <div className="space-y-4">
-            <Field label="Exam" helper="JEE is not available yet."><Select value="neet" disabled={busy} onChange={() => {}}><option value="neet">NEET and AIPMT past papers</option><option value="jee" disabled>JEE (not available)</option></Select></Field>
             <RadioGroup<Kind>
               label="Type of test"
               variant="card"
@@ -372,7 +386,7 @@ export function StudentTestBuilder() {
           <div className="space-y-4">
             <dl className="grid grid-cols-2 gap-2 rounded-control border border-line bg-surface p-3">
               <div className="min-w-0"><dt className="text-xs text-fg-muted">Questions</dt><dd className="mt-1 text-figure text-heading">{previewCount}</dd></div>
-              <div className="min-w-0"><dt className="text-xs text-fg-muted">Assessment</dt><dd className="mt-1 text-sm font-bold text-heading">{kind === "mock" ? "Full mock" : kind === "mixed" ? "Mixed practice" : "Practice"}</dd></div>
+              <div className="min-w-0"><dt className="text-xs text-fg-muted">Time</dt><dd className="mt-1 text-sm font-bold tabular-nums text-heading">{kind === "mock" ? pattern === "neet" ? 180 : pattern === "neet-200" ? 200 : 120 : previewCount} min</dd></div>
             </dl>
             <RadioGroup<Format>
               label="Format"
@@ -401,7 +415,7 @@ export function StudentTestBuilder() {
               </Notice>
             ) : null}
             <Button type="submit" variant="primary" busy={busy} className="w-full sm:w-auto">
-              {format === "online" ? "Make the test and start" : "Make the test"}
+              {format === "online" ? LABELS.startTest : "Create printable test"}
             </Button>
           </div>
         </Panel>

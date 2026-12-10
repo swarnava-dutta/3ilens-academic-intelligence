@@ -1,7 +1,7 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { ChartPie, Gauge, ChartNoAxesColumn, Layers, TrendingUp } from "lucide-react";
+import { ChartPie, ChartNoAxesColumn, Layers, TrendingUp } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { DataTable, Donut, Histogram, LineChart } from "@/components/charts";
@@ -24,78 +24,6 @@ import {
 } from "./format";
 import { MIN_SPREAD_N } from "./headline";
 import type { CohortTab, ParamPatch } from "./url";
-
-/**
- * Where the batch stands: the urgency split as a ring with the rule in words, and under 5 students
- * the top and lowest score (from 5, the score distribution has its own panel).
- */
-export function ScoreSpread({
-  cohort,
-  className,
-}: {
-  cohort: Cohort;
-  href?: (patch: ParamPatch) => string;
-  onReveal?: (tab: CohortTab) => void;
-  className?: string;
-}) {
-  const staff = useStaffRoutes();
-  const scope = cohort.scope;
-  const head = cohort.headline;
-  const counts = cohort.urgency_counts;
-  const n = scope?.students ?? 0;
-  return (
-    <Panel icon={Gauge}
-      id="score-spread"
-      className={cn("scroll-mt-4", className)}
-      title="Class Position"
-      description="At Risk · Needs Attention · On Track"
-    >
-      <Donut
-        centerValue={String(n)}
-        centerLabel={n === 1 ? "student" : "students"}
-        label={`${counts.at_risk} at risk, ${counts.needs_attention} need attention and ${counts.on_track} on track, of ${plural(n, "student")}.`}
-        segments={[
-          { label: "At risk", value: counts.at_risk, tone: "critical" },
-          {
-            label: "Needs attention",
-            value: counts.needs_attention,
-            tone: "warning",
-          },
-          { label: "On track", value: counts.on_track, tone: "good" },
-        ]}
-      />
-      <Notice className="mt-3">Under 55% at risk, under 70% needs attention; one level worse with 2 or more chapters under 40%.</Notice>
-
-      {n > 1 && n < MIN_SPREAD_N && head ? (
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 border-t border-line-soft pt-3">
-          {[
-            ["Top score", head.top_pct, head.top_student, head.top_submission_id],
-            ["Lowest score", head.lowest_pct ?? null, head.lowest_student ?? null, head.lowest_submission_id ?? null],
-          ].map(([labelText, value, who, id]) => (
-            <div key={String(labelText)} className="min-w-0">
-              <dt className="text-xs text-fg-muted">{labelText}</dt>
-              <dd className="text-figure tabular-nums text-heading">
-                {formatNumber(value as number | null, 1)}
-                <span className="ml-0.5 text-sm font-normal text-fg-muted">%</span>
-              </dd>
-              {who ? (
-                <dd className="truncate text-dense">
-                  {typeof id === "number" ? (
-                    <Link href={reportHref(staff, id)} className={cn(nameLink, "font-normal")}>
-                      {String(who)}
-                    </Link>
-                  ) : (
-                    String(who)
-                  )}
-                </dd>
-              ) : null}
-            </div>
-          ))}
-        </dl>
-      ) : null}
-    </Panel>
-  );
-}
 
 /** Students per score band (from 5 students), with the median band marked. */
 export function DistributionPanel({ cohort, className }: { cohort: Cohort; className?: string }) {
@@ -154,7 +82,7 @@ export function SubjectPanel({ cohort, className }: { cohort: Cohort; className?
       id="subjects"
       className={cn("scroll-mt-4", className)}
       title="Subject Performance"
-      action={subjects.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All"}</button> : null}
+      action={subjects.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all"}</button> : null}
       description={
         n > 0 && n < 3
           ? `Individual evidence · ${RETEACH_LINE}% re-teach line`
@@ -172,7 +100,7 @@ export function SubjectPanel({ cohort, className }: { cohort: Cohort; className?
                 <span className="min-w-0 text-sm font-medium text-heading">{s.subject}</span>
                 <span className="flex flex-wrap items-center justify-end gap-2 text-sm tabular-nums">
                   <span className="whitespace-nowrap font-medium text-heading">{pct1(s.mean)}</span>
-                  <Tag tone={s.mean < RETEACH_LINE ? "warn" : "ok"}>{s.mean < RETEACH_LINE ? "Focus" : "Keep Warm"}</Tag>
+                  <Tag tone={s.mean < RETEACH_LINE ? "warn" : "ok"}>{s.mean < RETEACH_LINE ? "Re-teach" : "Maintain"}</Tag>
                   {prev && s.change !== null ? (
                     <span className={cn("ml-2 text-xs", changeText(s.change))}>
                       {signed1(s.change)} pts since {prev}

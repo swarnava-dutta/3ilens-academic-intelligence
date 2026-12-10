@@ -181,7 +181,7 @@ function WrittenErrors({ cohort }: { cohort: Cohort }) {
           </li>
         ))}
       </ul>
-      {byQuestion.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "mt-2 min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All Questions"}</button> : null}
+      {byQuestion.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "mt-2 min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all questions"}</button> : null}
     </Panel>
   );
 }
@@ -466,7 +466,7 @@ export function QuestionsTab({
         {target === null && (rows.length > SHOW || rows.length > SHOW_PHONE) ? (
           <div className={cn("border-t border-line-soft px-4 py-2.5", rows.length <= SHOW && "sm:hidden")}>
             <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)} className={cn(link, "min-h-11 text-dense sm:min-h-0")}>
-              {showAll ? "Show Fewer" : `View All ${rows.length}`}
+              {showAll ? "Show fewer" : `View all ${rows.length}`}
             </button>
           </div>
         ) : null}

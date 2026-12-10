@@ -1,6 +1,5 @@
 import { CircleCheck, CircleMinus, ShieldCheck } from "lucide-react";
-import { LinkButton, Panel, Tag, link, tapTarget, type Tone } from "@/components/ui";
-import { routes } from "@/lib/routes";
+import { Panel, Tag, link, tapTarget, type Tone } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import type { Confidence, ConfidenceLevel } from "./confidence";
 
@@ -26,16 +25,7 @@ function Reason({ text, supports }: { text: string; supports: boolean }) {
  * "Confidence in assessment: High / Moderate / Limited" with the reasons (journey S37). It describes
  * the evidence, never the chance of a result: low confidence means little evidence, not wrong marks.
  */
-export function ConfidencePanel({
-  confidence,
-  showAction = true,
-  className,
-}: {
-  confidence: Confidence;
-  /** The "Generate a test" link (off where the page already offers it beside this panel). */
-  showAction?: boolean;
-  className?: string;
-}) {
+export function ConfidencePanel({ confidence, className }: { confidence: Confidence; className?: string }) {
   const reasons = [...confidence.limits.map((text) => ({ text, supports: false })), ...confidence.supports.map((text) => ({ text, supports: true }))];
   const shown = reasons.slice(0, SHOWN);
   const rest = reasons.slice(SHOWN);
@@ -66,14 +56,7 @@ export function ConfidencePanel({
           </ul>
         </details>
       ) : null}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line-soft pt-3">
-        <p className="min-w-0 max-w-reading text-dense text-fg-muted">{confidence.next}</p>
-        {showAction ? (
-          <LinkButton href={routes.student.newTest} variant="quiet" size="sm">
-            Generate a test
-          </LinkButton>
-        ) : null}
-      </div>
+      <p className="mt-3 max-w-reading border-t border-line-soft pt-3 text-dense text-fg-muted">{confidence.next}</p>
     </Panel>
   );
 }

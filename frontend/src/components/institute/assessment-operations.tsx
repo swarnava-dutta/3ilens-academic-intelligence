@@ -10,7 +10,7 @@ import { hasAnswersToConfirm, type QueueFilter } from "@/components/workspace/fo
 import type { Submission } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type OperationState = "received" | "validating" | "needs_input" | "needs_review" | "scoring" | "ready" | "released" | "failed";
+type OperationState = "received" | "validating" | "needs_review" | "scoring" | "ready" | "released" | "failed";
 
 interface OperationRow {
   state: OperationState;
@@ -24,23 +24,21 @@ interface OperationRow {
 const STATES: Omit<OperationRow, "count">[] = [
   { state: "received", label: "Received", tone: "neutral", filter: "PROCESSING", hash: "#queue-processing" },
   { state: "validating", label: "Validating", tone: "info", filter: "PROCESSING", hash: "#queue-processing" },
-  { state: "needs_input", label: "Needs input", tone: "warn", filter: "HUMAN_REVIEW_REQUIRED", hash: "#queue-review" },
-  { state: "needs_review", label: "Needs review", tone: "warn", filter: "HUMAN_REVIEW_REQUIRED", hash: "#queue-review" },
+  { state: "needs_review", label: "Needs your check", tone: "warn", filter: "HUMAN_REVIEW_REQUIRED", hash: "#queue-review" },
   { state: "scoring", label: "Scoring", tone: "info", filter: "PROCESSING", hash: "#queue-processing" },
-  { state: "ready", label: "Ready", tone: "ok", filter: "COMPLETED", hash: "#queue-completed" },
+  { state: "ready", label: "Ready to release", tone: "ok", filter: "COMPLETED", hash: "#queue-completed" },
   { state: "released", label: "Released", tone: "ok", filter: "COMPLETED", hash: "#queue-completed" },
   { state: "failed", label: "Failed", tone: "bad", filter: "FAILED", hash: "#queue-failed" },
 ];
 
-const INPUT_REASONS = new Set<Submission["review_reason"]>(["paper_mismatch", "paper_reordered", "no_answers"]);
-
 function stateOf(submission: Submission): OperationState {
   if (submission.status === "HUMAN_REVIEW_REQUIRED") {
-    return INPUT_REASONS.has(submission.review_reason) ? "needs_input" : "needs_review";
+    return "needs_review";
   }
   if (hasAnswersToConfirm(submission)) return "needs_review";
   if (submission.status === "COMPLETED" && submission.release_status === "RELEASED") return "released";
-  return processingState(submission);
+  const state = processingState(submission);
+  return state === "needs_input" ? "needs_review" : state;
 }
 
 const COLUMNS: DataTableColumn<OperationRow>[] = [

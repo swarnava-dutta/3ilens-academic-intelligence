@@ -51,7 +51,7 @@ function People({
         </li>
       ))}
     </ul>
-    {rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : `View All ${rows.length}`}</button> : null}
+    {rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : `View all ${rows.length}`}</button> : null}
     </>
   );
 }
@@ -120,7 +120,7 @@ function ChapterTable({
       </div>
       {rows.length > FIRST ? (
         <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "mt-2 min-h-11 text-dense sm:min-h-0")}>
-          {all ? "Show Fewer" : `View All ${rows.length}`}
+          {all ? "Show fewer" : `View all ${rows.length}`}
         </button>
       ) : null}
     </div>
@@ -281,7 +281,7 @@ export function BehaviourTab({ cohort }: { cohort: Cohort }) {
 
         {transfer ? (
           <Panel icon={Brain} title="Recall & Application" description="Accuracy by question level"
-            action={bloom.length > FIRST ? <button type="button" aria-expanded={allBloom} onClick={() => setAllBloom((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{allBloom ? "Show Fewer" : "View All Levels"}</button> : null}>
+            action={bloom.length > FIRST ? <button type="button" aria-expanded={allBloom} onClick={() => setAllBloom((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{allBloom ? "Show fewer" : "View all levels"}</button> : null}>
             <div className="space-y-4">
               {bloom.length ? (
                 <BarList

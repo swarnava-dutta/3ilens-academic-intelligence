@@ -1,227 +1,137 @@
 "use client";
 
-import { useState } from "react";
-import { CircleX, LoaderCircle } from "lucide-react";
-import { label as labelCls } from "@/components/ui";
+import { useRef, useState } from "react";
+import { CircleX, LoaderCircle, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { useStaffRoutes } from "@/components/shell/staff-area";
+import { useOptionalSession } from "@/components/shell/session-context";
+import { Notice, label as labelCls } from "@/components/ui";
 import { createIntervention, errorMessage } from "@/lib/api";
+import { addDays, createPlanAction } from "@/lib/actions-api";
 import { plural } from "@/lib/format";
-import type { CohortChapter } from "@/lib/types";
+import type { CohortChapterStudent, InterventionInput, InterventionKind, InterventionRecord } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { todayIst } from "@/components/students/format";
 import { btnPrimary, btnSecondary, Dialog, fieldClass } from "./dialog";
-import { formatPct, RETEACH_LINE } from "./format";
-
-const DEFAULT_CLASS_ACTION = "10-min re-teach + 5 unseen questions";
+import { formatPct } from "./format";
 
 export interface LogTarget {
-  chapter: CohortChapter;
-  /** Faculty lead of the batch (prefilled; editable). */
+  topic: string;
+  subject: string;
+  students: CohortChapterStudent[];
   taughtBy: string;
-  /** yyyy-mm-dd, set when the dialog is opened. */
   today: string;
+  action?: string;
+  kind?: InterventionKind;
 }
 
-/** Local yyyy-mm-dd (call from an event handler, never during render). */
-export function todayIso(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const todayIso = todayIst;
+
+export async function saveInterventionTargets(
+  students: CohortChapterStudent[],
+  input: Omit<InterventionInput, "submission_id">,
+  subject: string,
+  planKind: "practice" | "reassess",
+  previous: { records: Map<number, InterventionRecord>; completed: Set<number> },
+) {
+  const records = new Map(previous.records);
+  const completed = new Set(previous.completed);
+  const failures: { name: string; message: string }[] = [];
+  for (const student of students) {
+    if (completed.has(student.submission_id)) continue;
+    try {
+      let record = records.get(student.submission_id);
+      if (!record) {
+        record = await createIntervention({ ...input, submission_id: student.submission_id });
+        records.set(student.submission_id, record);
+      }
+      await createPlanAction(student.student_ref, {
+        submission_id: student.submission_id, title: input.action.slice(0, 300), chapter: input.topic, subject,
+        kind: planKind, status: "pending", due_date: input.due_date, reason: input.note?.slice(0, 300) ?? null,
+      });
+      completed.add(student.submission_id);
+    } catch (err) {
+      failures.push({ name: student.student_name, message: `${records.has(student.submission_id) ? "Intervention saved; pending action failed. " : ""}${errorMessage(err)}` });
+    }
+  }
+  return { records, completed, failures };
 }
 
-function LogForm({
-  target,
-  onClose,
-  onLogged,
-}: {
-  target: LogTarget;
-  onClose: () => void;
-  onLogged: (count: number) => void;
-}) {
-  const { chapter } = target;
-  const [action, setAction] = useState(DEFAULT_CLASS_ACTION);
-  const [taughtBy, setTaughtBy] = useState(target.taughtBy);
-  const [date, setDate] = useState(target.today);
-  const [checked, setChecked] = useState<Set<number>>(() => new Set(chapter.below_60_students.map((s) => s.submission_id)));
+function LogForm({ target, onClose, onLogged }: { target: LogTarget; onClose: () => void; onLogged: (count: number) => void }) {
+  const staff = useStaffRoutes();
+  const user = useOptionalSession();
+  const [action, setAction] = useState(target.action ?? "10-min re-teach + 5 unseen questions");
+  const [taughtBy, setTaughtBy] = useState(user?.name || target.taughtBy);
+  const [deadline, setDeadline] = useState(() => addDays(target.today, 7));
+  const [planKind, setPlanKind] = useState<"practice" | "reassess">("practice");
+  const [note, setNote] = useState("");
+  const students = [...new Map(target.students.map((student) => [student.student_ref, student])).values()];
+  const [checked, setChecked] = useState(() => new Set(students.map((student) => student.submission_id)));
   const [saving, setSaving] = useState(false);
+  const [showAllStudents, setShowAllStudents] = useState(false);
   const [failures, setFailures] = useState<{ name: string; message: string }[]>([]);
-  const [done, setDone] = useState<Set<number>>(() => new Set());
-
-  const pending = chapter.below_60_students.filter((s) => checked.has(s.submission_id) && !done.has(s.submission_id));
-  const formId = `log-${chapter.topic.replace(/\W+/g, "-")}`;
+  const [saved, setSaved] = useState<{ records: Map<number, InterventionRecord>; completed: Set<number> }>(() => ({ records: new Map(), completed: new Set() }));
+  const inFlight = useRef(false);
+  const formId = `log-${target.topic.replace(/\W+/g, "-")}`;
+  const pending = students.filter((student) => checked.has(student.submission_id) && !saved.completed.has(student.submission_id));
+  const started = saved.records.size > 0;
+  const success = saved.completed.size > 0 && pending.length === 0 && failures.length === 0;
+  const record = saved.records.values().next().value;
+  const retestHref = record ? `${staff.newTest}?${new URLSearchParams({ objective: "reassessment", chapter: target.topic, intervention: String(record.id) })}` : staff.newTest;
 
   async function submit() {
-    if (!pending.length || !action.trim() || !taughtBy.trim()) return;
+    if (inFlight.current || !pending.length || !action.trim() || !taughtBy.trim() || !deadline) return;
+    inFlight.current = true;
     setSaving(true);
     setFailures([]);
-    const appliedAt = date && date !== target.today ? `${date}T10:00:00+05:30` : null;
-    const failed: { name: string; message: string }[] = [];
-    const ok = new Set(done);
-    for (const student of pending) {
-      try {
-        await createIntervention({
-          submission_id: student.submission_id,
-          topic: chapter.topic,
-          kind: "class_intervention",
-          action: action.trim(),
-          source: "faculty",
-          applied_by: taughtBy.trim(),
-          applied_at: appliedAt,
-          hours: null,
-          compliance: null,
-          note: null,
-        });
-        ok.add(student.submission_id);
-      } catch (err) {
-        failed.push({ name: student.student_name, message: errorMessage(err) });
-      }
+    try {
+      const result = await saveInterventionTargets(pending, {
+        topic: target.topic, kind: planKind === "reassess" ? "custom" : target.kind ?? "class_intervention",
+        action: action.trim(), source: "faculty", applied_by: taughtBy.trim(), applied_at: null,
+        hours: null, compliance: null, note: note.trim() || null, due_date: deadline,
+      }, target.subject, planKind, saved);
+      setSaved(result);
+      setFailures(result.failures);
+      const added = result.completed.size - saved.completed.size;
+      if (added > 0 || result.records.size > saved.records.size) onLogged(result.failures.length ? -Math.max(added, 1) : result.completed.size);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
     }
-    setDone(ok);
-    setFailures(failed);
-    setSaving(false);
-    const logged = ok.size - done.size;
-    if (!failed.length) onLogged(ok.size);
-    else if (logged > 0) onLogged(-logged); // partial: keep the dialog open with the failures listed
   }
 
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      eyebrow="Class intervention"
-      title={`Log a re-teach: ${chapter.topic}`}
-      description={`${plural(chapter.below_60, "student")} below ${RETEACH_LINE}% in this chapter. The change is measured at each student's next test.`}
-      footer={
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button type="button" onClick={onClose} className={btnSecondary}>
-            {done.size ? "Close" : "Cancel"}
-          </button>
-          <button
-            type="submit"
-            form={formId}
-            disabled={saving || !pending.length || !action.trim() || !taughtBy.trim()}
-            className={btnPrimary}
-          >
-            {saving ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" strokeWidth={1.75} aria-hidden /> : null}
-            {failures.length && done.size ? "Retry the rest" : `Log for ${plural(pending.length, "student")}`}
-          </button>
-        </div>
-      }
-    >
-      <form
-        id={formId}
-        className="space-y-4 text-sm"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <div className="space-y-1.5">
-          <label htmlFor={`${formId}-action`} className={`${labelCls} block`}>
-            What you will do
-          </label>
-          <textarea
-            id={`${formId}-action`}
-            value={action}
-            onChange={(e) => setAction(e.target.value)}
-            rows={2}
-            maxLength={1000}
-            className={`${fieldClass} h-auto py-2`}
-          />
-        </div>
-        <fieldset>
-          <legend className={labelCls}>
-            Students ({checked.size} of {chapter.below_60_students.length} selected)
-          </legend>
-          <ul className="mt-1.5 max-h-56 divide-y divide-line-soft overflow-y-auto rounded-control border border-line">
-            {chapter.below_60_students.map((s) => (
-              <li key={s.submission_id}>
-                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-canvas">
-                  <input
-                    type="checkbox"
-                    checked={checked.has(s.submission_id)}
-                    disabled={done.has(s.submission_id)}
-                    onChange={(e) =>
-                      setChecked((prev) => {
-                        const next = new Set(prev);
-                        if (e.target.checked) next.add(s.submission_id);
-                        else next.delete(s.submission_id);
-                        return next;
-                      })
-                    }
-                    className="size-4 accent-accent-600"
-                  />
-                  <span className="min-w-0 flex-1 truncate text-heading">{s.student_name}</span>
-                  <span className="text-xs tabular-nums text-fg-muted">
-                    {done.has(s.submission_id) ? "logged" : formatPct(s.mastery)}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </fieldset>
+  return <Dialog open onClose={() => { if (!inFlight.current) onClose(); }} eyebrow="Faculty action" title={`Log intervention · ${target.topic}`}
+    description={`${plural(students.length, "student")}. Each selected student gets a pending action due on the teacher deadline.`}
+    footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <button type="button" onClick={onClose} disabled={saving} className={`${btnSecondary} min-h-11`}>{started ? "Close" : "Cancel"}</button>
+      {success ? <Link href={retestHref} className={cn(btnPrimary, "h-auto min-h-11 whitespace-normal py-2")}><RotateCcw className="size-4 shrink-0" aria-hidden /><span className="min-w-0">Assign retest to these {saved.completed.size} students</span></Link> : <button type="submit" form={formId} disabled={saving || !pending.length || !action.trim() || !taughtBy.trim() || !deadline} className={`${btnPrimary} min-h-11`}>
+        {saving ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
+        {saving ? "Logging…" : failures.length ? "Retry remaining actions" : "Log intervention"}
+      </button>}
+    </div>}>
+    {success ? <Notice tone="ok">Intervention logged for {plural(saved.completed.size, "student")}. Pending actions are due {deadline}.</Notice> : <form id={formId} className="space-y-4 text-sm" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <fieldset disabled={saving || started} className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor={`${formId}-by`} className={`${labelCls} block`}>
-              Taught by
-            </label>
-            <input
-              id={`${formId}-by`}
-              value={taughtBy}
-              onChange={(e) => setTaughtBy(e.target.value)}
-              maxLength={120}
-              required
-              className={fieldClass}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor={`${formId}-date`} className={`${labelCls} block`}>
-              Date
-            </label>
-            <input
-              id={`${formId}-date`}
-              type="date"
-              value={date}
-              max={target.today}
-              onChange={(e) => setDate(e.target.value)}
-              className={fieldClass}
-            />
-          </div>
+          <div className="space-y-1.5"><label htmlFor={`${formId}-deadline`} className={`${labelCls} block`}>Teacher deadline (required)</label><input id={`${formId}-deadline`} type="date" value={deadline} onChange={(event) => setDeadline(event.target.value)} required className={`${fieldClass} min-h-11`} /></div>
+          <div className="space-y-1.5"><label htmlFor={`${formId}-kind`} className={`${labelCls} block`}>Action type</label><select id={`${formId}-kind`} value={planKind} onChange={(event) => setPlanKind(event.target.value as "practice" | "reassess")} className={`${fieldClass} min-h-11`}><option value="practice">Practice / re-teach</option><option value="reassess">Reassessment</option></select></div>
         </div>
-        {failures.length ? (
-          <div role="alert" className="flex items-start gap-2 text-heading">
-            <CircleX className="mt-0.5 size-4 shrink-0 text-bad-600" strokeWidth={1.75} aria-hidden />
-            <div>
-            <p className="font-medium">
-              {done.size ? `Logged for ${plural(done.size, "student")}; ` : ""}
-              {plural(failures.length, "student")} could not be logged:
-            </p>
-            <ul className="mt-1 list-disc pl-5 text-xs">
-              {failures.map((f) => (
-                <li key={f.name}>
-                  {f.name}: {f.message}
-                </li>
-              ))}
-            </ul>
-            </div>
-          </div>
-        ) : null}
-      </form>
-    </Dialog>
-  );
+        <div className="space-y-1.5"><label htmlFor={`${formId}-action`} className={`${labelCls} block`}>What you will do (required)</label><textarea id={`${formId}-action`} value={action} onChange={(event) => setAction(event.target.value)} rows={2} maxLength={1000} required className={`${fieldClass} h-auto min-h-11 py-2`} /></div>
+        <div className="space-y-1.5"><label htmlFor={`${formId}-note`} className={`${labelCls} block`}>Note (optional)</label><textarea id={`${formId}-note`} value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={1000} className={`${fieldClass} h-auto min-h-11 py-2`} /></div>
+        <div className="space-y-1.5"><label htmlFor={`${formId}-by`} className={`${labelCls} block`}>Teacher</label><input id={`${formId}-by`} value={taughtBy} readOnly={Boolean(user)} onChange={(event) => setTaughtBy(event.target.value)} maxLength={120} required className={`${fieldClass} min-h-11`} /></div>
+      </fieldset>
+      <fieldset disabled={saving}><legend className={labelCls}>Students ({checked.size} selected)</legend>
+        <ul className="mt-1.5 max-h-56 divide-y divide-line-soft overflow-y-auto rounded-control border border-line">{(showAllStudents ? students : students.slice(0, 5)).map((student) => <li key={student.submission_id}><label className="flex min-h-11 cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-canvas">
+          <input type="checkbox" checked={checked.has(student.submission_id)} disabled={saved.records.has(student.submission_id)} onChange={(event) => setChecked((previous) => { const next = new Set(previous); if (event.target.checked) next.add(student.submission_id); else next.delete(student.submission_id); return next; })} className="size-4 accent-accent-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600" />
+          <span className="min-w-0 flex-1 break-words text-heading">{student.student_name}</span><span className="shrink-0 whitespace-nowrap text-xs text-fg-muted">{saved.completed.has(student.submission_id) ? "Logged" : formatPct(student.mastery)}</span>
+        </label></li>)}</ul>
+        {students.length > 5 ? <button type="button" onClick={() => setShowAllStudents((value) => !value)} aria-expanded={showAllStudents} className={`${btnSecondary} mt-2 min-h-11`}>{showAllStudents ? "Show fewer" : `View all ${students.length} students`}</button> : null}
+      </fieldset>
+      {failures.length ? <div role="alert" className="flex items-start gap-2 text-heading"><CircleX className="mt-0.5 size-4 shrink-0 text-bad-600" aria-hidden /><div><p>{saved.completed.size} of {checked.size} students have an intervention and pending action. Retry the remaining actions.</p><ul className="mt-1 list-disc pl-5 text-xs">{failures.map((failure, index) => <li key={index}>{failure.name}: {failure.message}</li>)}</ul></div></div> : null}
+    </form>}
+  </Dialog>;
 }
 
-/**
- * "Log class intervention" for one chapter: one intervention record per checked student (kind
- * class_intervention, on their sheet in this test), so the effect shows at their next test.
- */
-export function LogInterventionDialog({
-  target,
-  onClose,
-  onLogged,
-}: {
-  target: LogTarget | null;
-  onClose: () => void;
-  /** count > 0: all logged (the dialog closes); count < 0: some logged, some failed. */
-  onLogged: (count: number) => void;
-}) {
+export function LogInterventionDialog({ target, onClose, onLogged }: { target: LogTarget | null; onClose: () => void; onLogged: (count: number) => void }) {
   if (!target) return null;
-  return <LogForm key={target.chapter.topic} target={target} onClose={onClose} onLogged={onLogged} />;
+  return <LogForm key={`${target.topic}:${target.students.map((student) => student.submission_id).join(",")}`} target={target} onClose={onClose} onLogged={onLogged} />;
 }

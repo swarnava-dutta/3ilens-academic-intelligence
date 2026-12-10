@@ -2,18 +2,18 @@
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import type { staffRoutes } from "@/lib/staff-routes";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { Plus, Upload } from "lucide-react";
 import { useHealth } from "@/components/app-shell";
-import { ImportPlaceholder } from "@/components/tests/import-placeholder";
-import { Toast, type ToastMessage } from "@/components/ui";
+import { Button, Panel, Toast, type ToastMessage } from "@/components/ui";
 import type { Submission } from "@/lib/types";
 import { AiReadinessBanner } from "./ai-readiness-banner";
-import { countByFilter, needsTeacher } from "./format";
+import { isReadyToRelease, needsTeacher } from "./format";
 import { activeIntakeId } from "./intake-banner";
 import { PipelineStrip } from "./pipeline-strip";
 import { ProcessingQueue, QueueSkeletonCard } from "./processing-queue";
-import { ReadQuality, ReviewPanel, staffReportHref } from "./review-panel";
+import { ReadQuality, staffReportHref } from "./review-panel";
 import { UploadCard } from "./upload-card";
 import { useSubmissions } from "./use-submissions";
 import { WorkspaceHero } from "./workspace-hero";
@@ -78,9 +78,10 @@ function useFinishedSheets(staff: ReturnType<typeof staffRoutes>, submissions: S
 }
 
 /**
- * The Intake page: title and summary (sheets that need your input first), the upload panel as the
- * focal module with its steps and the review list beside it, the uploaded sheets, and the technical
- * details folded away at the foot. Reads ?test=<id> (a saved test's key as this intake's key), so it
+ * The Intake page: title, then the upload panel and the queue. When sheets wait for a check or a
+ * release on arrival, the queue comes first and the upload panel is one line that opens in place;
+ * otherwise (or with ?test=<id>) the upload panel comes first, open. Technical details are folded
+ * away at the foot. Reads ?test=<id> (a saved test's key as this intake's key), so it
  * renders inside <Suspense>.
  */
 export function FacultyWorkspace() {
@@ -93,6 +94,30 @@ export function FacultyWorkspace() {
   const [dismissedIntakes, setDismissedIntakes] = useState<string[]>([]);
   const health = healthState.health;
   const finished = useFinishedSheets(staff, queue.submissions);
+  // Decided once, when the queue first loads, so the panel never folds away mid-upload.
+  const [queueFirst, setQueueFirst] = useState<boolean | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const focusIntake = useRef(false);
+  if (queueFirst === null && queue.submissions) {
+    setQueueFirst(queue.submissions.some((s) => needsTeacher(s) || isReadyToRelease(s)));
+  }
+  const intakeFirst = testId !== null || queueFirst === false;
+  const intakeOpen = intakeFirst || expanded;
+
+  // An "#upload" link (the journey steps, the queue's empty state) opens the folded panel.
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === "#upload") setExpanded(true);
+    };
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (!intakeOpen || !focusIntake.current) return;
+    focusIntake.current = false;
+    document.getElementById("upload")?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)")?.focus();
+  }, [intakeOpen]);
 
   // SHA-256 -> first submission with those bytes (the "uploaded before" hint at intake).
   const knownHashes = new Map<string, Submission>();
@@ -119,47 +144,63 @@ export function FacultyWorkspace() {
     if (startedIntake === intakeBatchId) setStartedIntake(null);
   }
 
+  const intake = intakeOpen ? (
+    <UploadCard
+      key="intake"
+      health={health}
+      knownHashes={knownHashes}
+      submissions={queue.submissions}
+      onUploaded={handleUploaded}
+      onIntakeStarted={handleIntakeStarted}
+      onQueueChanged={() => void refresh()}
+      testId={testId}
+    />
+  ) : (
+    <Panel
+      key="intake-folded"
+      id="upload"
+      title="New answer sheets"
+      icon={Upload}
+      description="Upload printed or typed answer sheets with their answer key to grade them."
+      action={
+        <Button
+          variant="primary"
+          icon={Plus}
+          aria-expanded={false}
+          onClick={() => {
+            focusIntake.current = true;
+            setExpanded(true);
+          }}
+        >
+          Add answer sheets
+        </Button>
+      }
+    />
+  );
+  // The queue reads batch/test/urgency filters from the URL (useSearchParams).
+  const review = (
+    <Suspense key="queue" fallback={<QueueSkeletonCard />}>
+      <ProcessingQueue
+        queue={queue}
+        intakeBatchId={intakeBatchId}
+        onDismissIntake={dismissIntake}
+        batchTargetSeconds={health?.batch_target_seconds}
+      />
+    </Suspense>
+  );
+
   return (
     <div className="min-w-0 space-y-4">
-      <WorkspaceHero
-        health={health}
-        counts={queue.submissions ? countByFilter(queue.submissions) : null}
-        submissions={queue.submissions}
-        error={queue.error}
-      />
+      <WorkspaceHero />
       <AiReadinessBanner {...healthState} />
-      <UploadCard
-        health={health}
-        knownHashes={knownHashes}
-        submissions={queue.submissions}
-        onUploaded={handleUploaded}
-        onIntakeStarted={handleIntakeStarted}
-        onQueueChanged={() => void refresh()}
-        aside={
-          <div className="grid min-w-0 content-start gap-4">
-            {queue.submissions?.some((s) => needsTeacher(s) || s.status === "FAILED") ? (
-              <ReviewPanel submissions={queue.submissions} error={queue.error} />
-            ) : null}
-            <ImportPlaceholder title="Structured OMR response import" note="For now, record scanned answer sheets above with Record offline intake." />
-          </div>
-        }
-        testId={testId}
-      />
-      {/* The queue reads batch/test/urgency filters from the URL (useSearchParams). */}
-      <Suspense fallback={<QueueSkeletonCard />}>
-        <ProcessingQueue
-          queue={queue}
-          intakeBatchId={intakeBatchId}
-          onDismissIntake={dismissIntake}
-          batchTargetSeconds={health?.batch_target_seconds}
-        />
-      </Suspense>
+      {intakeFirst ? [intake, review] : [review, intake]}
       <PipelineStrip
         ocrAdapter={health?.ocr_adapter ?? null}
         voiceModel={health?.voice_enabled ? health.transcription_model || "gpt-transcribe" : null}
         threshold={health?.ocr_confidence_threshold ?? null}
         cacheEnabled={health?.ocr_cache_enabled ?? false}
       >
+        <p className="text-sm text-fg-muted">Structured OMR response import is not in this demo; upload scanned answer sheets above.</p>
         <ReadQuality submissions={queue.submissions} />
       </PipelineStrip>
       {/* Each sheet that finishes, needs input or fails, for screen readers (the list updates silently). */}

@@ -23,7 +23,7 @@ import {
 import { useSingleIntake, type SheetIdentity } from "./intake/use-single-intake";
 import { rubricQuestionOptions } from "./intake/voice-fields";
 import { intakeSteps } from "./intake-steps";
-import { PaperCodeForm, TestKeyNote, useTestKey } from "./test-key";
+import { PaperCodeForm, TestAssignmentSelect, TestKeyNote, useTestKey } from "./test-key";
 
 type Mode = "single" | "batch";
 
@@ -42,10 +42,7 @@ interface UploadCardProps {
   onQueueChanged?: () => void;
   /** Review actions beside the upload panel above 1100 px. */
   aside?: ReactNode;
-  /**
-   * A saved test (?test=<id>): its answer-key PDF becomes this intake's key source, read from the
-   * PDF's text with no AI call. Nothing is stored until the first sheet is uploaded with it.
-   */
+  /** A saved test (?test=<id>): printed sheets use its fixed key and sheet endpoint. */
   testId?: number | null;
   /**
    * A student's own upload: one sheet, the name (and roll no) from the session and the batch fixed;
@@ -58,10 +55,8 @@ interface UploadCardProps {
 
 /**
  * Intake card. Single sheet (one student) or Batch / folder (many files, staged and checked in
- * the browser, uploaded 3 at a time under one intake batch id). Every intake brings its own answer
- * key: the answer key file, the question paper or both (one drop zone), a JSON / text key or pasted
- * text, drafted on the fly and used at once - nothing is picked from a saved list. Sheets sent
- * while the key is still drafted wait in the browser and go the moment it is ready.
+ * the browser, uploaded 3 at a time). Saved tests use their fixed answer key; loose sheets bring
+ * their own key. Sheets sent while a loose key is drafted wait until it is ready.
  */
 export function UploadCard({
   health,
@@ -79,7 +74,7 @@ export function UploadCard({
   const [mode, setMode] = useState<Mode>("single");
   const [languages, setLanguages] = useState<LanguageHint[]>(["en"]);
   const [pickedBatch, setBatchId] = useState<number | null>(null);
-  const batchId = identity ? (identity.batchId ?? null) : pickedBatch;
+  const [pickedAssignment, setAssignment] = useState<{ testId: number; id: number } | null>(null);
   /**
    * Sheets queued in the browser until the answer key is ready: the staged file / rows queued (a
    * file removed or replaced, or a cleared batch, is no longer queued) and the key's hand-edit count.
@@ -87,6 +82,8 @@ export function UploadCard({
   const [queuedSingle, setQueuedSingle] = useState<{ file: File; edits: number } | null>(null);
   const [queuedBatch, setQueuedBatch] = useState<{ rows: Set<string>; edits: number } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  /** An upload was clicked with no answer key: the key column is highlighted with the reason. */
+  const [keyNudge, setKeyNudge] = useState(false);
   /** A queued send is in flight (the effect below must not start it twice). */
   const flushing = useRef(false);
 
@@ -105,10 +102,16 @@ export function UploadCard({
     : DEFAULT_VOICE;
 
   const rubric = useRubricSource(submissions, onQueueChanged);
-  const testKey = useTestKey(testId, rubric.draftFromFile);
+  const testKey = useTestKey(testId);
+  const assignment = testKey?.status === "loaded" && pickedAssignment?.testId === testId
+    ? testKey.assignments.find((item) => item.id === pickedAssignment.id) : undefined;
+  const assignmentId = assignment?.id ?? null;
+  const batchId = identity ? (identity.batchId ?? null) : assignment?.batch_id ?? pickedBatch;
+  const keyReady = testId === null ? rubric.ready : testKey?.status === "loaded" && testKey.test.status !== "draft";
   // Printed papers are compared with the key's snapshot on the server (it exists after the first upload).
-  const single = useSingleIntake(onUploaded, maxBytes, voice.enabled, rubric.inspectRubricId, identity);
-  const batch = useBatchIntake(maxBytes, voice.enabled, rubric.inspectRubricId);
+  const inspectRubricId = testId === null ? rubric.inspectRubricId : null;
+  const single = useSingleIntake(onUploaded, maxBytes, voice.enabled, inspectRubricId, identity);
+  const batch = useBatchIntake(maxBytes, voice.enabled, inspectRubricId);
   // Sheets waiting for another upload to save the key count as busy: the key and options they go
   // with stay as they are until they are sent.
   const busy =
@@ -117,20 +120,20 @@ export function UploadCard({
     batch.running ||
     batch.pendingRun ||
     batch.views.some((v) => v.row.phase === "uploading" || v.waiting);
-  const regrading = rubric.regrade.running;
-  const questions = rubricQuestionOptions(rubric);
+  const regrading = testId === null && rubric.regrade.running;
+  const questions = testId === null ? rubricQuestionOptions(rubric) : [];
   const questionNumbers = questions.map((q) => q.question);
   const voiceStaged = mode === "single" ? single.isVoice : batch.views.some((v) => isVoiceRow(v.row));
-  const noKey = rubric.status === "none";
+  const noKey = testId === null && rubric.status === "none";
 
   /**
    * This render's intakes and settings. An upload click can wait for another upload to save the key
    * on the server: when it goes, it runs with these (the latest render), not with the render of the
    * click. The intakes read their rows from refs, so a row is never sent twice.
    */
-  const latest = useRef({ single, batch, languages, batchId, questionNumbers, onUploaded, onIntakeStarted });
+  const latest = useRef({ single, batch, testId, assignmentId, languages, batchId, questionNumbers, onUploaded, onIntakeStarted });
   useEffect(() => {
-    latest.current = { single, batch, languages, batchId, questionNumbers, onUploaded, onIntakeStarted };
+    latest.current = { single, batch, testId, assignmentId, languages, batchId, questionNumbers, onUploaded, onIntakeStarted };
   });
 
   // A file dropped just outside the drop zone must not make the browser navigate away from the demo.
@@ -147,17 +150,19 @@ export function UploadCard({
   }, []);
 
   /** What one upload sends: the key (snapshot id or inline) with the settings as they are now. */
-  function contextFor(target: RubricTarget): UploadContext {
+  function contextFor(target?: RubricTarget): UploadContext {
     const now = latest.current;
     return {
-      rubricId: target.rubricId,
-      rubricHash: target.rubricHash,
-      rubricJson: target.rubricJson,
-      rubricSourceFile: target.rubricSourceFile,
-      rubricKeyFile: target.rubricKeyFile,
-      rubricSourceRole: target.rubricSourceRole,
-      onRubricCreated: target.created,
-      onRubricLost: target.lost,
+      testId: now.testId ?? undefined,
+      assignmentId: now.assignmentId ?? undefined,
+      rubricId: target?.rubricId,
+      rubricHash: target?.rubricHash,
+      rubricJson: target?.rubricJson,
+      rubricSourceFile: target?.rubricSourceFile,
+      rubricKeyFile: target?.rubricKeyFile,
+      rubricSourceRole: target?.rubricSourceRole,
+      onRubricCreated: target?.created,
+      onRubricLost: target?.lost,
       languages: now.languages,
       batchId: now.batchId,
       questionNumbers: now.questionNumbers,
@@ -166,15 +171,22 @@ export function UploadCard({
     };
   }
 
+  async function uploadWithKey(go: (target?: RubricTarget) => Promise<void>): Promise<boolean> {
+    if (testId === null) return rubric.upload(go);
+    if (!keyReady) return false;
+    await go();
+    return true;
+  }
+
   /**
    * One upload click. Its sheets show "waiting" at once (their buttons disabled, one click per sheet)
    * until the upload starts - at once, or after another upload saved the key on the server - and it
    * runs with the state of that moment. False when the key is not valid then.
    */
-  async function sendHeld(keys: string[], run: boolean, go: (target: RubricTarget) => Promise<unknown>): Promise<boolean> {
+  async function sendHeld(keys: string[], run: boolean, go: (target?: RubricTarget) => Promise<unknown>): Promise<boolean> {
     let started = false;
     try {
-      return await rubric.upload(async (target) => {
+      return await uploadWithKey(async (target) => {
         started = true;
         latest.current.batch.release(keys, run);
         await go(target);
@@ -194,7 +206,7 @@ export function UploadCard({
       if (!single.hold()) return true;
       let started = false;
       try {
-        return await rubric.upload(async (target) => {
+        return await uploadWithKey(async (target) => {
           started = true;
           const now = latest.current.single;
           now.release();
@@ -213,17 +225,26 @@ export function UploadCard({
     });
   }
 
+  /** Upload click with no key yet: point at the key column instead of a disabled button. */
+  function nudgeKey() {
+    setKeyNudge(true);
+    rubricRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    rubricRef.current?.querySelector<HTMLElement>("[data-key-drop] button:not(:disabled)")?.focus({ preventScroll: true });
+  }
+
   /** Upload click: send now when the key is ready, else queue the sheets (and start a draft that is due). */
   function request(which: Mode) {
     setSendError(null);
-    if (noKey || regrading) return;
+    if (noKey) return nudgeKey();
+    if (regrading) return;
     if (which === "single" ? !single.check() : !batch.check()) return;
-    if (rubric.ready) {
+    if (keyReady) {
       void send(which).then((sent) => {
         if (!sent) setSendError(NO_KEY_MESSAGE);
       });
       return;
     }
+    if (testId !== null) return;
     if (which === "single") {
       if (single.file) setQueuedSingle({ file: single.file, edits: rubric.edits });
     } else {
@@ -246,8 +267,8 @@ export function UploadCard({
     if (!sent) setSendError(NO_KEY_MESSAGE);
   }
 
-  const singleWaiting = !!queuedSingle && queuedSingle.file === single.file;
-  const batchWaiting = !!queuedBatch && batch.views.some((v) => v.uploadable && queuedBatch.rows.has(v.row.key));
+  const singleWaiting = testId === null && !!queuedSingle && queuedSingle.file === single.file;
+  const batchWaiting = testId === null && !!queuedBatch && batch.views.some((v) => v.uploadable && queuedBatch.rows.has(v.row.key));
   // Queued before a hand edit made the key valid: they wait for a click, not the keystroke that did it.
   const singleHeld = !!queuedSingle && singleWaiting && rubric.ready && queuedSingle.edits !== rubric.edits;
   const batchHeld = !!queuedBatch && batchWaiting && rubric.ready && queuedBatch.edits !== rubric.edits;
@@ -256,7 +277,7 @@ export function UploadCard({
   // next pass sees the key as it is then. The first upload sends the key inline; the server keeps it
   // as this intake's snapshot for the rest.
   useEffect(() => {
-    if (!rubric.ready || regrading || flushing.current || busy) return;
+    if (testId !== null || !rubric.ready || regrading || flushing.current || busy) return;
     const which: Mode | null = singleWaiting && !singleHeld ? "single" : batchWaiting && !batchHeld ? "batch" : null;
     if (!which) return;
     flushing.current = true;
@@ -265,14 +286,15 @@ export function UploadCard({
     });
   });
 
-  const blockedReason = noKey
-    ? "Add the answer key or the question paper first: every upload is graded with its own key."
+  // No key yet is not a block: the button stays on and a click points at the key column.
+  const blockedReason = testId !== null && !keyReady
+    ? testKey?.status === "loaded" ? "Approve the saved test before uploading printed sheets." : "Uploads are paused until the saved test is ready."
     : regrading
       ? "The re-grade with this key is being queued. Upload when it is done."
       : null;
   const singleGate: IntakeGate = {
     blocked: blockedReason,
-    waiting: rubric.ready ? null : rubric.waitingNote,
+    waiting: testId !== null || rubric.ready ? null : rubric.waitingNote,
     queued: singleWaiting && !singleHeld,
     held: singleHeld,
     send: () => request("single"),
@@ -280,7 +302,7 @@ export function UploadCard({
   };
   const batchGate: IntakeGate = {
     blocked: blockedReason,
-    waiting: rubric.ready ? null : rubric.waitingNote,
+    waiting: testId !== null || rubric.ready ? null : rubric.waitingNote,
     queued: batchWaiting && !batchHeld,
     held: batchHeld,
     send: () => request("batch"),
@@ -296,7 +318,17 @@ export function UploadCard({
   const waitingSheets =
     (singleWaiting ? 1 : 0) +
     (batchWaiting && queuedBatch ? batch.views.filter((v) => v.uploadable && queuedBatch.rows.has(v.row.key)).length : 0);
-  const steps = intakeSteps(rubric, waitingSheets);
+  const steps = intakeSteps(testId === null ? rubric : {
+    ...rubric,
+    status: keyReady ? "ready" : "drafting",
+    content: null,
+    sheets: (submissions ?? []).filter((sheet) => sheet.test_id === testId),
+  }, waitingSheets);
+  if (testId !== null) steps[0] = {
+    id: "key", label: "Answer key",
+    state: keyReady ? "done" : testKey?.status === "error" || testKey?.status === "loaded" ? "error" : "current",
+    description: keyReady ? "Saved test's fixed key" : testKey?.status === "loaded" ? "Paper needs approval" : testKey?.status === "error" ? "Saved test unavailable" : "Loading saved test",
+  };
 
   const batchCount = batch.views.length;
   const modes = [
@@ -318,9 +350,8 @@ export function UploadCard({
       <Panel
         id="upload"
         titleId={`${ids}-title`}
-        title="Record offline intake"
+        title="Add answer sheets"
         icon={Upload}
-        description="Add the key · Stage the sheets · Upload and grade"
         action={identity ? null : <Segmented<Mode> label="Upload mode" value={mode} onChange={setMode} options={modes} />}
         flush
       >
@@ -342,10 +373,19 @@ export function UploadCard({
 
         <div className="grid min-w-0 gap-4 px-3 py-3 sm:px-4 min-[701px]:grid-cols-2 min-[701px]:gap-0 min-[1101px]:px-[11px]">
           {/* ---------------- The answer key (first: every upload is graded with it) ---------------- */}
-          <div ref={rubricRef} className="min-w-0 min-[701px]:border-r min-[701px]:border-border-soft min-[701px]:pr-4">
-            <RubricSourceControl state={rubric} disabled={busy} className={MOBILE_SECTION}>
-              {testKey ? <TestKeyNote state={testKey} /> : <PaperCodeForm />}
-            </RubricSourceControl>
+          <div ref={rubricRef} className={cn("min-w-0 min-[701px]:border-r min-[701px]:border-border-soft min-[701px]:pr-4", keyNudge && noKey && "rounded-panel outline-2 outline-offset-4 outline-danger")}>
+            {keyNudge && noKey ? (
+              <p role="alert" className="mb-2 text-sm font-medium text-danger">
+                Add the answer key or the question paper first: every sheet is graded with it.
+              </p>
+            ) : null}
+            {testKey ? <div className="min-w-0 space-y-3">
+              <TestKeyNote state={testKey} />
+              {testKey.status === "loaded" ? <TestAssignmentSelect state={testKey} value={assignmentId} disabled={busy}
+                onChange={(id) => setAssignment(id === null ? null : { testId: testKey.id, id })} /> : null}
+            </div> : <RubricSourceControl state={rubric} disabled={busy} className={MOBILE_SECTION}>
+              <PaperCodeForm />
+            </RubricSourceControl>}
           </div>
 
           {/* ---------------- The answer sheets ---------------- */}
@@ -360,7 +400,7 @@ export function UploadCard({
                 ocrCacheEnabled={ocrCacheEnabled}
                 voice={voice}
                 questions={questions}
-                onUseForKey={takeFileForKey}
+                onUseForKey={testId === null ? takeFileForKey : undefined}
                 canUseAsPaper={noKey}
               />
             ) : (
@@ -371,7 +411,6 @@ export function UploadCard({
                   maxMb={Math.round(maxMb)}
                   maxPages={maxPages}
                   voiceEnabled={voice.enabled}
-                  hintId={`${ids}-batch-hint`}
                   onFiles={(files) => void batch.addFiles(files)}
                 />
                 <details className="group min-w-0 rounded-control border border-border bg-surface px-3">
@@ -386,6 +425,9 @@ export function UploadCard({
                     skipped.
                   </li>
                   <li>
+                    Sub-folders are read too; a file one level down takes its folder&apos;s name as the student name.
+                  </li>
+                  <li>
                     Files upload {UPLOAD_CONCURRENCY} at a time, and a rejected file never holds up the rest.
                   </li>
                   <li>
@@ -396,18 +438,19 @@ export function UploadCard({
                 </details>
               </div>
             )}
+            {/* Options for the sheets: they apply to the answer sheets only, so they sit with them. */}
+            <div className="mt-4 space-y-4 border-t border-border-soft pt-4">
+              <LanguageChips value={languages} onChange={setLanguages} disabled={busy} voice={voiceStaged} />
+              {identity ? null : (
+                <BatchSelect value={batchId} onChange={setBatchId} fallback={health?.batch ?? null} disabled={busy || assignment?.batch_id != null} />
+              )}
+            </div>
             </Panel>
           </div>
         </div>
 
-        {/* ---------------- Options for every sheet, then the one primary action ---------------- */}
+        {/* ---------------- The one primary action ---------------- */}
         <div className="space-y-3 border-t border-border-soft px-3 py-3 sm:px-4 min-[1101px]:px-[11px]">
-          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-x-8">
-            <LanguageChips value={languages} onChange={setLanguages} disabled={busy} voice={voiceStaged} />
-            {identity ? null : (
-              <BatchSelect value={batchId} onChange={setBatchId} fallback={health?.batch ?? null} disabled={busy} />
-            )}
-          </div>
           {mode === "single" ? (
             <SingleSubmit intake={single} gate={singleGate} reportHref={reportHref} />
           ) : (
@@ -426,7 +469,7 @@ export function UploadCard({
       {aside ? <div className="order-last min-w-0 min-[1101px]:order-none">{aside}</div> : null}
 
       <div className={cn("min-w-0 empty:hidden", aside ? "min-[1101px]:col-span-2" : null)}>
-        <RubricDraftWorkbench state={rubric} disabled={busy} waitingSheets={waitingSheets} />
+        {testId === null ? <RubricDraftWorkbench state={rubric} disabled={busy} waitingSheets={waitingSheets} /> : null}
       </div>
 
       {mode === "batch" ? (
@@ -434,14 +477,14 @@ export function UploadCard({
           <BatchStaging
             intake={batch}
             gate={batchGate}
-            keyReady={rubric.ready && !regrading}
+            keyReady={keyReady && !regrading}
             onRetry={(key) => void retry(key)}
             onRetryRejected={() => void retry(null)}
             knownHashes={knownHashes}
             ocrCacheEnabled={ocrCacheEnabled}
             voice={voice}
             questions={questions}
-            onUseForKey={takeFileForKey}
+            onUseForKey={testId === null ? takeFileForKey : undefined}
             canUseAsPaper={noKey}
           />
         </div>

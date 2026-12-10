@@ -14,11 +14,19 @@ import {
   updatePlanAction,
   type PlanAction,
   type PlanActionDraft,
+  type PlanActionKind,
 } from "@/lib/actions-api";
 import { errorMessage } from "@/lib/api";
 import { routes } from "@/lib/routes";
 import type { FocusTopicRow, StudyPlan } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+export const KIND_LABEL: Record<PlanActionKind, string> = { practice: "Practice", review: "Review", reassess: "Retest" };
+
+/** "Added to plan · practice 11 Dec 2026": what staff see on a priority row the student already has. */
+function addedText(kind: PlanActionKind, due: string | null | undefined): string {
+  return `Added to plan · ${KIND_LABEL[kind].toLowerCase()}${due ? ` ${fmtDate(due)}` : ""}`;
+}
 
 /** "Do it later" suggests a date this many days ahead. */
 const LATER_DAYS = 2;
@@ -173,7 +181,7 @@ export function PlanActionButtons({
   }
 
   if (state.step === "kept" && !("id" in action)) {
-    if (staff && compact) return <p role="status" className={cn("whitespace-nowrap text-xs font-semibold text-ok-600", className)}>Added to plan</p>;
+    if (staff && compact) return <p role="status" className={cn("whitespace-nowrap text-xs font-semibold text-ok-600", className)}>{addedText(action.kind, state.due)}</p>;
     return (
       <p role="status" className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-dense text-fg", className)}>
         <span>
@@ -198,7 +206,7 @@ export function PlanActionButtons({
 
   // Staff see that the student already has it; only the student acts on their own pending item.
   if (staff && pending) return compact
-    ? <p className={cn("whitespace-nowrap text-xs font-semibold text-ok-600", className)}>Added to plan</p>
+    ? <p className={cn("whitespace-nowrap text-xs font-semibold text-ok-600", className)}>{addedText(pending.kind, pending.due_date)}</p>
     : <div className={className}>{note}</div>;
 
   return (

@@ -25,7 +25,7 @@ import { GRID_FILTER_EVENT, focusQuestion, openSourcePage, type GridFilter } fro
 import { useReportView } from "../report-view-mode";
 import { subjectColor } from "./focus-list";
 import { SEGMENT_STYLE, Swatch } from "./subject-cards";
-import { COLOR, focusRing, linkButton, linkInline, numeric } from "./tokens";
+import { COLOR, focusRing, linkButton, numeric } from "./tokens";
 
 /** Answer-outcome colours with ink numbers (4.5:1 or more on each fill). */
 const CELL_STYLE: Record<ResultKind, CSSProperties> = {
@@ -394,20 +394,6 @@ export function QuestionGrid({ result }: { result: Result }) {
           ) : null}
         </div>
       </ChartFrame>
-      {hard.length ? (
-        <p className="mt-3 text-dense text-fg">
-          {hard.length} {hard.length === 1 ? "answer was" : "answers were"} hard to read and may change after teacher review (
-          {hard.map((q, i) => (
-            <span key={q.question}>
-              {i ? ", " : ""}
-              <button type="button" onClick={() => focusQuestion(q.question)} className={cn(linkInline, numeric)}>
-                Q{q.question}
-              </button>
-            </span>
-          ))}
-          ).
-        </p>
-      ) : null}
     </div>
   );
 }

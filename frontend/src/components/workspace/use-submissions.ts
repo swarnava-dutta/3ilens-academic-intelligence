@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOwnerScope } from "@/components/shell/branch-scope";
 import { errorMessage, getSubmissions, type DashboardQuery } from "@/lib/api";
 import type { Submission, Urgency } from "@/lib/types";
 
@@ -28,17 +29,17 @@ export function hasDashboardFilters(query: DashboardQuery | null | undefined): b
   return Object.values(query).some((v) => v !== null && v !== undefined && v !== "");
 }
 
-type FilterTuple = [number | null, number | null, Urgency | null, string | null];
+type FilterTuple = [number | null, number | null, Urgency | null, string | null, number | null];
 
 /** Stable string key for a filter object (the polling effect re-runs only when a value changes). */
-function filtersKey(query: DashboardQuery | null): string {
-  const tuple: FilterTuple = [query?.batch_id ?? null, query?.rubric_id ?? null, query?.urgency ?? null, query?.topic ?? null];
+function filtersKey(query: DashboardQuery | null, branchId: number | null): string {
+  const tuple: FilterTuple = [query?.batch_id ?? null, query?.rubric_id ?? null, query?.urgency ?? null, query?.topic ?? null, query?.branch_id ?? branchId];
   return JSON.stringify(tuple);
 }
 
 function queryFromKey(key: string): DashboardQuery {
-  const [batch_id, rubric_id, urgency, topic] = JSON.parse(key) as FilterTuple;
-  return { batch_id, rubric_id, urgency, topic };
+  const [batch_id, rubric_id, urgency, topic, branch_id] = JSON.parse(key) as FilterTuple;
+  return { batch_id, rubric_id, urgency, topic, branch_id };
 }
 
 /**
@@ -46,13 +47,14 @@ function queryFromKey(key: string): DashboardQuery {
  * is pending or processing (or `fast` is set), else every 30 s, and on window focus. Pass
  * `enabled = false` to pause it. Never overlaps requests (a refresh requested while one is in
  * flight runs right after it), keeps the last good data on transient errors, and pauses while
- * the tab is hidden.
+ * the tab is hidden. For the owner, the shell branch selector scopes the list (branch_id).
  */
 export function useSubmissions(filters: DashboardQuery | null = null, enabled = true, fast = false) {
   const [state, setState] = useState<QueueState>({ submissions: null, error: null, fetchedAt: null });
   const inFlight = useRef(false);
   const rerun = useRef(false);
-  const key = filtersKey(filters);
+  const scope = useOwnerScope();
+  const key = filtersKey(filters, scope.enabled ? scope.branchId : null);
   const keyRef = useRef(key);
 
   const refresh = useCallback(async () => {

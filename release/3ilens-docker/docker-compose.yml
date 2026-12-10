@@ -1,0 +1,40 @@
+# 3iLens: two containers, backend (API) and frontend (web app), from the bundled images.
+# start.bat loads the images and starts both; stop.bat stops them. Data lives in Docker volumes.
+name: 3ilens
+
+services:
+  backend:
+    container_name: backend
+    image: 3ilens-backend:latest
+    env_file:
+      - .env
+      - .env.docker
+    environment:
+      DATABASE_URL: sqlite:////data/3ilens.db
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      # Synthetic demo institute (4 branches, faculty, demo students) on first start; 0 to start empty.
+      SEED_DEMO_INSTITUTE: "1"
+    volumes:
+      - db:/data
+      - uploads:/app/uploads
+      - artifacts:/app/artifacts
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    container_name: frontend
+    image: 3ilens-frontend:latest
+    env_file: .env.docker
+    environment:
+      API_INTERNAL_URL: http://backend:8000
+      # The student demo account signs in as this seeded demo student.
+      DEMO_STUDENT_NAME: Aditi Demo 01
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  db:
+  uploads:
+  artifacts:

@@ -104,6 +104,9 @@ def batch_out(batch: Batch) -> BatchOut:
         days_to_exam=days,
         strategy_mode=analytics.strategy_mode_for(days),
         faculty_lead=batch.faculty_lead or None,
+        branch_id=batch.branch_id,
+        branch_name=batch.branch.name if batch.branch else None,
+        faculty_id=batch.faculty_id,
     )
 
 

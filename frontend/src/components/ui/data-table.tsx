@@ -195,7 +195,8 @@ export function DataTable<T>({
                         "focus-visible:-outline-offset-2",
                       )}
                     >
-                      {c.header}
+                      {/* One child, so a right-aligned (reversed) header never reorders a fragment's parts. */}
+                      <span>{c.header}</span>
                       <Icon className={cn("size-3.5 shrink-0", !current && "opacity-60")} strokeWidth={1.75} aria-hidden />
                     </button>
                   ) : (
@@ -218,7 +219,7 @@ export function DataTable<T>({
                         td,
                         dense && "px-2 py-1.5",
                         c.hideBelow && HIDE[c.hideBelow],
-                        stacked ? "max-sm:inline-flex max-sm:min-w-0 max-sm:max-w-full max-sm:border-b-0 max-sm:px-0 max-sm:py-0.5" : "max-sm:px-1.5 max-sm:text-xs",
+                        stacked ? "max-sm:inline-flex max-sm:w-full max-sm:basis-full max-sm:min-w-0 max-sm:max-w-full max-sm:border-b-0 max-sm:px-0 max-sm:py-0.5" : "max-sm:px-1.5 max-sm:text-xs",
                         stacked && ci === 0 && "max-sm:w-full max-sm:basis-full max-sm:pb-1",
                         stacked && ci > 1 && "max-sm:hidden",
                       )}
@@ -260,6 +261,9 @@ export function DataTable<T>({
                             stacked && !first && !hasContent && "max-sm:hidden",
                             !stacked && "max-sm:px-1.5 max-sm:text-xs",
                             c.className,
+                            // Title and action lines take the full width; other cells wrap inline as label: value pairs.
+                            stacked && (first || c.stackFull ? "max-sm:w-full! max-sm:basis-full!" : "max-sm:w-auto! max-sm:basis-auto!"),
+                            stacked && "max-sm:min-w-0! max-sm:max-w-full!",
                           )}
                         >
                           {stacked && !first && !c.stackFull && hasContent && stackLabel ? (

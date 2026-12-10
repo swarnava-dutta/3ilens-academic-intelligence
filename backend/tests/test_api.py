@@ -57,6 +57,7 @@ HEALTH_KEYS = {
 BATCH_KEYS = {
     "id", "name", "exam_type", "exam", "exam_date", "exam_date_assumed", "days_to_exam", "strategy_mode",
     "faculty_lead",  # contract v3
+    "branch_id", "branch_name", "faculty_id",  # multi-branch institutes
 }
 RUBRIC_KEYS = {
     "id", "version", "name", "total_marks", "content", "status", "rubric_hash", "parent_id", "change_note",

@@ -4,7 +4,7 @@ import { Panel, Tag } from "@/components/ui";
 
 export function ImportPlaceholder({
   title = "Response Import",
-  note = "For now, upload a scanned answer sheet under Grade printed copies so it counts with this test.",
+  note = "For now, upload a scanned answer sheet under Grade printed sheets so it counts with this test.",
 }: { title?: string; note?: ReactNode } = {}) {
   return (
     <Panel title={title} icon={FileSpreadsheet} description="OMR or CSV responses" action={<Tag>Not in this demo</Tag>}>

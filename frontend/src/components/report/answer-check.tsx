@@ -18,14 +18,15 @@ function readAs(q: QuestionEvaluation): string | undefined {
   return `Read from the sheet as "${raw}", marked as option ${option}. Type the answer as it is printed on the sheet.`;
 }
 
-export function AnswerCheck({ q, submission, self, onChanged }: {
+export function AnswerCheck({ q, submission, self, onChanged, defaultOpen = false }: {
   q: QuestionEvaluation;
   submission: Submission;
   self: boolean;
   onChanged?: () => void;
+  defaultOpen?: boolean;
 }) {
   const user = useOptionalSession();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [answer, setAnswer] = useState(q.student_answer ?? "");
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -51,15 +52,15 @@ export function AnswerCheck({ q, submission, self, onChanged }: {
   }
   if (confirmed) return <Notice tone="ok">Answer confirmed.</Notice>;
   return (
-    <DetailPanel title="Answer Check" icon={ClipboardCheck} className="print:hidden [&>div:first-child_h3]:text-base" bodyClassName="space-y-2">
+    <DetailPanel title="Check answers" icon={ClipboardCheck} className="print:hidden [&>div:first-child_h3]:text-base" bodyClassName="space-y-2">
       <Button variant="quiet" size="sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        {self ? "Is this what you marked?" : "Confirm or correct"}
+        {self ? "Is this what you marked?" : "Check answers"}
       </Button>
       {open ? <div className="space-y-2">
         <p className="text-dense text-fg-muted">Check this answer against the original page before saving.</p>
         {q.source_pages.map((p) => <Button key={p} variant="quiet" size="sm" onClick={() => openSourcePage(p)}>View page {p}</Button>)}
         <Field label={`Your ${self ? "marked" : "corrected"} answer to Q${q.question}`} helper={readAs(q)}>
-          <Input value={answer} onChange={(e) => setAnswer(e.target.value)} maxLength={10000} />
+          <Input value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={busy} maxLength={10000} />
         </Field>
         <div className="flex flex-wrap gap-2">
           <Button variant={answer.trim() === q.student_answer.trim() ? "primary" : "secondary"} busy={busy} disabled={answer.trim() !== q.student_answer.trim()} onClick={() => void save("approve")}>Confirm</Button>

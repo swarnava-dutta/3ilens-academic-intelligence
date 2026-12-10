@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { CircleCheck, Clock3, HandHeart } from "lucide-react";
 import { Notice } from "@/components/ui/notice";
 import { Tag } from "@/components/ui/tag";
@@ -249,6 +249,7 @@ export function EffectivenessCard({
   variant = "default",
   hideCalibration = false,
   atRiskFollowThrough = null,
+  filter,
 }: {
   institutionId?: number | null;
   batchId?: number | null;
@@ -259,6 +260,8 @@ export function EffectivenessCard({
   hideCalibration?: boolean;
   /** At-risk students with an action since their latest test (owner payload). */
   atRiskFollowThrough?: { actioned: number; total: number } | null;
+  /** A compact control in the header, e.g. the owner's batch select. */
+  filter?: ReactNode;
 }) {
   const fetcher = useCallback(
     () => getInterventionEffectiveness({ institution_id: institutionId, batch_id: batchId }),
@@ -273,10 +276,10 @@ export function EffectivenessCard({
     <Panel
       id={`effect-title-${compact ? "c" : "o"}`}
       className={className}
-      title={compact ? "Action Effectiveness" : "Intervention Effectiveness"}
+      title={compact ? "Action effectiveness" : "Intervention effectiveness"}
       icon={HandHeart}
       subtitle="Mastery change at the next test for topics with an action, against topics without one. Observational, not causal."
-      action={data?.is_demo ? <SamplePill /> : null}
+      action={filter || data?.is_demo ? <>{filter}{data?.is_demo ? <SamplePill /> : null}</> : null}
     >
       {error ? <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} /> : null}
       {data ? (

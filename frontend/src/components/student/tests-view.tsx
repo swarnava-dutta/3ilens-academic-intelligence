@@ -1,17 +1,16 @@
 "use client";
 
-import { ChevronDown, ChevronUp, ClipboardCheck, FileUp, NotebookPen, Plus } from "lucide-react";
-import Link from "next/link";
+import { ChevronDown, ChevronUp, ClipboardCheck, FileUp, NotebookPen, Plus, Upload } from "lucide-react";
 import { useState } from "react";
 import { PaperDownload } from "@/components/tests/paper-download";
-import { Button, DataTable, ErrorState, LinkButton, PageHeader, Panel, Tag, focusRing, link, type DataTableColumn } from "@/components/ui";
+import { Button, DataTable, ErrorState, LinkButton, PageHeader, Panel, Tag, focusRing, type DataTableColumn } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { routes } from "@/lib/routes";
 import { attemptsByTest } from "@/lib/student-api";
 import type { AssignedTest, Submission, TestSummary } from "@/lib/types";
 import { assignedTag } from "./due-panel";
-import { accessOf, fmtDate, isOpen, marks, sheetStage, STAGE_LABEL, testName, todayIst } from "./format";
+import { LABELS, accessOf, fmtDate, isOpen, marks, sheetStage, STAGE_LABEL, testName, todayIst } from "./format";
 import { useAssignments, useMe, usePracticeTests, useSheets } from "./use-student";
 
 /** "Paper (PDF)": the printable paper with its answer sheet (never the key). */
@@ -132,17 +131,17 @@ export function StudentTestsView() {
     {
       key: "title",
       header: "Assessment",
-      cell: (t) => (
-        <div className="min-w-0">
-          <p title={t.title} className="line-clamp-2 max-w-[22rem] break-words font-semibold text-heading">{testName(t.title)}</p>
-        </div>
-      ),
+      cell: (t) => {
+        // The same "(test N)" as My Results, so two tests on one chapter can be told apart.
+        const name = t.title.includes(`(test ${t.id})`) ? testName(t.title) : `${testName(t.title)} (test ${t.id})`;
+        return (
+          <div className="min-w-0 space-y-1">
+            <p title={name} className="line-clamp-2 max-w-[22rem] break-words font-semibold text-heading">{name}</p>
+            {t.delivery_format === "paper" ? <Tag>On paper</Tag> : null}
+          </div>
+        );
+      },
       sortValue: (t) => t.title,
-    },
-    {
-      key: "format",
-      header: "Format",
-      cell: (t) => <Tag tone={t.delivery_format === "paper" ? "neutral" : "info"}>{t.delivery_format === "paper" ? "On paper" : "Online"}</Tag>,
     },
     { key: "made", header: "Made", className: "whitespace-nowrap", cell: (t) => fmtDate(t.created_at), sortValue: (t) => t.created_at, hideBelow: "md" },
     { key: "size", header: "Questions", align: "right", hideBelow: "sm", cell: (t) => String(t.total), sortValue: (t) => t.total },
@@ -197,22 +196,17 @@ export function StudentTestsView() {
   const assignedRows = assignments.data ? [...assignments.data].sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")) : null;
   const practiceRows = practice.data ? [...practice.data].sort((a, b) => b.created_at.localeCompare(a.created_at)) : null;
 
+  const header = <PageHeader title={LABELS.assessments} description="Assigned assessments and your own practice · official NEET and AIPMT questions." primary={<>
+    <LinkButton href={routes.student.upload} size="lg" icon={<Upload className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>{LABELS.upload}</LinkButton>
+    <LinkButton href={routes.student.newTest} variant="primary" size="lg" icon={<Plus className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>{LABELS.newTest}</LinkButton>
+  </>} />;
+  const retryAll = () => { void assignments.reload(); void sheets.reload(); void practice.reload(); };
+  const failure = (!assignments.data && assignments.error) || (!sheets.data && sheets.error) || (!practice.data && practice.error);
+  if (failure) return <div className="space-y-4">{header}<ErrorState what="Could not load your assessments." onRetry={retryAll} retrying={assignments.loading || sheets.loading || practice.loading} detail={errorMessage(failure)} /></div>;
+
   return (
     <div className="min-w-0 space-y-4">
-      <PageHeader
-        title="Assessments"
-        description="Assigned assessments and your own practice · official NEET and AIPMT questions."
-        controls={
-          <LinkButton href={routes.student.upload} icon={<FileUp className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>
-            Upload a paper
-          </LinkButton>
-        }
-        primary={
-          <LinkButton href={routes.student.newTest} variant="primary" size="lg" icon={<Plus className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>
-            Generate a test
-          </LinkButton>
-        }
-      />
+      {header}
 
       <Panel
         id="assigned"
@@ -264,11 +258,6 @@ export function StudentTestsView() {
         title="Your practice tests"
         description="Fresh question sets · newest first."
         tone="plan"
-        action={
-          <LinkButton href={routes.student.newTest} size="sm" icon={<Plus className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>
-            New test
-          </LinkButton>
-        }
         flush
       >
         <div id="practice-assessments" className="min-w-0">
@@ -292,10 +281,7 @@ export function StudentTestsView() {
           empty={
             <p className="text-dense text-fg-muted">
               You have not made a test yet.{" "}
-              <Link href={routes.student.newTest} className={link}>
-                Generate a test
-              </Link>{" "}
-              on a chapter from your priorities, or a full mock.
+              Choose New practice test above for a chapter from your priorities or a full mock.
             </p>
           }
         />

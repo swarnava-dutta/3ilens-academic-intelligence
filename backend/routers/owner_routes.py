@@ -23,10 +23,11 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 
 @router.get("/api/owner/dashboard", response_model=OwnerDashboard)
-def owner_dashboard(db: DbSession, institution_id: int | None = None) -> OwnerDashboard:
+def owner_dashboard(db: DbSession, institution_id: int | None = None,
+                    branch_id: int | None = None) -> OwnerDashboard:
     """Batches, faculty, tests, trend, weakest topics, operations and intervention effect for one
     institution (the first one when institution_id is omitted)."""
-    return OwnerDashboard.model_validate(owner.dashboard(db, institution_id))
+    return OwnerDashboard.model_validate(owner.dashboard(db, institution_id, branch_id=branch_id))
 
 
 @router.get("/api/institutions", response_model=list[InstitutionOut])

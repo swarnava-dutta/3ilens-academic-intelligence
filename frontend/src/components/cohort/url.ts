@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
+import { useOptionalSession } from "@/components/shell/session-context";
 import { URGENCIES } from "@/components/shared/urgency-badge";
 import type { CohortItemFlag, Urgency } from "@/lib/types";
 
@@ -33,13 +34,13 @@ function positiveId(value: string | null): number | null {
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
-function readCohortParams(params: { get(name: string): string | null }): CohortParams {
+export function readCohortParams(params: { get(name: string): string | null }, defaultBatchId: number | null = null): CohortParams {
   const tab = params.get("tab");
   const urgency = params.get("urgency");
   const topic = params.get("topic")?.trim();
   const flag = params.get("flag");
   return {
-    batchId: positiveId(params.get("batch_id")),
+    batchId: params.get("batch_id") === null ? defaultBatchId : positiveId(params.get("batch_id")),
     rubricId: positiveId(params.get("rubric_id")),
     view: params.get("view") === "all" ? "all" : null,
     tab: (TABS as readonly string[]).includes(tab ?? "")
@@ -60,10 +61,12 @@ function readCohortParams(params: { get(name: string): string | null }): CohortP
 export type ParamPatch = Record<string, string | number | null | undefined>;
 
 /** The current search params with `patch` applied (null / undefined / "" removes a key). */
-function patchQuery(current: string, patch: ParamPatch): string {
+export function patchQuery(current: string, patch: ParamPatch, defaultBatchId: number | null = null): string {
   const next = new URLSearchParams(current);
+  if (!next.has("batch_id") && defaultBatchId !== null) next.set("batch_id", String(defaultBatchId));
   for (const [key, value] of Object.entries(patch)) {
-    if (value === null || value === undefined || value === "") next.delete(key);
+    if (key === "batch_id" && (value === null || value === "") && defaultBatchId !== null) next.set(key, "all");
+    else if (value === null || value === undefined || value === "") next.delete(key);
     else next.set(key, String(value));
   }
   return next.toString();
@@ -71,18 +74,20 @@ function patchQuery(current: string, patch: ParamPatch): string {
 
 /** Cohort URL state: read it, build links from it and replace it (no scroll, no history entry). */
 export function useCohortParams() {
+  const user = useOptionalSession();
+  const defaultBatchId = user?.role === "faculty" ? user.batchId : null;
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const current = searchParams.toString();
-  const params = useMemo(() => readCohortParams(new URLSearchParams(current)), [current]);
+  const params = useMemo(() => readCohortParams(new URLSearchParams(current), defaultBatchId), [current, defaultBatchId]);
 
   const href = useCallback(
     (patch: ParamPatch) => {
-      const qs = patchQuery(current, patch);
+      const qs = patchQuery(current, patch, defaultBatchId);
       return qs ? `${pathname}?${qs}` : pathname;
     },
-    [current, pathname],
+    [current, pathname, defaultBatchId],
   );
 
   const update = useCallback(

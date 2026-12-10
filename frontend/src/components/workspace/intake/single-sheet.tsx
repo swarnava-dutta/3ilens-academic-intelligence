@@ -61,20 +61,16 @@ export function SingleSheetPanel({
         mode="single"
         disabled={intake.locked}
         hasFile={file !== null}
-        error={intake.fileMessage?.tone === "error"}
+        error={intake.fileMessage?.tone === "error" ? intake.fileMessage.text : null}
         maxMb={maxMb}
         maxPages={maxPages}
         voiceEnabled={voice.enabled}
-        hintId={`${ids}-hint`}
         onFiles={(files, meta) => {
           const first = files[0];
           if (!first) return;
-          const note =
-            files.length > 1
-              ? `Only one answer sheet per student in this mode - using "${first.file.name}". Switch to Batch / folder for several.`
-              : meta.hadFolder
-                ? `A folder was dropped - using "${first.file.name}". Switch to Batch / folder to stage every file.`
-                : undefined;
+          const note = meta.hadFolder
+            ? `A folder was dropped - using "${first.file.name}". Switch to Batch or folder to stage every file.`
+            : undefined;
           void intake.chooseFile(first.file, note);
         }}
       />
@@ -181,11 +177,7 @@ export function SingleSheetPanel({
         </p>
       ) : null}
 
-      {intake.fileMessage?.tone === "error" ? (
-        <Notice tone="bad">
-          {intake.fileMessage.text}
-        </Notice>
-      ) : intake.fileMessage?.tone === "info" ? (
+      {intake.fileMessage?.tone === "info" ? (
         <Notice tone="info">
           {intake.fileMessage.text}
         </Notice>

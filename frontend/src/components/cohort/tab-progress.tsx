@@ -43,7 +43,7 @@ function BatchTrend({ cohort }: { cohort: Cohort }) {
   return (
     <Panel icon={TrendingUp}
       title="Class Trend"
-      action={points.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All Tests"}</button> : null}
+      action={points.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all tests"}</button> : null}
       description={
         notComparable
           ? `${plural(points.length, "class paper")} · ${notComparable} not comparable · Averages listed separately`
@@ -155,7 +155,7 @@ function Paired({ cohort }: { cohort: Cohort }) {
   return (
     <Panel icon={Users}
       title="Student Progress"
-      action={same.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All Students"}</button> : null}
+      action={same.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all students"}</button> : null}
       description={`${prevName} · ${now} · Mean change ${pts(paired.mean_change)}`}
     >
       <div className="space-y-3">
@@ -186,7 +186,7 @@ function Batches({ cohort }: { cohort: Cohort }) {
   return (
     <Panel icon={Building2}
       title="Comparable batch view"
-      action={rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show Fewer" : "View All Batches"}</button> : null}
+      action={rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all batches"}</button> : null}
       description={`${cohort.scope?.short_name ?? "Current paper"} · ${plural(rows.length, "batch")}`}
     >
       <Notice className="mb-3">Compare the same paper/version only. No teacher ranking or causal attribution.</Notice>
@@ -256,7 +256,7 @@ function Effect({ cohort, canLog }: { cohort: Cohort; canLog: boolean }) {
             title={`No interventions logged for ${where} yet.`}
             body={
               canLog
-                ? "Use “Log class intervention” on a chapter in Re-teach next; the change shows at the students’ next test."
+                ? "Use “Log intervention” on a chapter in Re-teach next; the change shows at the students’ next test."
                 : batchId === null
                   ? "Pick a batch: class interventions are logged per batch, on a re-teach chapter."
                   : "When a chapter qualifies for a re-teach, log what you did from Re-teach next; the change shows at the students’ next test."

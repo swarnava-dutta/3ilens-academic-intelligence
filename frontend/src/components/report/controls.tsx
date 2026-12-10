@@ -106,7 +106,7 @@ export function ProvenanceGatesCard({ result }: { result: Result }) {
     isDemo
       ? "Synthetic demo record: no scan, no OCR and no AI grading took place."
       : `OCR is vision-LLM transcription by ${ex.ocr_adapter}, not certified OCR.`,
-    ...(released ? [] : ["Marks are provisional: no faculty reviewer has released them."]),
+    ...(released ? [] : ["Ready to release: awaiting the faculty member's check."]),
   ];
   return (
     <FoldSection

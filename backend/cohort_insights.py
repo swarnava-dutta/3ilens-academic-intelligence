@@ -778,7 +778,8 @@ def data_version(subs: Iterable[StudentSubmission], extra: Any = None) -> str:
     return digest[:16]
 
 
-def interventions_logged(db: Session, *, batch_id: int | None, institution_id: int | None) -> int:
+def interventions_logged(db: Session, *, batch_id: int | None, institution_id: int | None,
+                         batch_ids: set[int] | None = None) -> int:
     query = select(StudentSubmission).join(
         InterventionRecord, InterventionRecord.submission_id == StudentSubmission.id
     ).where(staff_visible_clause())
@@ -786,6 +787,8 @@ def interventions_logged(db: Session, *, batch_id: int | None, institution_id: i
         query = query.where(InterventionRecord.batch_id == batch_id)
     elif institution_id is not None:
         query = query.where(InterventionRecord.institution_id == institution_id)
+    if batch_ids is not None:
+        query = query.where(InterventionRecord.batch_id.in_(batch_ids))
     return sum(1 for s in db.scalars(query).all() if sittings.is_institute_complete(s))
 
 
