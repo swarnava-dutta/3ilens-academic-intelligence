@@ -104,7 +104,7 @@ function StudentTabs() {
   const current = currentHref(groups, usePathname(), useSearchParams());
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-surface px-1 pb-[env(safe-area-inset-bottom)] shadow-overlay lg:hidden print:hidden">
-      {groups.flat().map(({ href, label, shortLabel, Icon }) => (
+      {groups.flat().filter((item) => item.phoneTab !== false).map(({ href, label, shortLabel, Icon }) => (
         <Link key={href} href={href} aria-label={label} title={label} aria-current={href === current ? "page" : undefined} className={cn("flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-control px-0.5 py-2 text-xs font-medium transition-colors hover:bg-accent-50 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus", href === current ? "bg-accent-50 font-bold text-primary" : "text-fg-muted")}>
           <Icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden />
           <span className="whitespace-nowrap">{shortLabel ?? label}</span>

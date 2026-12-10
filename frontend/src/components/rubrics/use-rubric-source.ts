@@ -273,12 +273,16 @@ function draftLabel(files: File[]): string {
   return files.map((f) => f.name).join(" and ");
 }
 
+/** Shown when the server has no AI key: what to set, and the key-free path that still works. */
+export const NO_AI_KEY_TEXT =
+  "Reading a question paper needs an Anthropic API key, and this 3iLens has none yet. Whoever runs 3iLens adds it after ANTHROPIC_API_KEY= in the .env file next to start.bat, then runs stop.bat and start.bat. Until then, add a typed answer key instead (a text, Word or PDF list such as 1-A, 2-C, 3-B): it is read without AI.";
+
 /** Friendly text for POST /api/rubrics/parse failures. */
 function parseErrorMessage(err: unknown): string {
   const code = errorCode(err);
   const status = errorStatus(err);
   if (code === "ai_not_configured" || status === 503) {
-    return "Drafting a key from a paper is switched off on this server. Until it is set up, add the answer key as a JSON file (the JSON key template shows the shape).";
+    return NO_AI_KEY_TEXT;
   }
   if (code === "unsupported_signature" || status === 415) {
     return "That file is not a PDF, Word (.docx), image, JSON or text file. Add the answer key or the question paper in one of those formats.";

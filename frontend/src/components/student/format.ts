@@ -14,6 +14,7 @@ export const LABELS = {
   assessments: "Assessments",
   results: "My Results",
   upload: "Upload a solved paper",
+  intake: "Intake & review",
   newTest: "New practice test",
   startTest: "Start test",
   plan: "Study Plan",
@@ -100,9 +101,14 @@ export function inFlight(sub: Pick<Submission, "status">): boolean {
   return sub.status === "PENDING" || sub.status === "PROCESSING";
 }
 
+/** A teacher's result the student cannot see yet: withheld, or marked and not released. */
+export function awaitingRelease(sub: Pick<Submission, "withheld" | "status" | "origin" | "release_status">): boolean {
+  return Boolean(sub.withheld) || (sub.status === "COMPLETED" && sub.origin !== "student" && sub.release_status !== "RELEASED");
+}
+
 /** What happens next for a sheet, in one plain sentence. */
 export function stageNote(sub: Submission): string {
-  if (sub.withheld || (sub.status === "COMPLETED" && sub.origin !== "student" && sub.release_status !== "RELEASED")) {
+  if (awaitingRelease(sub)) {
     return "Marked. Your teacher releases the result after checking.";
   }
   switch (sheetStage(sub)) {

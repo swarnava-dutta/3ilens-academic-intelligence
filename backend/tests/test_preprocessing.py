@@ -286,8 +286,8 @@ def test_pdf_master_dpi_is_configurable(tmp_path, log, monkeypatch):
 
 
 def test_pdf_with_too_many_pages_is_rejected(tmp_path, log):
-    source = _make_pdf(tmp_path / "long.pdf", pages=41)  # default limit: 40 (a full printed paper fits)
-    with pytest.raises(PreprocessingError, match="41 pages; the limit is 40") as excinfo:
+    source = _make_pdf(tmp_path / "long.pdf", pages=101)  # default limit: 100 (a full printed paper fits)
+    with pytest.raises(PreprocessingError, match="101 pages; the limit is 100") as excinfo:
         preprocess_document(source, "application/pdf", tmp_path / "out", log)
     assert excinfo.value.code == "too_many_pages"
     assert not (tmp_path / "out").exists()  # rejected before any page is rendered

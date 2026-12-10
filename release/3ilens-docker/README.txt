@@ -38,7 +38,7 @@ What is inside
 
 Optional: API keys
 ------------------
-Open the .env file in this folder and set:
+The first start.bat run asks for the Anthropic key (press Enter to skip). Or open the .env file in this folder and set:
   ANTHROPIC_API_KEY=<your key>   grades newly uploaded answer sheets and drafts answer keys
   OPENAI_API_KEY=<your key>      transcribes spoken (voice) answers
 Then run stop.bat and start.bat again. Without keys you can still sign in as every role, browse the demo

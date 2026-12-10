@@ -18,6 +18,7 @@ import type { RubricContent, RubricDraft, RubricQuestion } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Notice, btnSecondary } from "./dialog";
 import { fmtNumber } from "./format";
+import { NO_AI_KEY_TEXT } from "@/components/rubrics/use-rubric-source";
 
 const WARNINGS_SHOWN = 4;
 const ACCEPTED_SHOWN = 6;
@@ -27,7 +28,7 @@ function draftError(err: unknown): string {
   const code = errorCode(err);
   const status = errorStatus(err);
   if (code === "ai_not_configured" || status === 503) {
-    return "Drafting a key from a paper needs AI, which is not configured on the server. A JSON answer key is read without AI.";
+    return NO_AI_KEY_TEXT;
   }
   if (code === "unsupported_signature" || status === 415) {
     return "That file is not a PDF, Word (.docx), image, JSON or text file. Add the question paper as PDF or Word.";

@@ -160,8 +160,8 @@ class Settings:
     internal_api_token: str = field(default=POC_INTERNAL_API_TOKEN_DEFAULT, repr=False)
     anthropic_base_url: str = DEFAULT_ANTHROPIC_BASE_URL   # pass explicitly to anthropic.Anthropic(base_url=...)
     openai_base_url: str = DEFAULT_OPENAI_BASE_URL         # pass explicitly to openai.OpenAI(base_url=...)
-    max_upload_bytes: int = 20 * 1024 * 1024
-    max_pdf_pages: int = 40                     # MAX_PDF_PAGES (clamped 1-100): full printed papers (NEET: ~20 pages)
+    max_upload_bytes: int = 50 * 1024 * 1024
+    max_pdf_pages: int = 100                    # MAX_PDF_PAGES (clamped 1-100): full printed papers (NEET: ~20 pages)
     ocr_pages_per_call: int = 10                # OCR_PAGES_PER_CALL (clamped 1-20): longer sheets are read in page chunks
     mcq_ocr_pages_per_call: int = 5             # MCQ_OCR_PAGES_PER_CALL (clamped 1-20): pages per call of the marked-option
                                                 # reader (mcq_marks) for printed MCQ papers
@@ -241,7 +241,7 @@ def get_settings() -> Settings:
         internal_api_token=(env("INTERNAL_API_TOKEN") or "").strip() or POC_INTERNAL_API_TOKEN_DEFAULT,
         anthropic_base_url=(env("ANTHROPIC_BASE_URL") or DEFAULT_ANTHROPIC_BASE_URL).strip(),
         openai_base_url=(env("OPENAI_BASE_URL") or DEFAULT_OPENAI_BASE_URL).strip(),
-        max_pdf_pages=max(1, min(100, _int("MAX_PDF_PAGES", 40))),
+        max_pdf_pages=max(1, min(100, _int("MAX_PDF_PAGES", 100))),
         ocr_pages_per_call=max(1, min(20, _int("OCR_PAGES_PER_CALL", 10))),
         mcq_ocr_pages_per_call=max(1, min(20, _int("MCQ_OCR_PAGES_PER_CALL", 5))),
         rubric_pages_per_call=max(1, min(10, _int("RUBRIC_PAGES_PER_CALL", 2))),

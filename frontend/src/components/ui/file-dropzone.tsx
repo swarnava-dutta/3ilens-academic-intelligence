@@ -115,7 +115,7 @@ export function FileDropzone({
   maxSizeMb?: number;
   /** The line in the area ("Drop the question paper here"). */
   prompt?: ReactNode;
-  /** What fits ("PDF, JPG or PNG, up to 20 MB"). */
+  /** What fits ("PDF, JPG or PNG, up to 50 MB"). */
   hint?: ReactNode;
   error?: ReactNode;
   disabled?: boolean;

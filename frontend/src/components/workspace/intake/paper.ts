@@ -31,8 +31,8 @@ export async function fetchInspection(file: File, rubricId?: number | null): Pro
 }
 
 /**
- * "45 pages - the limit is 40 pages" when the file is over the server's page limit, else null.
- * pages is null for a Word file too long to lay out: "Longer than the 40-page limit".
+ * "105 pages - the limit is 100 pages" when the file is over the server's page limit, else null.
+ * pages is null for a Word file too long to lay out: "Longer than the 100-page limit".
  */
 export function pageLimitProblem(inspection: PaperInspection | null | undefined): string | null {
   if (!inspection || inspection.within_page_limit) return null;

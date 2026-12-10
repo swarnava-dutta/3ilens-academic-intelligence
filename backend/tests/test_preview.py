@@ -174,7 +174,7 @@ def test_truncated_jpeg_is_corrupt(client):
 
 
 def test_size_limit_and_missing_file(client, png_bytes):
-    response = _post(client, png_bytes + b"\0" * (20 * 1024 * 1024), "huge.png")
+    response = _post(client, png_bytes + b"\0" * (50 * 1024 * 1024), "huge.png")
     assert response.status_code == 413 and response.json()["code"] == "too_large"
     missing = client.post("/api/intake/preview", data={})
     assert missing.status_code == 422 and missing.json()["code"] == "missing_file"

@@ -12,12 +12,12 @@ import { MAX_UPLOAD_BYTES, DEFAULT_MAX_PDF_PAGES } from "@/components/workspace/
 import { useSingleIntake } from "@/components/workspace/intake/use-single-intake";
 import { PaperNotice, RubricMatchNotice } from "@/components/workspace/intake/paper-notice";
 import { mismatchHeld } from "@/components/workspace/intake/paper";
-import { Breadcrumbs, Button, Checkbox, ErrorState, Field, FileDropzone, IconButton, Input, PageHeader, Panel, Select, Stepper, focusRing, link, tapTarget, useToast, type Step } from "@/components/ui";
+import { Button, Checkbox, ErrorState, Field, FileDropzone, IconButton, Input, PageHeader, Panel, Select, Stepper, focusRing, link, tapTarget, useToast, type Step } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { routes } from "@/lib/routes";
 import { saveSelfReport } from "@/lib/sheets-api";
 import type { LanguageHint, RubricContent, SelfReportInput, Submission } from "@/lib/types";
-import { LABELS, sheetStage, stageNote, STAGE_LABEL } from "./format";
+import { awaitingRelease, LABELS, sheetStage, stageNote, STAGE_LABEL } from "./format";
 import { useMe, useSheets } from "./use-student";
 import { EMPTY_SELF_REPORT, PageTips, SelfReportedTime, selfReportInput } from "./test-sheet-upload";
 
@@ -29,7 +29,7 @@ function size(bytes: number): string {
 }
 
 /**
- * /student/upload (journeys S18, S27-S31): grade a paper the student already solved. First the
+ * /student/intake, Intake & review (journeys S18, S27-S31): grade a paper the student already solved. First the
  * question paper and/or its answer key, drafted into a key on the spot and checked on screen (there
  * is no saved key to pick), then the answer sheet, graded under the signed-in student's name and
  * batch. The sheets below show where each one is: Received, Validating, Needs input, Scoring, Report
@@ -178,6 +178,7 @@ export function StudentUploadView() {
   }
 
   const mine = (sheets.data ?? []).filter((s) => sent.includes(s.id));
+  const open = (sheets.data ?? []).filter((s) => sheetStage(s) !== "ready" || awaitingRelease(s));
   const keyState = rubric.status;
   const steps: Step[] = [
     {
@@ -211,9 +212,8 @@ export function StudentUploadView() {
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader
-        title={LABELS.upload}
-        description="Check the paper and key, then submit a solved answer sheet for grading."
-        breadcrumbs={<Breadcrumbs items={[{ label: LABELS.assessments, href: routes.student.tests }, { label: LABELS.upload }]} />}
+        title={LABELS.intake}
+        description="Upload a solved answer sheet, then follow its checks and grading here."
       />
       <Stepper steps={steps} label="Solved paper upload progress" />
 
@@ -349,17 +349,18 @@ export function StudentUploadView() {
 
 
         ) : blocked && keyState !== "none" ? <p role="status" className="text-dense text-fg-muted">{blocked}</p> : null}
-        {sent.length ? <Panel id="grading" icon={History} title="Sheets you just sent" description="Status updates automatically." action={<Link href={routes.student.reports} className={`${link} ${tapTarget}`}>Open My Results</Link>}>
-          {!sheets.data && sheets.error ? <ErrorState what="Could not refresh your uploads." onRetry={() => void sheets.reload()} retrying={sheets.loading} detail={errorMessage(sheets.error)} /> : (
+        <Panel id="grading" icon={History} title="In review" description="Sheets being read, marked or checked by your teacher. Status updates automatically." action={<Link href={routes.student.reports} className={`${link} ${tapTarget}`}>Open My Results</Link>}>
+          {!sheets.data && sheets.error ? <ErrorState what="Could not load your sheets." onRetry={() => void sheets.reload()} retrying={sheets.loading} detail={errorMessage(sheets.error)} /> : (
             <>
-              <ul className="divide-y divide-line-soft">
-                {mine.filter((row) => row.status !== "COMPLETED").slice(0, 3).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p></li>)}
-              </ul>
-              {mine.filter((row) => row.status !== "COMPLETED").length > 3 ? <p className="text-dense text-fg-muted">More uploads are in progress. View all in My Results.</p> : null}
-              {mine.length && mine.every((row) => row.status === "COMPLETED") ? <p role="status" className="text-dense text-fg-muted">Grading is complete. Your reports are in My Results.</p> : null}
+              {open.length ? (
+                <ul className="divide-y divide-line-soft">
+                  {open.slice(0, 6).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{awaitingRelease(row) ? "Awaiting teacher release" : STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p></li>)}
+                </ul>
+              ) : <p className="text-dense text-fg-muted">{mine.length ? "Grading is complete. Your reports are in My Results." : "Nothing in review. Sheets you upload stay here until their report is ready."}</p>}
+              {open.length > 6 ? <p className="text-dense text-fg-muted">{open.length - 6} more in review. See all in My Results.</p> : null}
             </>
           )}
-        </Panel> : null}
+        </Panel>
       </div>
     </div>
   );

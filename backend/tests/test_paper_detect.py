@@ -88,7 +88,7 @@ def test_question_paper_with_inline_answer_key():
     assert result.numbered_questions == 24 and result.answer_markers == 24 and result.option_groups == 24
     assert result.subjects == ["Physics"]
     assert result.title == "FINAL NEET(UG) 2025 (EXAMINATION)"
-    assert result.within_page_limit is True and result.max_pdf_pages == 40
+    assert result.within_page_limit is True and result.max_pdf_pages == 100
     assert result.message.startswith("Question paper with its answer key (24 questions, 24 answers found)")
 
 
@@ -236,7 +236,7 @@ def test_docx_over_the_layout_cap_is_reported_over_the_limit(monkeypatch):
     result = _inspect(make_docx())
     assert result.file_type == "docx" and result.pages is None
     assert result.within_page_limit is False
-    assert result.message.endswith("It is longer than the 40-page upload limit - split it before uploading.")
+    assert result.message.endswith("It is longer than the 100-page upload limit - split it before uploading.")
 
 
 def test_docx_over_the_page_limit_reports_its_pages(monkeypatch):
@@ -339,7 +339,7 @@ def test_inspect_route_empty_documents_have_no_pages(client, monkeypatch):
 
 
 def test_inspect_route_size_limit_and_missing_file(client, png_bytes):
-    response = _post(client, png_bytes + b"\0" * (20 * 1024 * 1024), "huge.png")
+    response = _post(client, png_bytes + b"\0" * (50 * 1024 * 1024), "huge.png")
     assert response.status_code == 413 and response.json()["code"] == "too_large"
     missing = client.post("/api/intake/inspect", data={})
     assert missing.status_code == 422

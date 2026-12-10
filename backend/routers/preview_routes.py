@@ -26,7 +26,7 @@ Response 200:
 Errors ({"detail", "code"}): 422 missing_file, 413 too_large, 422 empty_file, 415
 unsupported_signature (not PDF / Word / image / UTF-8 or UTF-16 text, or a ZIP that is not a Word document),
 415 no_preview (an audio voice answer - there is no page to show), 422 corrupt_pdf / password_pdf /
-no_pages / corrupt_image / corrupt_docx / docx_too_large / too_many_pages (Word past the 60-page
+no_pages / corrupt_image / corrupt_docx / docx_too_large / too_many_pages (Word past the 100-page
 layout cap), 415 macro_docx, 422 invalid_page (`page` not a whole number, below 1 or above
 X-Page-Count), 422 invalid_request (`width` not a whole number).
 

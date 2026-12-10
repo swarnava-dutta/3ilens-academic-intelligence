@@ -79,7 +79,7 @@ DbSession = Annotated[Session, Depends(get_db)]
 CONSISTENCY_TOLERANCE = 2.0  # marks (FR-3.5)
 CONSISTENCY_FILE = "consistency.json"
 MIN_PDF_TEXT_CHARS = 200  # a PDF with at least this much text is sent as text, else as a scan
-MAX_RUBRIC_PDF_PAGES = 40
+MAX_RUBRIC_PDF_PAGES = 100
 # A PDF with at least this many pages is a full printed paper: drafted from page images, a few
 # pages per AI call (ai.parse_rubric_pages), whatever its text layer holds.
 PAGED_RUBRIC_MIN_PAGES = 3

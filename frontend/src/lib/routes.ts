@@ -25,7 +25,7 @@ export const routes = {
     /** Sitting a test online; ?assignment ties the attempt to a batch assignment. */
     take: (testId: number | string, assignment?: number | null) =>
       withQuery(`/student/tests/${id(testId)}/take`, { assignment }),
-    upload: "/student/upload",
+    upload: "/student/intake",
     testUpload: (testId: number | string) => `/student/tests/${id(testId)}/upload`,
     reports: "/student/reports",
     report: (submissionId: number | string, version?: number | null) =>

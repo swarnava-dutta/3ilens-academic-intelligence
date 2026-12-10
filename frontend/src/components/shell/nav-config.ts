@@ -28,6 +28,8 @@ export type NavItem = {
   shortLabel?: string;
   /** Tabs represented by this item, including items that link to a particular tab. */
   tabs?: readonly string[];
+  /** false: left out of the student phone tab bar (5 tabs at most); the Dashboard links to it. */
+  phoneTab?: false;
 };
 
 /** Navigation groups, split by a hairline in the rail. */
@@ -37,10 +39,11 @@ export type NavGroups = readonly NavGroup[];
 const STUDENT: NavGroups = [
   [
     { href: "/student", label: "Dashboard", Icon: LayoutDashboard, exact: true },
-    { href: "/student/tests", label: "Assessments", shortLabel: "Tests", Icon: ClipboardList, also: ["/student/upload"] },
+    { href: "/student/tests", label: "Assessments", shortLabel: "Tests", Icon: ClipboardList },
+    { href: "/student/intake", label: "Intake & review", shortLabel: "Intake", Icon: FileUp, also: ["/student/upload"] },
     { href: "/student/reports", label: "My Results", shortLabel: "Results", Icon: FileBarChart },
     { href: "/student/plan", label: "Study Plan", shortLabel: "Plan", Icon: CalendarCheck },
-    { href: "/student/progress", label: "Performance Trend", shortLabel: "Trend", Icon: TrendingUp },
+    { href: "/student/progress", label: "Performance Trend", shortLabel: "Trend", Icon: TrendingUp, phoneTab: false },
   ],
 ];
 

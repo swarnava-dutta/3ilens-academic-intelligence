@@ -49,6 +49,20 @@ if (-not (Test-Path ".env")) {
   )
   Say "warn" "Created .env. Add your ANTHROPIC_API_KEY there to grade uploaded sheets (the app runs without it)."
 }
+# First run: offer to save the Anthropic key (question papers and new uploads need it; the demo does not).
+$settings = @(Get-Content ".env")
+if (($settings -contains "ANTHROPIC_API_KEY=") -and -not ($settings -match '^# key prompt skipped')) {
+  Write-Host ""
+  Write-Host "  Optional: paste your Anthropic API key to read question papers and grade new answer sheets."
+  $key = (Read-Host "  Key (or press Enter to skip; the demo works without it)").Trim()
+  if ($key) {
+    $settings = $settings | ForEach-Object { if ($_ -eq "ANTHROPIC_API_KEY=") { "ANTHROPIC_API_KEY=$key" } else { $_ } }
+    Say "ok" "Saved the key in .env."
+  } else {
+    $settings += "# key prompt skipped: paste the key after ANTHROPIC_API_KEY= above whenever you have one"
+  }
+  Set-Content -Path ".env" -Value $settings -Encoding ASCII
+}
 if (-not (Test-Path ".env.docker")) {
   function New-Secret { $b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ([Convert]::ToBase64String($b) -replace '[+/=]', '') }
   Set-Content -Path ".env.docker" -Encoding UTF8 -Value @("INTERNAL_API_TOKEN=$(New-Secret)", "SESSION_SECRET=$(New-Secret)")

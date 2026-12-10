@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/components/shell/session-context";
 import { DataTable, EmptyState, ErrorState, Panel, Segmented, Tag, btn, buttonClass, type DataTableColumn } from "@/components/ui";
-import { LABELS } from "@/components/student/format";
+import { awaitingRelease, LABELS } from "@/components/student/format";
 import { errorMessage, getFilters } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { getMyHistory, getMySubmissions } from "@/lib/student-api";
@@ -28,11 +28,6 @@ const SHOW_OPTIONS: readonly { value: Show; label: string }[] = [
   { value: "practice", label: "My practice" },
   { value: "awaiting", label: "Awaiting release" },
 ];
-
-/** A teacher's result the student cannot see yet: withheld, or marked and not released. */
-function awaitingRelease(s: Submission): boolean {
-  return Boolean(s.withheld) || (s.origin !== "student" && processingState(s) === "ready" && s.release_status !== "RELEASED");
-}
 
 const SHOWS: Record<Show, (s: Submission) => boolean> = {
   all: () => true,

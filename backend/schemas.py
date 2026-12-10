@@ -523,7 +523,7 @@ class HealthOut(BaseModel):
     batch_target_seconds: int = 1800
     whatsapp_mode: str = "blocked"
     max_upload_mb: int = 20
-    max_pdf_pages: int = 40
+    max_pdf_pages: int = 100
     accepted_upload_types: list[str] = Field(default_factory=list)
     voice_enabled: bool = True
     voice_ready: bool = False  # enabled AND an OpenAI key is present
@@ -2324,7 +2324,7 @@ class PaperInspection(BaseModel):
     option_groups: int = 0              # option lists "(1)..(4)" / "(a)..(d)" found
     subjects: list[str] = Field(default_factory=list)  # section headings: Physics, Chemistry, Biology, ...
     title: str | None = None            # exam / paper title line, when found
-    max_pdf_pages: int = 40
+    max_pdf_pages: int = 100
     within_page_limit: bool = True
     message: str = ""                   # one plain sentence for faculty
     rubric_match: RubricMatch | None = None  # only when rubric_id was sent and the text layer has question text

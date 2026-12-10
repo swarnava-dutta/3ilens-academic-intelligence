@@ -259,18 +259,18 @@ def test_upload_rejects_empty_file(upload, forbid_ai):
 
 
 def test_upload_rejects_files_over_20_mb(upload, forbid_ai, tmp_path, png_bytes):
-    too_big = png_bytes + b"\0" * (20 * 1024 * 1024)
+    too_big = png_bytes + b"\0" * (50 * 1024 * 1024)
     response = upload(filename="huge.png", content=too_big)
     assert response.status_code == 413
-    assert "20 MB" in response.json()["detail"]
+    assert "50 MB" in response.json()["detail"]
     assert response.json()["code"] == "too_large"
     assert uploaded_files(tmp_path) == []
 
 
 def test_upload_rejects_pdf_over_the_page_limit(upload, forbid_ai, make_pdf, tmp_path):
-    response = upload(filename="long.pdf", content=make_pdf(41))
+    response = upload(filename="long.pdf", content=make_pdf(101))
     assert response.status_code == 422
-    assert "41 pages; the limit is 40 pages" in response.json()["detail"]
+    assert "101 pages; the limit is 100 pages" in response.json()["detail"]
     assert response.json()["code"] == "too_many_pages"
     assert uploaded_files(tmp_path) == []
 
@@ -601,8 +601,8 @@ def test_health_reports_ocr_adapter_targets_and_upload_limits(client):
     assert body["cost_target_inr"] == 5 and body["latency_target_seconds"] == 300
     assert body["batch_target_seconds"] == 1800
     assert body["whatsapp_mode"] == "blocked"
-    assert body["max_upload_mb"] == 20
-    assert body["max_pdf_pages"] == 40
+    assert body["max_upload_mb"] == 50
+    assert body["max_pdf_pages"] == 100
     assert body["accepted_upload_types"] == ["pdf", "jpeg", "png", "webp", "docx"]
 
 

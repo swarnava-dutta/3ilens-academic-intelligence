@@ -499,7 +499,7 @@ def test_route_errors(client, data, text, status, code):
 def test_route_rejects_password_and_oversized_files(client):
     response = _post_key(client, _encrypted_pdf())
     assert response.status_code == 422 and response.json()["code"] == "password_pdf"
-    response = _post_key(client, b"1-B\n" + b" " * (20 * 1024 * 1024))
+    response = _post_key(client, b"1-B\n" + b" " * (50 * 1024 * 1024))
     assert response.status_code == 413 and response.json()["code"] == "too_large"
 
 

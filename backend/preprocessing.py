@@ -75,7 +75,7 @@ UNSHARP_THRESHOLD = 3
 
 # Typed DOCX -> PDF (pymupdf.Story).
 DOCX_MARGIN_PT = 54  # 0.75 inch
-DOCX_HARD_PAGE_CAP = 60  # stop laying out runaway documents (the default upload limit is 40 pages)
+DOCX_HARD_PAGE_CAP = 100  # stop laying out runaway documents (the default upload limit is 100 pages)
 DOCX_CSS = (
     "body {font-family: sans-serif; font-size: 12pt; line-height: 1.35;}"
     "h2 {font-size: 16pt; margin-top: 10pt;} h3 {font-size: 13pt; margin-top: 8pt;}"
