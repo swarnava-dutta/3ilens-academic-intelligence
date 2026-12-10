@@ -304,6 +304,9 @@ export function StudentUploadView() {
         >
         <div className="grid gap-4">
           <Stepper steps={steps} label="Solved paper upload progress" />
+          {/* Key and sheet side by side, as on the faculty Intake page; stacked on phones. */}
+          <div className="grid min-w-0 gap-4 min-[701px]:grid-cols-2 min-[701px]:items-start">
+          <div className="grid min-w-0 gap-4">
           <FormSection id="upload-key" icon={BookOpenCheck} title="Question paper or answer key" action={<RubricSourceToggle state={rubric} disabled={busy} />}>
             <details className="mb-4 rounded-control border border-line bg-surface">
               <summary className={`min-h-11 cursor-pointer px-3 py-3 text-dense font-semibold text-heading ${focusRing}`}>Paper details (optional)</summary>
@@ -334,7 +337,7 @@ export function StudentUploadView() {
           <div className="min-w-0 empty:hidden"><RubricDraftWorkbench state={rubric} disabled={busy} audience="student" /></div>
           {!rubric.ready && sendError ? <p role="alert" className="text-dense text-danger">{sendError}</p> : null}
           {!rubric.ready && pendingTime ? <Button busy={savingTime} onClick={() => void retryTime()}>Save self-reported details for report #{pendingTime}</Button> : null}
-          {rubric.ready ? (
+          </div>
           <FormSection
             id="upload-sheet"
             icon={FileText}
@@ -360,8 +363,10 @@ export function StudentUploadView() {
                   onFiles={(files) => pick(files[0]?.file)}
                   maxSizeMb={Math.round(maxMb)}
                   prompt="Drop your answer sheet here"
-                  hint={`PDF, photos (JPG, PNG, WEBP) or Word, up to ${Math.round(maxMb)} MB and ${maxPages} pages. Photograph every page flat and in good light.`}
-                  disabled={busy}
+                  hint={rubric.ready
+                    ? `PDF, photos (JPG, PNG, WEBP) or Word, up to ${Math.round(maxMb)} MB and ${maxPages} pages. Photograph every page flat and in good light.`
+                    : "Add the question paper or answer key first, then your answer sheet goes here."}
+                  disabled={busy || !rubric.ready}
                   chooseLabel="Choose file"
                 />
               )}
@@ -419,7 +424,7 @@ export function StudentUploadView() {
               </div>
             </div>
           </FormSection>
-          ) : blocked && keyState !== "none" ? <p role="status" className="text-dense text-fg-muted">{blocked}</p> : null}
+          </div>
         </div>
         </Panel>
         ) : null}
