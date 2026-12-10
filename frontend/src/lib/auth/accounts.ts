@@ -17,7 +17,7 @@ const common = {
  * holds every graded sheet, so each account opens on real data.
  *
  * The Docker release starts from an empty database that scripts/seed_demo_institute.py fills with synthetic
- * students, batch 1 included. DEMO_STUDENT_NAME (for example "Aditi Demo 01") signs the student account in as
+ * students, batch 1 included. DEMO_STUDENT_NAME (for example "Aditi Sharma") signs the student account in as
  * one of them instead.
  */
 const releaseStudent = process.env.DEMO_STUDENT_NAME?.trim() || null;

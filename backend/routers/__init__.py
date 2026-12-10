@@ -11,6 +11,7 @@
 - owner_routes      institute-owner dashboard
 - insights_routes   intervention log + effectiveness / what-if
 - intake_routes     intake file inspection (printed MCQ paper / answer-key paper / answer sheet)
+- roster_routes     batch student lists (names and emails) used for assignment counts
 
 Endpoint shapes are fixed in /API_CONTRACT.md; use errors.ApiError for coded errors.
 """

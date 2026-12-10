@@ -29,7 +29,7 @@ services:
     environment:
       API_INTERNAL_URL: http://backend:8000
       # The student demo account signs in as this seeded demo student.
-      DEMO_STUDENT_NAME: Aditi Demo 01
+      DEMO_STUDENT_NAME: Aditi Sharma
     ports:
       - "3000:3000"
     restart: unless-stopped

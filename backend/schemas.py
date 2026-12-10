@@ -23,7 +23,7 @@ from pydantic import (
 import bloom
 import insights
 import marking
-from hashing import EMAIL_MAX, EMAIL_PATTERN
+from hashing import EMAIL_MAX, EMAIL_PATTERN, student_ref_for
 
 
 # --------------------------------------------------------------------------- #
@@ -3302,6 +3302,45 @@ class AssignmentOut(BaseModel):
     printed_sheets: int = 0
     eligible: int | None = None
     not_started: list[str] = Field(default_factory=list)
+
+
+class BatchStudentInput(BaseModel):
+    name: Annotated[str, StringConstraints(min_length=1, max_length=120)]
+    email: RecipientEmail | None = None
+    roll_no: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _name(cls, v: Any) -> Any:
+        return " ".join(v.split()) if isinstance(v, str) else v
+
+    @field_validator("email", "roll_no", mode="before")
+    @classmethod
+    def _blank(cls, v: Any) -> Any:
+        return v if not isinstance(v, str) or v.strip() else None
+
+
+class BatchStudentsInput(BaseModel):
+    students: list[BatchStudentInput] = Field(max_length=500)
+
+    @field_validator("students")
+    @classmethod
+    def dedupe_students(cls, students: list[BatchStudentInput]) -> list[BatchStudentInput]:
+        """The first of each email, else of each name (and roll number), in the order given."""
+        first: dict[str, BatchStudentInput] = {}
+        for s in students:
+            first.setdefault(s.email or student_ref_for(s.name, s.roll_no), s)
+        return list(first.values())
+
+
+class BatchStudentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    batch_id: int
+    name: str
+    email: str | None
+    roll_no: str | None
 
 
 class TestSummary(BaseModel):

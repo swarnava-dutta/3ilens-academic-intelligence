@@ -73,7 +73,7 @@ def test_counts_released_history_and_idempotency(ready, tmp_path, monkeypatch, c
             for batch in batches:
                 roster = {sub.student_ref for sub in subs if sub.batch_id == batch.id}
                 assert len(roster) == 8
-            history = [sub for sub in subs if sub.student_name == "Aditi Demo 01"]
+            history = [sub for sub in subs if sub.student_name == "Aditi Sharma"]
             history.sort(key=lambda sub: sub.created_at)
             families = sittings.Families(db)
             assert sittings.comparable(history[0], history[1], families)
@@ -96,6 +96,55 @@ def test_counts_released_history_and_idempotency(ready, tmp_path, monkeypatch, c
             submitted = {attempt.student_name for attempt in attempts}
             eligible = {sub.student_name for sub in subs if sub.batch_id == assignment.batch_id}
             assert len(eligible - submitted) == 4
+    finally:
+        engine.dispose()
+
+
+def test_fresh_install_neet_a_is_led_by_the_faculty_account_and_old_names_are_renamed(
+        ready, tmp_path, monkeypatch, capsys):
+    """The Docker release: base seed, then this seed. Students seeded as "<first> Demo NN" are renamed in place."""
+    import seed
+
+    path = tmp_path / "fresh.db"
+    engine = create_engine(f"sqlite:///{path.as_posix()}")
+    models.Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            seed.seed_base(db)
+        first = run_seed(ready, path, monkeypatch, capsys)
+        assert (first["staff"], first["batches"], first["batches_attached"], first["students"]) == (8, 7, 1, 64)
+        with Session(engine) as db:
+            neet_a = db.scalar(select(models.Batch).where(models.Batch.name == "NEET-A"))
+            lead = db.get(models.Staff, neet_a.faculty_id)
+            assert (lead.name, lead.email, neet_a.faculty_lead) == ("Dr. A. Rao (demo)", "faculty@3ilens.test", lead.name)
+            assert neet_a.branch_id == lead.branch_id and db.get(models.Branch, lead.branch_id).name == "Salt Lake"
+            batches = list(db.scalars(select(models.Batch)))
+            assert {member.id for member in db.scalars(select(models.Staff))} == {b.faculty_id for b in batches}
+            subs = list(db.scalars(select(models.StudentSubmission)))
+            assert {sub.student_name for sub in subs if sub.batch_id == neet_a.id} == set(ready["STUDENTS"][0])
+            assert len({sub.student_name for sub in subs}) == 64 and not any("Demo" in sub.student_name for sub in subs)
+        seeded = snapshot(path)
+        # Back to the older names (as an older seed left them), then a rerun renames them and adds nothing.
+        with sqlite3.connect(path) as db:
+            slots = [neet_a.id] + [row[0] for row in db.execute("SELECT id FROM batches WHERE id != ? ORDER BY id",
+                                                                 (neet_a.id,))]
+            for index, batch_id in enumerate(slots):
+                for first_name, new in zip(ready["OLD_FIRST_NAMES"], ready["STUDENTS"][index]):
+                    old = f"{first_name} Demo {index + 1:02d}"
+                    old_ref, new_ref = ready["student_ref_for"](old), ready["student_ref_for"](new)
+                    ids = "SELECT id FROM student_submissions WHERE batch_id = ? AND student_name = ?"
+                    db.execute(f"UPDATE test_attempts SET student_name = ? WHERE submission_id IN ({ids})",
+                               (old, batch_id, new))
+                    db.execute(f"UPDATE intervention_records SET student_name = ?, student_ref = ? "
+                               f"WHERE submission_id IN ({ids})", (old, old_ref, batch_id, new))
+                    db.execute("UPDATE student_submissions SET student_name = ?, student_ref = ?, original_filename = "
+                               "replace(original_filename, ?, ?) WHERE batch_id = ? AND student_name = ?",
+                               (old, old_ref, f"_{new_ref}_", f"_{old_ref}_", batch_id, new))
+            assert db.execute("SELECT count(*) FROM student_submissions WHERE student_name = 'Aditi Demo 01'"
+                              ).fetchone()[0] == 4
+        assert snapshot(path) != seeded
+        assert all(value == 0 for value in run_seed(ready, path, monkeypatch, capsys).values())
+        assert snapshot(path) == seeded
     finally:
         engine.dispose()
 

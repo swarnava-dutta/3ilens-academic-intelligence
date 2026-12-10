@@ -1,12 +1,12 @@
 "use client";
 
 import { useStaffRoutes } from "@/components/shell/staff-area";
-import { Download, FileArchive, FileSpreadsheet, RefreshCw, Target, Users } from "lucide-react";
+import { RefreshCw, Target, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useHealth } from "@/components/app-shell";
 import { FilterBar, useDashboardFilters } from "@/components/shared/filter-bar";
-import { menuItem, Popover } from "@/components/shared/popover";
 import { URGENCY_LABELS } from "@/components/shared/urgency-badge";
 import { useSession } from "@/components/shell/session-context";
 import { PageHeader } from "@/components/ui/page-header";
@@ -20,6 +20,7 @@ import type { RosterRow, StudentRoster } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { demoTagFor } from "./bits";
 import { downloadCsv } from "./export-csv";
+import { ExportMenu, useExportScope, type ExportItems } from "./export-menu";
 import { isoDay, studentParam, versionedNames } from "./format";
 import { LogActionDialog, type LogTarget } from "./log-action-dialog";
 import { normalizeRoster } from "./normalize-roster";
@@ -167,6 +168,23 @@ export function StudentsView() {
   };
 
   const pageRows = showAll ? visible : visible.slice(0, PAGE);
+  const { batches } = useHealth();
+  const exportScope = useExportScope(
+    batchId === null ? null : (batches?.find((b) => b.id === batchId)?.name ?? rows[0]?.batch.name ?? `Batch ${batchId}`),
+    rubricId === null ? "all papers" : (rows.find((r) => r.latest)?.latest?.short_name ?? "the chosen paper"),
+    branchId,
+  );
+  const zipUrl = bundleZipUrl({ batch_id: batchId, rubric_id: rubricId, branch_id: branchId });
+  const exportItems: ExportItems = {
+    csv: visible.length === 0 ? "No students match these filters" : {
+      onClick: exportCsv,
+      note: `${plural(visible.length, "student")} as filtered and sorted${visible.length > pageRows.length ? `, ${pageRows.length} on screen` : ""}`,
+    },
+    // shortcut: the cohort PDF route takes the ZIP's query; use an api.ts helper if one is added.
+    pdf: { href: zipUrl.replace("/api/reports/bundle.zip", "/api/cohort/pdf") },
+    zip: { href: zipUrl, note: "every graded sheet, plus the cohort PDF" },
+    whatsapp: `Available on ${user.role === "admin" ? "Cohort intelligence" : "the Dashboard"}`,
+  };
   const scoped = batchId !== null || rubricId !== null || demoExcluded;
   const statusWords: string[] = Object.values(URGENCY_LABELS);
   const narrowing = describeNarrowing(params).map((p) => (statusWords.includes(p) ? p.toLowerCase() : p));
@@ -201,43 +219,7 @@ export function StudentsView() {
           </label>
         ) : null}
         <div className="flex items-center gap-2 sm:ml-auto">
-          <Popover
-            label="Export"
-            icon={<Download className="size-4" strokeWidth={1.75} aria-hidden />}
-            buttonClassName={btn.secondary}
-          >
-            {(close) => (
-              <>
-                <button
-                  type="button"
-                  className={menuItem}
-                  disabled={visible.length === 0}
-                  onClick={() => {
-                    exportCsv();
-                    close();
-                  }}
-                >
-                  <FileSpreadsheet className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} aria-hidden />
-                  <span>
-                    Cohort CSV
-                    <span className="block text-xs text-fg-muted">
-                      {plural(visible.length, "student")} as filtered and sorted
-                      {visible.length > pageRows.length ? `, ${pageRows.length} on screen` : ""}
-                    </span>
-                  </span>
-                </button>
-                <a href={bundleZipUrl({ batch_id: batchId, rubric_id: rubricId })} className={menuItem} onClick={close}>
-                  <FileArchive className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} aria-hidden />
-                  <span>
-                    Student reports (ZIP)
-                    <span className="block text-xs text-fg-muted">
-                      Every graded sheet in this batch and test, plus the cohort PDF
-                    </span>
-                  </span>
-                </a>
-              </>
-            )}
-          </Popover>
+          <ExportMenu scope={exportScope} items={exportItems} />
           <button
             type="button"
             className={cn(btn.secondary, "w-11 px-0 sm:w-9")}

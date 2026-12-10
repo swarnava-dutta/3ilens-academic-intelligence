@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import json
 
+import anthropic
 import pytest
 
 import pipeline
 from tests.conftest import PagedClaude, use_claude
 from tests.test_answer_review import viewer_headers
 from tests.test_contract import check_interface
-from tests.test_mcq_marks import KEY_ONLY, RUBRIC, _reply
+from tests.test_mcq_marks import KEY_ONLY, REQUEST, RUBRIC, _reply
 
 PHYSICS, CHEMISTRY, BIOLOGY = "Laws of Motion", "Hydrocarbons", "Evolution"
 ALL_CHAPTERS = {n: PHYSICS if n <= 4 else CHEMISTRY if n <= 8 else BIOLOGY for n in range(1, 13)}
@@ -146,6 +147,32 @@ def test_a_paper_without_chapters_holds_the_sheet_again(client, upload, claude, 
         "clear photo).")
     assert pipeline.QUESTION_PAPER_UNREAD_MESSAGE in [e["message"] for e in body["processing_log"]]
     assert fake_ai.calls["evaluation"] == 0
+
+
+def test_retry_reads_the_saved_paper_after_its_read_failed(client, upload, claude, fake_ai, make_pdf, tmp_path):
+    """A provider error while the paper is read fails the run; Retry reads the saved paper (no second upload)."""
+    sub = held_sheet(client, upload)
+    read = claude.reply
+
+    def timeout(_pages, _attempt):
+        raise anthropic.APITimeoutError(request=REQUEST)
+
+    claude.reply, claude.chapters = timeout, ALL_CHAPTERS
+    response = client.post(f"/api/submissions/{sub['id']}/question-paper",
+                           files={"file": ("aipmt_paper.pdf", make_pdf(2), "application/pdf")})
+    assert response.status_code == 202, response.text
+    assert submission(client, sub)["status"] == "FAILED"
+    paper_dir = tmp_path / "artifacts" / str(sub["id"]) / pipeline.QUESTION_PAPER
+    assert [p.name for p in paper_dir.iterdir()] == ["question_paper.pdf"]  # no page images left behind
+
+    claude.reply = read
+    assert client.post(f"/api/submissions/{sub['id']}/retry").status_code == 202
+    body = client.get(f"/api/results/{sub['id']}").json()
+    assert body["submission"]["status"] == "COMPLETED" and body["submission"]["review_reason"] is None
+    assert {t["topic"] for t in body["topic_mastery"]} == {PHYSICS, CHEMISTRY, BIOLOGY}
+    assert "Question paper: chapters read for 12 of 12 questions." in [e["message"] for e in body["processing_log"]]
+    assert fake_ai.calls["preprocess"] == 3  # the sheet once, the paper twice
+    assert [p.name for p in paper_dir.iterdir()] == ["question_paper.pdf"]
 
 
 def test_a_student_uploads_the_paper_of_their_own_sheet_only(client, upload, claude, make_pdf, db_session):

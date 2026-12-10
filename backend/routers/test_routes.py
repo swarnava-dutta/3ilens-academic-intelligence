@@ -44,7 +44,7 @@ import practice_tests
 import qp_pdf
 import question_bank
 import uploads
-from database import BankQuestion, Batch, EvaluationResult, PlanAction, PracticeTest, StudentSubmission, TestAssignment, TestAttempt, TestAttemptSession, get_db
+from database import BankQuestion, Batch, BatchStudent, EvaluationResult, PlanAction, PracticeTest, StudentSubmission, TestAssignment, TestAttempt, TestAttemptSession, get_db
 from database import TestAssignmentRecipient as Recipient
 from hashing import STUDENT_REF_MAX, sha256_json, student_key, student_ref_for
 from internal_auth import StudentViewer, optional_student_viewer
@@ -206,8 +206,17 @@ def _assignment_stats(db: Session, rows: list[TestAssignment], emails: dict[int,
             seen[sheet.assignment_id].add(key)
             if sheet.status == "COMPLETED" and sheet.origin != "assignment":
                 stats[sheet.assignment_id]["printed_sheets"] += 1
+    rostered: dict[int, list[BatchStudent]] = {}
+    for student in db.scalars(select(BatchStudent).where(BatchStudent.batch_id.in_(batch_ids)).order_by(BatchStudent.id)):
+        rostered.setdefault(student.batch_id, []).append(student)
     for row in rows:
-        if row.batch_id is not None:
+        if row.batch_id in rostered:  # a saved roster: its students, matched by email, else by name or roll number
+            eligible = rostered[row.batch_id]
+            missing = [s.name for s in eligible if not ({
+                s.email, recipient_keys.get(s.email or ""), student_ref_for(s.email or s.name),
+                student_ref_for(s.name), student_ref_for(s.name, s.roll_no),
+            } & seen[row.id])]
+        elif row.batch_id is not None:
             eligible = roster.get(row.batch_id, {})
             missing = [name for key, name in eligible.items() if key not in seen[row.id]]
         else:

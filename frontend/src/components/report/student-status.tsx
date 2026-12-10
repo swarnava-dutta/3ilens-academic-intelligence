@@ -107,7 +107,7 @@ export function StudentStatusView({ pending, breadcrumbs }: { pending: ResultPen
           {paperUpload ? <QuestionPaperUpload submissionId={s.id} student variant="primary" onDone={() => window.location.reload()} className="items-center text-center" /> : null}
           <div className="flex flex-wrap justify-center gap-2">
             {uploadAgain ? (
-              <Link href={routes.student.upload} className={btn.primary}>
+              <Link href={`${routes.student.upload}#upload`} className={btn.primary}>
                 Upload it again
               </Link>
             ) : null}

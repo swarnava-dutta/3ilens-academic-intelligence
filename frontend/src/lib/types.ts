@@ -2056,6 +2056,27 @@ export interface BatchPatchInput {
   faculty_id?: number | null;
 }
 
+/** One student on a batch's roster (GET / PUT /api/batches/{id}/students), in the order saved. */
+export interface BatchStudent {
+  id: number;
+  batch_id: number;
+  name: string;
+  /** Lowercased; unique within the batch. */
+  email: string | null;
+  roll_no: string | null;
+}
+
+export interface BatchStudentInput {
+  name: string;
+  email?: string | null;
+  roll_no?: string | null;
+}
+
+/** Replaces the whole roster: names trimmed, emails lowercased, duplicates dropped, at most 500. */
+export interface BatchStudentsInput {
+  students: BatchStudentInput[];
+}
+
 export interface ReleaseInput {
   reviewer_name: string;
   note: string | null;

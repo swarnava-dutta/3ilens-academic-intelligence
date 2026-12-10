@@ -63,7 +63,7 @@ export function InstituteSettings({ accounts }: { accounts: readonly AccountRow[
         { term: "Release policy", value: "Faculty checks and releases each report" },
       ]} />
     </Panel>
-    <Panel title="Batches" icon={Layers} description={admin ? "Batches, leads and exam dates are edited on Branches." : "Exam dates guide students' study plans."} action={admin ? <LinkButton href={`${staff.owner}/branches`} size="sm">Edit on Branches</LinkButton> : undefined} flush>
+    <Panel title="Batches" icon={Layers} description={admin ? "Batches, leads and exam dates are edited on Branches." : "Exam dates guide students' study plans. Edit a batch to list its students."} action={admin ? <LinkButton href={`${staff.owner}/branches`} size="sm">Edit on Branches</LinkButton> : undefined} flush>
       {saved ? <p role="status" className="mx-3 mb-3 text-sm text-ok-600 sm:mx-4">{saved}</p> : null}
       {error && !failed ? <div className="mx-3 mb-3 sm:mx-4"><ErrorNote error={error} onRetry={() => void retry()} retrying={retrying} prefix="Could not refresh batches" /></div> : null}
       <DataTable caption="Batches of the institute" columns={columns} rows={failed ? [] : showAllBatches ? batches : batches?.slice(0, 4)} rowKey={(b) => b.id} loading={batches === null} loadingRows={3} error={failed ? <ErrorState what="Could not load the batches." hint="Try loading the batch list again." onRetry={() => void retry()} retrying={retrying} detail={error} /> : undefined} empty={<p className="text-sm text-fg-muted">No batches yet.</p>} />

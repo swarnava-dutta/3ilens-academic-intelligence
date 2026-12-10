@@ -4,7 +4,7 @@ import { LABELS } from "@/components/student/format";
 
 export const metadata: Metadata = {
   title: LABELS.intake,
-  description: "Upload a solved answer sheet with its paper or key, then follow its checks, grading and release.",
+  description: "Upload your solved answer sheets and follow their grading here.",
 };
 
 export default function StudentIntakePage() {

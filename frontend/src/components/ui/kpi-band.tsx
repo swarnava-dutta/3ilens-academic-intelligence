@@ -1,4 +1,6 @@
-import { useId, type CSSProperties, type ReactNode } from "react";
+"use client";
+
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { renderIcon, type IconProp } from "./icon";
 
@@ -75,6 +77,8 @@ function Item({ item, lead = false, compactIcons = false, className }: { item: K
       data-surface="light"
       className={cn(
         "relative flex min-h-[84px] min-w-0 items-center justify-center gap-2 rounded-panel border border-accent-50 bg-kpi px-2 py-3 text-center text-heading min-[701px]:px-1.5 min-[1101px]:gap-1 min-[1361px]:gap-2",
+        // Phones: a fixed-width card in the sideways row, so part of the next card shows.
+        "max-sm:w-[clamp(160px,60%,15rem)] max-sm:shrink-0 max-sm:snap-start",
         compactIcons && "min-[1101px]:max-[1499px]:items-start",
         item.href && "min-h-11",
         className,
@@ -98,7 +102,7 @@ function Item({ item, lead = false, compactIcons = false, className }: { item: K
 /**
  * Gradient summary band with an optional introduction, KPI cards and a line of basis. The existing
  * lead stays the first card; every supporting item is shown. Cards form three columns at tablet
- * widths and two on phones.
+ * widths, two from 640 px, and one row that scrolls sideways below 640 px.
  */
 export function KpiBand({
   lead,
@@ -117,6 +121,16 @@ export function KpiBand({
   className?: string;
 }) {
   const shown = lead ? [lead, ...items] : items;
+  const scroller = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  // The row takes a tab stop (for arrow-key scrolling) only while it overflows, i.e. on phones.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setScrolls(el.scrollWidth > el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shown.length]);
   return (
     <section
       aria-label={label}
@@ -129,9 +143,11 @@ export function KpiBand({
           {intro.description ? <p className="mt-1 text-pretty text-dense text-white">{intro.description}</p> : null}
           {intro.note ? <p className="mt-1 text-balance text-xs text-on-ink-muted">{intro.note}</p> : null}
         </div> : null}
-        <dl style={{ "--kpi-items": Math.max(shown.length, 1) } as CSSProperties} className="grid min-w-0 grid-cols-2 gap-2 min-[701px]:grid-cols-3 min-[1101px]:grid-cols-[repeat(var(--kpi-items),minmax(0,1fr))] max-[700px]:[&>*:last-child:nth-child(odd)]:col-span-2">
-          {shown.map((item, i) => <Item key={i} item={item} lead={Boolean(lead) && i === 0} compactIcons={shown.length >= 6} />)}
-        </dl>
+        <div ref={scroller} role="group" aria-label={`${label} figures`} tabIndex={scrolls ? 0 : undefined} className="min-w-0 rounded-panel max-sm:snap-x max-sm:snap-mandatory max-sm:overflow-x-auto max-sm:overscroll-x-contain">
+          <dl style={{ "--kpi-items": Math.max(shown.length, 1) } as CSSProperties} className="grid min-w-0 grid-cols-2 gap-2 max-sm:flex min-[701px]:grid-cols-3 min-[1101px]:grid-cols-[repeat(var(--kpi-items),minmax(0,1fr))] max-[700px]:[&>*:last-child:nth-child(odd)]:col-span-2">
+            {shown.map((item, i) => <Item key={i} item={item} lead={Boolean(lead) && i === 0} compactIcons={shown.length >= 6} />)}
+          </dl>
+        </div>
       </div>
       {basis ? <p className="mt-2.5 text-xs text-on-ink-muted">{basis}</p> : null}
     </section>

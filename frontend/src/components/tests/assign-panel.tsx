@@ -1,9 +1,9 @@
 "use client";
 
 import { ChevronDown, Link2, Pencil, Plus, Send } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { Button, DataTable, ErrorState, Field, Input, Notice, Panel, Progress, Segmented, Select, Tag, focusRing, tapTarget, type DataTableColumn, type ToastMessage, type Tone } from "@/components/ui";
-import { errorCode, errorMessage, errorStatus, getStudentRoster } from "@/lib/api";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Button, Checkbox, DataTable, ErrorState, Field, FieldGroup, Input, Notice, Panel, Progress, Segmented, Select, Tag, focusRing, tapTarget, type DataTableColumn, type ToastMessage, type Tone } from "@/components/ui";
+import { errorCode, errorMessage, errorStatus, getBatchStudents, getStudentRoster } from "@/lib/api";
 import { MAX_RECIPIENTS, type StudentLookup } from "@/lib/recipients";
 import { routes } from "@/lib/routes";
 import { assignTest, lookupStudents, updateAssignment } from "@/lib/tests-admin-api";
@@ -49,6 +49,7 @@ export function AssignPanel({ test, state, ownBatch = null, onAssigned, onToast,
   const [confirmation, setConfirmation] = useState<AssignmentOut | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [pickBatch, setPickBatch] = useState("");
   const assigned = new Map((state.data ?? []).filter((a) => a.batch_id !== null).map((a) => [a.batch_id, a]));
   const studentsByBatch = new Map<number, Set<string>>();
   for (const row of roster.data?.rows ?? []) {
@@ -57,11 +58,20 @@ export function AssignPanel({ test, state, ownBatch = null, onAssigned, onToast,
     studentsByBatch.set(row.batch.id, students);
   }
   const all = batches.data ?? [];
+  const batchKey = all.map((b) => b.id).join(",");
+  // shortcut: one roster request per batch; add a bulk roster endpoint if institutes get many batches.
+  const rosters = useAsync(useCallback(async () => Object.fromEntries(await Promise.all(batchKey.split(",").filter(Boolean).map(
+    async (id) => [Number(id), await getBatchStudents(Number(id))] as const))), [batchKey]));
+  const pickable = all.filter((b) => rosters.data?.[b.id]?.some((s) => s.email));
+  const pickId = pickable.find((b) => String(b.id) === pickBatch)?.id ?? pickable.find((b) => b.id === ownBatch)?.id ?? pickable[0]?.id;
+  const picks = (pickId === undefined ? [] : rosters.data?.[pickId] ?? []).flatMap((s) => s.email ? [{ ...s, email: s.email }] : []);
   // The faculty's own batch when it has no assignment yet; otherwise an explicit choice.
   const chosen = all.some((b) => String(b.id) === batchId)
     ? batchId
     : ownBatch !== null && all.some((b) => b.id === ownBatch) && !assigned.has(ownBatch) ? String(ownBatch) : "";
-  const countOf = (id: number) => assigned.get(id)?.eligible ?? (roster.data ? studentsByBatch.get(id)?.size ?? 0 : undefined);
+  // The saved batch roster when there is one, else the students of its sheets.
+  const countOf = (id: number) => assigned.get(id)?.eligible ??
+    (rosters.data?.[id]?.length || (roster.data ? studentsByBatch.get(id)?.size ?? 0 : undefined));
   const emptyBatch = target === "batch" && chosen !== "" && countOf(Number(chosen)) === 0;
   const hasAssignments = Boolean(state.data?.length);
   const showForm = formOpen || !hasAssignments;
@@ -226,6 +236,21 @@ export function AssignPanel({ test, state, ownBatch = null, onAssigned, onToast,
               <EmailChips key={chipRevision} emails={emails} onChange={setEmails} lookups={lookups} notes={notes}
                 disabled={busy || Boolean(disabledReason)} onInputStateChange={setEmailInput} />
             </Field>
+            {pickable.length ? <FieldGroup legend={pickable.length > 1 ? "Tick students from a batch" : `Tick students from ${pickable[0].name}`}
+              helper="Ticked students are added to the emails above. Untick to remove them.">
+              {pickable.length > 1 ? <Select aria-label="Batch to pick students from" value={pickId} disabled={busy || Boolean(disabledReason)}
+                onChange={(e) => setPickBatch(e.target.value)} className="sm:w-60">
+                {pickable.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </Select> : null}
+              <div className="grid max-h-64 min-w-0 overflow-y-auto sm:grid-cols-2 sm:gap-x-4">
+                {picks.map((s) => {
+                  const on = emails.includes(s.email);
+                  return <Checkbox key={s.id} label={s.name} description={s.email} checked={on} className="[overflow-wrap:anywhere]"
+                    disabled={busy || Boolean(disabledReason) || (!on && emails.length >= MAX_RECIPIENTS)}
+                    onChange={() => setEmails(on ? emails.filter((email) => email !== s.email) : [...emails, s.email])} />;
+                })}
+              </div>
+            </FieldGroup> : null}
             {lookupFailed ? <p className="text-xs text-fg-muted">Could not check sign-ups. You can still assign.</p> : null}
             {blockedReason && !emailInput.text.trim() ? <p role="status" className="text-xs font-semibold text-danger">{blockedReason}</p> : null}
           </div>}

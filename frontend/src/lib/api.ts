@@ -6,6 +6,8 @@ import type {
   ApiKeyInput,
   Batch,
   BatchPatchInput,
+  BatchStudent,
+  BatchStudentInput,
   BloomDetectInput,
   BloomDetection,
   Cohort,
@@ -463,6 +465,16 @@ export async function getWeightage(exam = "NEET"): Promise<WeightageMatrix> {
 /** Set the exam / exam date of a batch (exam_date null = back to the assumed default). */
 export async function updateBatch(id: number, input: BatchPatchInput): Promise<Batch> {
   return (await api.patch<Batch>(`/api/batches/${id}`, input)).data;
+}
+
+/** A batch's roster: the students it has before any sheet arrives (empty: counted from sheets). */
+export async function getBatchStudents(batchId: number): Promise<BatchStudent[]> {
+  return (await api.get<BatchStudent[]>(`/api/batches/${batchId}/students`)).data;
+}
+
+/** Replace a batch's roster (an empty list clears it). */
+export async function saveBatchStudents(batchId: number, students: BatchStudentInput[]): Promise<BatchStudent[]> {
+  return (await api.put<BatchStudent[]>(`/api/batches/${batchId}/students`, { students })).data;
 }
 
 /** Re-grade once and compare with the stored marks (FR-3.5). Makes a live Claude call. */

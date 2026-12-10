@@ -15,7 +15,7 @@ export function StartPanel({ firstUse, className }: { firstUse: boolean; classNa
       key: "upload",
       title: LABELS.upload,
       body: "Add a solved sheet and its key for a score and preparation priorities.",
-      href: routes.student.upload,
+      href: `${routes.student.upload}#upload`,
       label: LABELS.upload,
       Icon: FileUp,
     },

@@ -5,6 +5,7 @@ import { Button, Dialog, ErrorState, Field, Input, Notice, Tag } from "@/compone
 import { errorMessage, updateBatch } from "@/lib/api";
 import type { Batch, BatchPatchInput } from "@/lib/types";
 import { formatDay, STRATEGY_LABEL, STRATEGY_TONE } from "./format";
+import { RosterField, useRosterDraft } from "./roster-field";
 
 /** Today as YYYY-MM-DD on this device (the API refuses a date in the past, in IST). */
 export function today(): string {
@@ -14,7 +15,8 @@ export function today(): string {
 
 /**
  * Faculty edit one batch's exam date (or set it back to the usual NEET date) through PATCH
- * /api/batches/{id}; owners edit batches on Branches. Mount it only while open (a fresh form each time).
+ * /api/batches/{id}, and its students through PUT /api/batches/{id}/students; owners edit batches on
+ * Branches. Mount it only while open (a fresh form each time).
  */
 export function BatchDialog({
   batch,
@@ -30,6 +32,7 @@ export function BatchDialog({
   const [dateError, setDateError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<unknown>(null);
+  const roster = useRosterDraft(batch.id);
   const min = today();
 
   // After Dialog's own effect opens it (which focuses the close button), start in the first field.
@@ -42,6 +45,7 @@ export function BatchDialog({
     setFailed(null);
     try {
       const saved = await updateBatch(batch.id, input);
+      if (roster.changed) await roster.save();
       await onSaved(saved);
     } catch (err) {
       setFailed(err);
@@ -55,6 +59,11 @@ export function BatchDialog({
     if (examDate && examDate < min) {
       setDateError("Choose today or a later date.");
       document.getElementById(`${id}-date`)?.focus();
+      return;
+    }
+    if (roster.invalid) {
+      roster.check();
+      document.getElementById(`${id}-students`)?.focus();
       return;
     }
     void save({ exam_date: examDate || null });
@@ -101,6 +110,7 @@ export function BatchDialog({
             className="sm:w-48"
           />
         </Field>
+        <RosterField roster={roster} id={`${id}-students`} disabled={saving} />
         {batch.strategy_mode ? (
           <Notice tone="info">
             Study plans now: <Tag tone={STRATEGY_TONE[batch.strategy_mode]}>{STRATEGY_LABEL[batch.strategy_mode]}</Tag>. A new date
@@ -111,7 +121,7 @@ export function BatchDialog({
           Faculty lead: {batch.faculty_lead || "none"}. The institute owner changes it.
         </p>
         {failed ? (
-          <ErrorState what={`Could not save ${batch.name}.`} hint="Check the date and try again." detail={errorMessage(failed)} />
+          <ErrorState what={`Could not save ${batch.name}.`} hint="Check the date and the students, then try again." detail={errorMessage(failed)} />
         ) : null}
       </form>
     </Dialog>

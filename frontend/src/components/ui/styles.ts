@@ -87,8 +87,13 @@ export const tr =
   "transition-colors duration-150 ease-out [&:last-child>*]:border-b-0 hover:bg-sunken " +
   "aria-selected:bg-primary-soft data-selected:bg-primary-soft";
 
-/** Equal-width tab buttons; three columns on phones and one row from 640 px. */
-export const tabList = "grid grid-cols-3 gap-2.5 sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none";
+/**
+ * Equal-width tab buttons in one row from 640 px. Below it, one row that scrolls sideways (tabs keep
+ * their natural width and grow to fill spare room); the padding keeps focus rings inside the scroller.
+ */
+export const tabList =
+  "grid gap-2.5 max-sm:-m-1.5 max-sm:flex max-sm:snap-x max-sm:overflow-x-auto max-sm:p-1.5 max-sm:scroll-px-1.5 max-sm:*:flex-[1_0_auto] max-sm:*:snap-start " +
+  "sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none";
 /**
  * A tab (role="tab" with aria-selected, or a link with aria-current="page"): 44 px below 640 px, 42 px
  * above. The selected tab is semibold; wrap a link tab's label in <TabLabel> so the row does not

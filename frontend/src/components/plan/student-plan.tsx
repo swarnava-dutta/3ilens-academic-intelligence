@@ -155,7 +155,7 @@ export function StudentPlan() {
                   <Link href={`${routes.student.newTest}?kind=mock`} className={btn.primary}>
                     {LABELS.newTest}
                   </Link>
-                  <Link href={routes.student.upload} className={btn.secondary}>
+                  <Link href={`${routes.student.upload}#upload`} className={btn.secondary}>
                     Upload a solved paper
                   </Link>
                 </>

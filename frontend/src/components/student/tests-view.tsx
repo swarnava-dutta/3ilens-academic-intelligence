@@ -197,7 +197,7 @@ export function StudentTestsView() {
   const practiceRows = practice.data ? [...practice.data].sort((a, b) => b.created_at.localeCompare(a.created_at)) : null;
 
   const header = <PageHeader title={LABELS.assessments} description="Assigned assessments and your own practice · official NEET and AIPMT questions." primary={<>
-    <LinkButton href={routes.student.upload} size="lg" icon={<Upload className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>{LABELS.upload}</LinkButton>
+    <LinkButton href={`${routes.student.upload}#upload`} size="lg" icon={<Upload className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>{LABELS.upload}</LinkButton>
     <LinkButton href={routes.student.newTest} variant="primary" size="lg" icon={<Plus className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />}>{LABELS.newTest}</LinkButton>
   </>} />;
   const retryAll = () => { void assignments.reload(); void sheets.reload(); void practice.reload(); };

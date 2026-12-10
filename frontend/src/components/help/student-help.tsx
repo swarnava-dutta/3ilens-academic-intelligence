@@ -61,7 +61,7 @@ const SECTIONS: HelpSection[] = [
       </>
     ),
     actions: (
-      <LinkButton href={routes.student.upload} variant="secondary">
+      <LinkButton href={`${routes.student.upload}#upload`} variant="secondary">
         Upload a paper
       </LinkButton>
     ),

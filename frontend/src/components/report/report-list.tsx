@@ -178,7 +178,7 @@ export function StudentReportList() {
                   <Link href={routes.student.newTest} className={btn.primary}>
                     {LABELS.newTest}
                   </Link>
-                  <Link href={routes.student.upload} className={btn.secondary}>
+                  <Link href={`${routes.student.upload}#upload`} className={btn.secondary}>
                     {LABELS.upload}
                   </Link>
                 </>

@@ -153,7 +153,7 @@ def test_assignment_statistics_use_a_fixed_number_of_scoped_reads(policy, endpoi
     rows = response.json()[0]["assignments"] if endpoint.startswith("/") else response.json()
     assert len(rows) == 7 + int(direct) and all(row["test_id"] == test["id"] for row in rows)
     assert any(row["id"] == assignment["id"] for row in rows)
-    assert len(statements) == 5 + int(direct), statements
+    assert len(statements) == 6 + int(direct), statements  # +1: the batch rosters (one scoped read)
     if direct:
         assert next(row for row in rows if row["target"] == "students")["student_emails"] == ["asha@example.com"]
     # The same scoped reads also carry identities for eligible/not-started tracking.

@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { BookOpenCheck, FileText, History, Upload, X } from "lucide-react";
+import { BookOpenCheck, FileText, Plus, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { DocPreview } from "@/components/preview/doc-preview";
-import { QuestionPaperUpload, needsQuestionPaper } from "@/components/report/question-paper-upload";
 import { RubricDraftWorkbench, RubricSourceControl, RubricSourceToggle } from "@/components/rubrics/rubric-source";
 import { useRubricSource } from "@/components/rubrics/use-rubric-source";
 import { useHealth } from "@/components/shell/health";
@@ -13,12 +11,13 @@ import { MAX_UPLOAD_BYTES, DEFAULT_MAX_PDF_PAGES } from "@/components/workspace/
 import { useSingleIntake } from "@/components/workspace/intake/use-single-intake";
 import { PaperNotice, RubricMatchNotice } from "@/components/workspace/intake/paper-notice";
 import { mismatchHeld } from "@/components/workspace/intake/paper";
-import { Button, Checkbox, ErrorState, Field, FileDropzone, IconButton, Input, PageHeader, Panel, Select, Stepper, focusRing, link, tapTarget, useToast, type Step } from "@/components/ui";
+import { Button, Checkbox, Field, FileDropzone, IconButton, Input, PageHeader, Panel, Select, Stepper, focusRing, useToast, type Step } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { routes } from "@/lib/routes";
 import { saveSelfReport } from "@/lib/sheets-api";
 import type { LanguageHint, RubricContent, SelfReportInput, Submission } from "@/lib/types";
-import { awaitingRelease, LABELS, sheetStage, stageNote, STAGE_LABEL } from "./format";
+import { LABELS } from "./format";
+import { SheetQueue, type SheetTab } from "./sheet-queue";
 import { useMe, useSheets } from "./use-student";
 import { EMPTY_SELF_REPORT, PageTips, SelfReportedTime, selfReportInput } from "./test-sheet-upload";
 
@@ -30,11 +29,13 @@ function size(bytes: number): string {
 }
 
 /**
- * /student/intake, Intake & review (journeys S18, S27-S31): grade a paper the student already solved. First the
- * question paper and/or its answer key, drafted into a key on the spot and checked on screen (there
- * is no saved key to pick), then the answer sheet, graded under the signed-in student's name and
- * batch. The sheets below show where each one is: Received, Validating, Needs input, Scoring, Report
- * ready or Failed.
+ * /student/intake, Intake & review (journeys S18, S27-S31), laid out like the faculty Intake page: first
+ * the student's answer sheets by status, then "New answer sheet", which opens the upload form (on
+ * the button, on #upload, or by itself while there are no sheets yet). The form grades a paper the
+ * student already solved: first the question paper and/or its answer key, drafted into a key on the
+ * spot and checked on screen (there is no saved key to pick), then the answer sheet, graded under
+ * the signed-in student's name and batch. After an upload the form folds away and the sheet shows
+ * in the list.
  */
 export function StudentUploadView() {
   const user = useSession();
@@ -52,6 +53,30 @@ export function StudentUploadView() {
   const [paperConfirmation, setPaperConfirmation] = useState<{ code: string; key: RubricContent | null } | null>(null);
   const [pendingTime, setPendingTime] = useState<number | null>(null);
   const [savingTime, setSavingTime] = useState(false);
+  const [tab, setTab] = useState<SheetTab | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  // Decided once, when the list first loads: with no sheets yet the form starts open.
+  const [formChecked, setFormChecked] = useState(false);
+  const focusForm = useRef(false);
+  if (!formChecked && sheets.data) {
+    setFormChecked(true);
+    if (!sheets.data.length) setFormOpen(true);
+  }
+
+  // An "#upload" link ("Upload a solved paper" across the student area) opens the form.
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash === "#upload") setFormOpen(true);
+    };
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    if (!formOpen || !focusForm.current) return;
+    focusForm.current = false;
+    document.getElementById("upload")?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled)")?.focus();
+  }, [formOpen]);
 
   const maxMb = health?.max_upload_mb && health.max_upload_mb > 0 ? health.max_upload_mb : MAX_UPLOAD_BYTES / (1024 * 1024);
   const maxPages = health?.max_pdf_pages && health.max_pdf_pages > 0 ? health.max_pdf_pages : DEFAULT_MAX_PDF_PAGES;
@@ -62,7 +87,8 @@ export function StudentUploadView() {
   const sheet = useSingleIntake(
     (submission: Submission) => {
       setSent((prev) => [submission.id, ...prev]);
-      toast({ tone: "success", message: "Uploaded. Grading has started; this page shows each step." });
+      setTab("all");
+      toast({ tone: "success", message: "Uploaded. Grading has started; follow it in Your answer sheets." });
       void reload();
     },
     Math.round(maxMb * 1024 * 1024),
@@ -135,6 +161,8 @@ export function StudentUploadView() {
         if (submission) {
           sheets.setData((previous) => [submission, ...(previous ?? []).filter((row) => row.id !== submission.id)]);
           setPaperConfirmed(false);
+          // Folds away once everything is saved; a failed timing save keeps it open with its retry.
+          let fold = true;
           if (Object.values(report).some((value) => value !== null && value !== undefined)) {
             setSavingTime(true);
             try {
@@ -143,12 +171,14 @@ export function StudentUploadView() {
               setTime(EMPTY_SELF_REPORT);
               void reload();
             } catch (err) {
+              fold = false;
               setPendingTime(submission.id);
               setSendError(`Your sheet was uploaded, but the self-reported details were not saved: ${errorMessage(err)}. Save them below; grading has already started.`);
             } finally {
               setSavingTime(false);
             }
           }
+          if (fold) setFormOpen(false);
         }
       }, (content) => ({ ...content,
         exam_meta: { exam: "NEET", year: year ? Number(year) : null, source: source.trim() || null, language },
@@ -171,6 +201,7 @@ export function StudentUploadView() {
       setPendingTime(null);
       setSendError(null);
       setTime(EMPTY_SELF_REPORT);
+      setFormOpen(false);
       toast({ tone: "success", message: "Self-reported details saved with your report." });
       void reload();
     } catch (err) {
@@ -179,7 +210,6 @@ export function StudentUploadView() {
   }
 
   const mine = (sheets.data ?? []).filter((s) => sent.includes(s.id));
-  const open = (sheets.data ?? []).filter((s) => sheetStage(s) !== "ready" || awaitingRelease(s));
   const keyState = rubric.status;
   const steps: Step[] = [
     {
@@ -214,13 +244,23 @@ export function StudentUploadView() {
     <div className="min-w-0 space-y-4">
       <PageHeader
         title={LABELS.intake}
-        description="Upload a solved answer sheet, then follow its checks and grading here."
+        description="Upload your solved answer sheets and follow their grading here."
       />
-      <Stepper steps={steps} label="Solved paper upload progress" />
-
-
-
+      <SheetQueue sheets={sheets} tab={tab} onTab={setTab} />
+      <Panel
+        id="upload"
+        icon={Upload}
+        title="New answer sheet"
+        description="Upload a solved answer sheet with its question paper or answer key to grade it."
+        action={formOpen ? null : (
+          <Button variant="primary" icon={Plus} aria-expanded={false} onClick={() => { focusForm.current = true; setFormOpen(true); }}>
+            Add answer sheet
+          </Button>
+        )}
+      >
+      {formOpen ? (
       <div className="grid gap-4">
+        <Stepper steps={steps} label="Solved paper upload progress" />
         <Panel
           icon={BookOpenCheck}
           title="Question paper or answer key"
@@ -259,7 +299,7 @@ export function StudentUploadView() {
         {!rubric.ready && pendingTime ? <Button busy={savingTime} onClick={() => void retryTime()}>Save self-reported details for report #{pendingTime}</Button> : null}
         {rubric.ready ? (
         <Panel
-          icon={Upload}
+          icon={FileText}
           title="Answer sheet"
           tone="plan"
           className="min-w-0"
@@ -350,19 +390,9 @@ export function StudentUploadView() {
 
 
         ) : blocked && keyState !== "none" ? <p role="status" className="text-dense text-fg-muted">{blocked}</p> : null}
-        <Panel id="grading" icon={History} title="In review" description="Sheets being read, marked or checked by your teacher. Status updates automatically." action={<Link href={routes.student.reports} className={`${link} ${tapTarget}`}>Open My Results</Link>}>
-          {!sheets.data && sheets.error ? <ErrorState what="Could not load your sheets." onRetry={() => void sheets.reload()} retrying={sheets.loading} detail={errorMessage(sheets.error)} /> : (
-            <>
-              {open.length ? (
-                <ul className="divide-y divide-line-soft">
-                  {open.slice(0, 6).map((row) => <li key={row.id} className="py-2 text-dense"><Link href={routes.student.report(row.id)} className={`${link} ${tapTarget}`}>{row.original_filename}</Link><p className="mt-1 text-fg-muted">{awaitingRelease(row) ? "Awaiting teacher release" : STAGE_LABEL[sheetStage(row)]} · {stageNote(row)}</p>{needsQuestionPaper(row) && !row.is_demo ? <QuestionPaperUpload submissionId={row.id} student onDone={() => void reload()} label={`Upload question paper for ${row.original_filename}`} className="mt-2" /> : null}</li>)}
-                </ul>
-              ) : <p className="text-dense text-fg-muted">{mine.length ? "Grading is complete. Your reports are in My Results." : "Nothing in review. Sheets you upload stay here until their report is ready."}</p>}
-              {open.length > 6 ? <p className="text-dense text-fg-muted">{open.length - 6} more in review. See all in My Results.</p> : null}
-            </>
-          )}
-        </Panel>
       </div>
+      ) : null}
+      </Panel>
     </div>
   );
 }

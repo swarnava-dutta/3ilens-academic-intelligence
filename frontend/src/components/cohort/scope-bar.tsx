@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, type RefObject } from "react";
-import { Download, FileArchive, FileDown, LoaderCircle, MessageCircle, MoreHorizontal, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { LoaderCircle, MoreHorizontal, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useHealth } from "@/components/app-shell";
 import { useSearchParams } from "next/navigation";
 import { menuItem, Popover } from "@/components/shared/popover";
+import { ExportList, ExportMenu, useExportScope, type ExportItems } from "@/components/students/export-menu";
 import { btn, Dialog, field, label as labelCls, link, Notice } from "@/components/ui";
 import { cohortViewBundleUrl, cohortViewPdfUrl, type CohortViewQuery } from "@/lib/api";
 import { plural } from "@/lib/format";
@@ -96,7 +97,15 @@ export function ScopeBar({
   const batchName = batches?.find((b) => b.id === params.batchId)?.name ?? scope?.batch_name ?? "this batch";
 
   const [sheetOpen, setSheetOpen] = useState(false);
-  const scopeLabel = `${params.batchId === null ? "All batches" : batchName} · ${current === "all" || scope?.mode === "all" ? "Latest papers" : scope?.short_name ?? scope?.test_name ?? "Choose a paper"}`;
+  const scopeLabel = useExportScope(params.batchId === null ? null : batchName,
+    current === "all" || scope?.mode === "all" ? "latest papers" : scope?.short_name ?? scope?.test_name ?? "choose a paper", branchId);
+  const none = n === 0 ? "No graded reports in this scope yet" : null;
+  const exportItems: ExportItems = {
+    csv: "Available on Students & interventions",
+    pdf: none ?? { href: cohortViewPdfUrl(query) },
+    zip: none ?? { href: cohortViewBundleUrl(query), note: plural(n, "report") },
+    whatsapp: none ?? { onClick: onWhatsApp },
+  };
   const fields = (
     <>
       <label className="flex min-w-0 flex-col gap-1">
@@ -128,28 +137,11 @@ export function ScopeBar({
       </div> : null}
     </>
   );
-  const exportItems = (close: () => void) => (
-    <>
-      <a href={cohortViewPdfUrl(query)} download onClick={close} className={menuItem}>
-        <FileDown className="size-4 shrink-0 text-fg-muted" aria-hidden />Cohort PDF
-      </a>
-      <a href={cohortViewBundleUrl(query)} download onClick={close} className={menuItem}>
-        <FileArchive className="size-4 shrink-0 text-fg-muted" aria-hidden />
-        <span>Student reports (ZIP) <span className="block text-xs text-fg-muted">{plural(n, "report")}</span></span>
-      </a>
-      <button type="button" className={menuItem} onClick={() => { close(); onWhatsApp(); }}>
-        <MessageCircle className="size-4 shrink-0 text-fg-muted" aria-hidden />
-        <span>Send reports on WhatsApp <span className="text-xs text-fg-muted">(simulated)</span></span>
-      </button>
-    </>
-  );
   return (
     <>
       <div className="demo-filters hidden min-w-0 items-end gap-2.5 rounded-panel border border-border bg-surface p-3 shadow-panel min-[701px]:flex min-[701px]:flex-wrap [&_select]:bg-control [&>label]:flex-1">
         {fields}
-        <Popover label="Export" disabled={n === 0} buttonClassName={btn.secondary} icon={<Download className="size-4" aria-hidden />}>
-          {exportItems}
-        </Popover>
+        <ExportMenu scope={scopeLabel} items={exportItems} />
         {onRefresh ? <button type="button" onClick={onRefresh} disabled={refreshing || switching} title={refreshHint}
           aria-label={refreshing || switching ? "Refreshing cohort data" : "Refresh cohort data"} className={cn(btn.secondary, "w-9 px-0")}>
           <RefreshCw className={cn("size-4", (refreshing || switching) && "animate-spin motion-reduce:animate-none")} strokeWidth={1.75} aria-hidden />
@@ -164,7 +156,7 @@ export function ScopeBar({
         <Popover label={<span className="sr-only">Export and refresh</span>} chevron={false} buttonClassName={cn(btn.secondary, "size-11 px-0")}
           icon={<MoreHorizontal className="size-4" aria-hidden />}>
           {(close) => <>
-            {n > 0 ? exportItems(close) : <p className="px-3 py-2 text-xs text-fg-muted">No graded reports to export.</p>}
+            <ExportList scope={scopeLabel} items={exportItems} close={close} />
             {onRefresh ? <button type="button" className={menuItem} disabled={refreshing || switching} title={refreshHint}
               onClick={() => { close(); onRefresh(); }}><RefreshCw className="size-4 shrink-0" aria-hidden />{refreshing || switching ? "Refreshing" : "Refresh data"}</button> : null}
           </>}

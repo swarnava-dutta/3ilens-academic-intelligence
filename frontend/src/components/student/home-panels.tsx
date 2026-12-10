@@ -8,7 +8,6 @@ import {
   CircleCheck,
   LayoutGrid,
   Lightbulb,
-  Scale,
   TrendingUp,
   TriangleAlert,
 } from "lucide-react";
@@ -44,7 +43,7 @@ import {
   patternRows,
   round1,
   stepText,
-  strengthsAndGaps,
+  strengthsOf,
   syllabusCoverage,
   topicRows,
   type HomeView,
@@ -428,53 +427,35 @@ export function RoiPanel({ result, pending, full = false, className }: { result:
   );
 }
 
-// ---------------------------------------------------------------- strengths and gaps
+// ---------------------------------------------------------------- strengths
+/** Strongest chapters only: the weak ones are ranked once, in Exam Priorities (and Up next). */
 export function StrengthsPanel({ result, pending, className }: { result: Result | null; pending: Pending; className?: string }) {
   if (pending.blocked) return null;
   if (!result) {
     return (
-      <Panel icon={Scale} title="Strengths & Gaps" className={className}>
-        <Waiting pending={pending} text="Your strongest and weakest chapters show after a graded test." />
+      <Panel icon={CircleCheck} title="Strengths" className={className}>
+        <Waiting pending={pending} text="Your strongest chapters show after a graded test." />
       </Panel>
     );
   }
-  const { strengths, gaps } = strengthsAndGaps(result);
-  const box = (kind: "strength" | "gap") => {
-    const items = (kind === "strength" ? strengths : gaps).slice(0, 3);
-    const ok = kind === "strength";
-    const Icon = ok ? CircleCheck : TriangleAlert;
-    return (
-      <div className={cn("min-w-0 rounded-control border p-2.5", ok ? "border-ok-50 bg-ok-50/50" : "border-warn-50 bg-warn-50/40")}>
-        <h3 className={cn("mb-1.5 flex items-center gap-1 whitespace-nowrap text-xs font-bold", ok ? "text-ok-600" : "text-warn-700")}>
-          <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={2} />
-          <span className="min-w-0 truncate" title={ok ? "Strength Areas" : "Weakness Areas"}>{ok ? "Strength Areas" : "Weakness Areas"}</span>
-        </h3>
-        {items.length ? (
-          <ul className="space-y-1">
-            {items.map((t) => (
-              <li key={`${t.subject}|${t.topic}`} className="flex items-baseline gap-1.5 text-dense leading-snug">
-                <span aria-hidden className={cn("size-1.5 shrink-0 translate-y-[-1px] rounded-full", ok ? "bg-ok-500" : "bg-warn-500")} />
-                <span className="min-w-0 line-clamp-2" title={`${t.topic} (${pct(t.mastery)})`}>
-                  <span className="font-semibold text-heading">{t.topic}</span> <span className="text-fg-muted tabular-nums">({pct(t.mastery)})</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-fg-muted">{ok ? "No chapter at 70% yet." : "No chapter below 70%."}</p>
-        )}
-      </div>
-    );
-  };
+  const items = strengthsOf(result).slice(0, 3);
   return (
-    <Panel icon={Scale} title="Strengths & Gaps" className={className}>
-      <div className="@container">
-        <div className="grid gap-2 @sm:grid-cols-2">
-          {box("strength")}
-          {box("gap")}
-        </div>
-      </div>
-      <Note action={<ViewChip view="topics">View all topics</ViewChip>}>Mastery bands: strength 70% or more · gap below 70%.</Note>
+    <Panel icon={CircleCheck} title="Strengths" className={className}>
+      {items.length ? (
+        <ul className="space-y-1">
+          {items.map((t) => (
+            <li key={`${t.subject}|${t.topic}`} className="flex items-baseline gap-1.5 text-dense leading-snug">
+              <span aria-hidden className="size-1.5 shrink-0 translate-y-[-1px] rounded-full bg-ok-500" />
+              <span className="min-w-0 line-clamp-2" title={`${t.topic} (${pct(t.mastery)})`}>
+                <span className="font-semibold text-heading">{t.topic}</span> <span className="text-fg-muted tabular-nums">({pct(t.mastery)})</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-dense text-fg-muted">No chapter at 70% yet.</p>
+      )}
+      <Note action={<ViewChip view="roi">{LABELS.priorities}</ViewChip>}>Chapters at 70% or more. Weaker chapters are ranked in</Note>
     </Panel>
   );
 }

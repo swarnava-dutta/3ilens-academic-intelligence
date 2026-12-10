@@ -7,9 +7,10 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from database import Batch, Branch, Institution, Staff, StudentSubmission, get_db
+from database import Batch, BatchStudent, Branch, Institution, Staff, StudentSubmission, get_db
 from errors import ApiError
 from hashing import student_key
+from owner import student_count
 from schemas import BranchInput, BranchOut, BranchPatchInput, StaffInput, StaffOut, StaffPatchInput
 from visibility import staff_visible_clause
 
@@ -44,10 +45,15 @@ def _branches_out(db: Session, institution_id: int) -> list[BranchOut]:
                           .join(StudentSubmission, StudentSubmission.batch_id == Batch.id)
                           .where(Batch.institution_id == institution_id, staff_visible_clause())):
         students.setdefault(row.branch_id, set()).add(student_key(row))
+    roster: dict[int, list] = {}  # rostered students count too (owner.student_count)
+    for row in db.execute(select(Batch.branch_id, BatchStudent.name, BatchStudent.email, BatchStudent.roll_no)
+                          .join(BatchStudent, BatchStudent.batch_id == Batch.id)
+                          .where(Batch.institution_id == institution_id).order_by(BatchStudent.id)):
+        roster.setdefault(row.branch_id, []).append(row)
     return [BranchOut(id=b.id, name=b.name, city=b.city,
                       batch_ids=[r.id for r in batches if r.branch_id == b.id],
                       faculty_count=sum(r.branch_id == b.id for r in faculty),
-                      student_count=len(students.get(b.id, set()))) for b in branches]
+                      student_count=student_count(students.get(b.id, set()), roster.get(b.id, []))) for b in branches]
 
 
 def _staff_out(db: Session, row: Staff) -> StaffOut:

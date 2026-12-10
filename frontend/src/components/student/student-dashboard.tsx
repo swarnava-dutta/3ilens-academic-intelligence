@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Clock, Crosshair, Gauge, LayoutGrid, Rocket, TriangleAlert, X } from "lucide-react";
 import { fmt1 } from "@/components/plan/plan-parts";
 import { useSession } from "@/components/shell/session-context";
@@ -99,9 +99,19 @@ function ViewTabs({ view }: { view: HomeView | null }) {
     { key: "overview", label: "Overview", Icon: LayoutGrid, href: viewHref(null), current: view === null },
     ...VIEWS.map(({ key, label, Icon }) => ({ key, label, Icon, href: viewHref(key), current: view === key })),
   ];
+  const list = useRef<HTMLUListElement>(null);
+  // On phones the row scrolls sideways: centre the open view's tab without scrolling the page.
+  useEffect(() => {
+    const row = list.current;
+    const on = row?.querySelector('[aria-current="page"]');
+    if (!row || !on) return;
+    const a = on.getBoundingClientRect();
+    const r = row.getBoundingClientRect();
+    row.scrollLeft += a.left - r.left - (r.width - a.width) / 2;
+  }, [view]);
   return (
     <nav aria-label="Dashboard views">
-      <ul className={tabList}>
+      <ul ref={list} className={tabList}>
         {tabs.map(({ key, label, Icon, href, current }) => (
           <li key={key} className="min-w-0">
             <Link href={href} scroll={false} aria-current={current ? "page" : undefined} className={cn(tab, "h-full w-full")}>

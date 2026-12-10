@@ -54,7 +54,7 @@ from errors import ApiError, install_error_handlers
 from hashing import student_ref_for
 from routers import ai_ops, analytics_routes, insights_routes, intake_routes, lms, outputs, owner_routes, pipeline_ops
 from routers import preview_routes, question_bank_routes, test_routes, voice_routes
-from routers import action_routes, org_routes, student_routes
+from routers import action_routes, org_routes, roster_routes, student_routes
 from schemas import (
     LANGUAGE_HINTS,
     CohortOut,
@@ -693,3 +693,4 @@ app.include_router(preview_routes.router)  # intake thumbnails (POST /api/intake
 app.include_router(question_bank_routes.router)  # past-paper mock / practice tests and their PNGs
 app.include_router(test_routes.router)  # saved tests: PDFs, batch assignments, online attempts
 app.include_router(action_routes.router)  # pending actions: Do it now / Do it later on a report's priorities
+app.include_router(roster_routes.router)  # batch roster: GET / PUT /api/batches/{id}/students

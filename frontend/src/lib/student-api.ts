@@ -64,6 +64,8 @@ export function markReportSeen(studentKey: string, id: number): void {
   try {
     const ids = [...seenReports(studentKey), id];
     window.localStorage.setItem(`3ilens:seen-reports:${studentKey}`, JSON.stringify([...new Set(ids)]));
+    // Same-tab listeners (the My Results badge) hear it too; the browser only fires "storage" in other tabs.
+    window.dispatchEvent(new StorageEvent("storage", { key: `3ilens:seen-reports:${studentKey}` }));
   } catch {
     // Storage may be unavailable in a private window.
   }

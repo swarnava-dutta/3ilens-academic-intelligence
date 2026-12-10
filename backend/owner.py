@@ -5,7 +5,8 @@ read-only payload computed in a single pass (so every number on the page agrees)
 Definitions (API_CONTRACT.md, GET /api/owner/dashboard):
 Sittings, ordering, rounding and progress are sittings.py's (the cohort and students pages use
 the same definitions):
-- Student = distinct student_ref. Graded student = at least one completed result.
+- Student = distinct student_ref, plus rostered students no sheet matches (student_count).
+  Graded student = at least one completed result.
 - Latest result = per student, the newest completed sheet by sittings.order (upload time, then
   id; a re-grade never moves it, its marks show everywhere). A student's batch is the batch of
   their latest result, so batch figures add up to the institution's.
@@ -29,7 +30,7 @@ from collections import Counter
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from statistics import fmean, median
-from typing import Any
+from typing import Any, Iterable
 from urllib.parse import quote
 
 from sqlalchemy import or_, select
@@ -47,6 +48,7 @@ from config import get_settings
 from database import (
     IST,
     Batch,
+    BatchStudent,
     Branch,
     Institution,
     InterventionRecord,
@@ -59,6 +61,7 @@ from database import (
     utcnow,
 )
 from errors import ApiError
+from hashing import student_ref_for
 
 logger = logging.getLogger("3ilens.owner")
 
@@ -171,6 +174,21 @@ def _test_name(sub: StudentSubmission) -> str:
 
 
 _urgency_counts = sittings.urgency_counts
+
+
+def student_count(keys: Iterable[str], roster: Iterable[Any] = ()) -> int:
+    """Distinct students of a scope: its rostered students (batch_students rows: name, email,
+    roll_no) plus the sheet student keys no roster row matches. A sheet matches a row by the row's
+    email, else by the ref of its name (or name and roll number). No roster = distinct sheet keys."""
+    match: dict[str, str] = {}
+    people: set[str] = set()
+    for row in roster:
+        own = row.email or student_ref_for(row.name, row.roll_no)
+        people.add(own)
+        for alias in (row.email, row.email and student_ref_for(row.email), student_ref_for(row.name), own):
+            if alias:
+                match.setdefault(alias, own)
+    return len(people | {match.get(key, key) for key in keys})
 
 
 # --------------------------------------------------------------------------- #
@@ -467,6 +485,7 @@ def _faculty(
     progress_by_batch: dict[int, Progress],
     statuses: dict[int, str],
     families: sittings.Families,
+    roster: list[Any],
 ) -> list[dict[str, Any]]:
     sub_ids = [s.id for s in subs]
     reviews = list(db.scalars(select(OcrReview).where(OcrReview.submission_id.in_(sub_ids))).all()) if sub_ids else []
@@ -505,7 +524,8 @@ def _faculty(
         out.append({
             "name": name,
             "batches": [b.name for b in led],
-            "students": len({_ref(s) for s in subs if s.batch_id in led_ids}),
+            "students": student_count((_ref(s) for s in subs if s.batch_id in led_ids),
+                                      [r for r in roster if r.batch_id in led_ids]),
             # Kept for older clients; the overview compares progress, not raw averages across papers.
             "average_pct": _mean(_pct(s) for bid in led_ids for s in latest_by_batch.get(bid, [])),
             "reports_released": len(released),
@@ -812,14 +832,14 @@ def _sheet_row(sub: StudentSubmission, batches: dict[int, Batch], reason: str | 
 
 
 def _org_metrics(subs: list[StudentSubmission], records: list[InterventionRecord],
-                 statuses: dict[int, str], practice_ids: frozenset[int]) -> dict[str, Any]:
+                 statuses: dict[int, str], practice_ids: frozenset[int], roster: list[Any]) -> dict[str, Any]:
     completed = [s for s in subs if sittings.is_institute_complete(s)]
     latest = sittings.latest_per_student(completed, practice_ids)
     released = [s for s in completed if _released(s)]
     hours = [max(0.0, (s.result.reviewed_at - (s.completed_at or s.result.created_at)).total_seconds() / 3600)
              for s in released if s.result.reviewed_at is not None and (s.completed_at or s.result.created_at) is not None]
     return {
-        "students": len({_ref(s) for s in subs}), "graded": len(latest),
+        "students": student_count((_ref(s) for s in subs), roster), "graded": len(latest),
         "avg_pct": _mean(_pct(s) for s in latest),
         "at_risk": _urgency_counts(latest)["at_risk"], "released": len(released),
         "release_pending": len(completed) - len(released),
@@ -867,6 +887,13 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
     )))
     statuses = _follow_ups(db, interventions)
     practice_ids = sittings.self_practice_ids(db)
+    roster = list(db.execute(select(BatchStudent.batch_id, BatchStudent.name, BatchStudent.email, BatchStudent.roll_no)
+                             .where(BatchStudent.batch_id.in_(list(by_id))).order_by(BatchStudent.id)))
+
+    def rostered(ids: Iterable[int]) -> list[Any]:
+        wanted = set(ids)
+        return [r for r in roster if r.batch_id in wanted]
+
     branch_stats = []
     for branch in branches:
         ids = {b.id for b in batches if b.branch_id == branch.id}
@@ -874,7 +901,7 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
             "id": branch.id, "name": branch.name, "city": branch.city, "batches": len(ids),
             "faculty_count": sum(s.branch_id == branch.id and s.role == "faculty" for s in staff),
             **_org_metrics([s for s in subs if s.batch_id in ids],
-                           [r for r in interventions if r.batch_id in ids], statuses, practice_ids),
+                           [r for r in interventions if r.batch_id in ids], statuses, practice_ids, rostered(ids)),
         })
     if branch_id is not None:
         batches = [b for b in batches if b.branch_id == branch_id]
@@ -985,7 +1012,7 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
         demo = sum(1 for s in mine if s.is_demo)
         batch_rows.append({
             "batch": result_view.batch_out(batch),
-            "students": len({_ref(s) for s in mine}),
+            "students": student_count((_ref(s) for s in mine), rostered([batch.id])),
             "students_graded": len(latest_here),
             "mixed_tests": len({families.root(s.rubric_id) for s in latest_here}) > 1,
             "completed": len(done),
@@ -1046,7 +1073,8 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
     failed = [_sheet_row(s, by_id, s.last_error_code) for s in subs if s.status == SubmissionStatus.FAILED]
 
     faculty = _faculty(
-        db, batches, subs, completed, interventions, rows_by_id, latest_by_batch, progress_by_batch, statuses, families
+        db, batches, subs, completed, interventions, rows_by_id, latest_by_batch, progress_by_batch, statuses, families,
+        roster,
     )
     progress_all = _progress(list(progress_by_batch.values()), families, sitting_of)
     scoped_ids = list(by_id) if branch_id is not None else None
@@ -1070,7 +1098,7 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
                    and (staff_branch_id is None or b.branch_id == staff_branch_id))}
         authored = [r for r in interventions if analytics.norm(r.applied_by) == key]
         mine = [s for s in subs if s.batch_id in led]
-        metrics = _org_metrics(mine, authored, statuses, practice_ids)
+        metrics = _org_metrics(mine, authored, statuses, practice_ids, rostered(led))
         metrics.pop("release_pending")
         metrics.pop("last_test_date")
         active = [_sat_at(s) for s in mine if sittings.is_institute_complete(s)]
@@ -1106,6 +1134,7 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
         movers=movers, gaps=gaps, held=held, failed=failed, behaviour=behaviour, spend=spend,
     )
     demo_count = sum(1 for s in subs if s.is_demo)
+    students = student_count((_ref(s) for s in subs), rostered(by_id))
     by_status = {status: sum(1 for s in subs if s.status == status) for status in SubmissionStatus}
     sat_times = [_sat_at(s) for s in completed]
 
@@ -1114,7 +1143,7 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
         "institutions": [result_view.institution_out(i) for i in institutions],
         "generated_at": now,
         "totals": {
-            "students": len({_ref(s) for s in subs}),
+            "students": students,
             "students_graded": len(latest),
             "submissions": len(subs),
             "completed": len(completed),
@@ -1138,7 +1167,7 @@ def dashboard(db: Session, institution_id: int | None = None, *, branch_id: int 
         "delivery": {
             "reports_delivered": release["sheets_released"], "reports_pending": release["sheets_provisional"],
             "students_with_report": len({_ref(s) for s in completed if _released(s)}),
-            "students_total": len({_ref(s) for s in subs}),
+            "students_total": students,
         },
         "trend": _trend(by_id, all_sittings),
         "weakest_topics": [

@@ -22,7 +22,7 @@ if str(BACKEND) not in sys.path:
 with patch("dotenv.dotenv_values", return_value={}), patch("dotenv.load_dotenv", return_value=False):
     import config  # noqa: F401,E402
 
-from sqlalchemy import create_engine, func, select  # noqa: E402
+from sqlalchemy import create_engine, func, select, update  # noqa: E402
 from sqlalchemy.engine import make_url  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
@@ -40,7 +40,29 @@ BRANCHES = (("Salt Lake", "Kolkata"), ("Park Street", "Kolkata"),
             ("Rajendra Nagar", "Delhi"), ("Kota Centre", "Kota"))
 FACULTY = ("Ananya Sen", "Arjun Roy", "Meera Das", "Rohan Bose",
            "Priya Sharma", "Kabir Singh", "Neha Jain", "Vivek Mehta")
-STUDENTS = ("Aditi", "Ishaan", "Kavya", "Rehan", "Sneha", "Tanvi", "Varun", "Zoya")
+# The faculty demo account (frontend/src/lib/auth/accounts.ts). It leads NEET-A in place of FACULTY[0] when the
+# demo fills a fresh install's empty NEET-A, so the faculty sign-in opens on its own batch.
+DEMO_FACULTY = "Dr. A. Rao (demo)"
+# Eight students per demo batch, in batch order. The first is the improving student the release signs in as.
+STUDENTS = (
+    ("Aditi Sharma", "Ishaan Verma", "Kavya Mukherjee", "Rehan Ahmed",
+     "Sneha Basu", "Tanvi Agarwal", "Varun Saha", "Zoya Khan"),
+    ("Ankita Dutta", "Sayan Chakraborty", "Rupsa Mitra", "Arnab Ghosh",
+     "Debolina Roy", "Soham Pal", "Moumita Sarkar", "Ritwik Banerjee"),
+    ("Shreya Halder", "Aniket Majumdar", "Payel Biswas", "Imran Hussain",
+     "Tiyasha Ganguly", "Subhojit Das", "Nandini Paul", "Aritra Mondal"),
+    ("Priyanka Nandi", "Sourav Dey", "Ishani Chowdhury", "Farhaan Siddiqui",
+     "Riddhima Kar", "Abhishek Jana", "Sohini Bhowmik", "Rajdeep Sinha"),
+    ("Simran Kaur", "Harshit Arora", "Muskan Gupta", "Yash Chaudhary",
+     "Pallavi Tiwari", "Manav Khanna", "Ritika Saxena", "Dhruv Bhatia"),
+    ("Khushi Aggarwal", "Aryan Sethi", "Nikita Yadav", "Sahil Rana",
+     "Mehak Gill", "Kartik Dhawan", "Jasleen Bedi", "Parth Goel"),
+    ("Prachi Meena", "Lakshya Rathore", "Divya Choudhary", "Raghav Maheshwari",
+     "Anjali Soni", "Mohit Jangid", "Shruti Vyas", "Utkarsh Pandey"),
+    ("Bhavya Purohit", "Siddharth Rajput", "Tanya Mathur", "Ayush Srivastava",
+     "Komal Shekhawat", "Deepak Saini", "Nisha Bairwa", "Vedant Mishra"),
+)
+OLD_FIRST_NAMES = ("Aditi", "Ishaan", "Kavya", "Rehan", "Sneha", "Tanvi", "Varun", "Zoya")  # "<first> Demo NN"
 TOPICS = (("Genetics", "Biology"), ("Ecology", "Biology"), ("Mechanics", "Physics"),
           ("Electrostatics", "Physics"), ("Chemical Bonding", "Chemistry"))
 PREFIX = "Institute demo"  # older seeds used this name prefix
@@ -60,7 +82,7 @@ def require_models() -> None:
         raise RuntimeError("SPEC section 1 models are not ready: " + ", ".join(missing))
 
 
-def _paper(db: Session, title: str, created_at, *, draft: bool = False):
+def _paper(db: Session, title: str, created_at, *, draft: bool = False, approver: str = FACULTY[0]):
     test = db.scalar(select(models.PracticeTest).where(models.PracticeTest.title == title))
     if test is not None:
         return test
@@ -77,7 +99,7 @@ def _paper(db: Session, title: str, created_at, *, draft: bool = False):
                               "Chemistry": 6}, filters={}, seed=42, qids=[q["qid"] for q in questions],
                               created_at=created_at, origin="staff", objective="practice" if draft else "reassessment",
                               status="draft" if draft else "approved", delivery_format="online",
-                              approved_by=None if draft else FACULTY[0],
+                              approved_by=None if draft else approver,
                               approved_at=None if draft else created_at, content_snapshot=snapshot,
                               content_hash=sha256_json(snapshot))
     if hasattr(models.PracticeTest, "is_demo"):
@@ -151,6 +173,31 @@ def _sheet(db: Session, batch, test, rubric, name: str, correct: int, created_at
     return sub
 
 
+def _demo_flags(db: Session, batch) -> list[bool]:
+    return list(db.scalars(select(models.StudentSubmission.is_demo)
+                           .where(models.StudentSubmission.batch_id == batch.id)))
+
+
+def _rename_old_students(db: Session, batches) -> None:
+    """Older seeds named students "<first> Demo NN". Rename those demo rows in place (name, ref, the ref in the
+    sheet filename, the online attempt and interventions), so a rerun finds them and adds no duplicates."""
+    sub = models.StudentSubmission
+    for index, batch in enumerate(batches):
+        for first, new in zip(OLD_FIRST_NAMES, STUDENTS[index]):
+            old = f"{first} Demo {index + 1:02d}"
+            old_ref, new_ref = student_ref_for(old), student_ref_for(new)
+            ids = select(sub.id).where(sub.is_demo.is_(True), sub.batch_id == batch.id, sub.student_name == old)
+            for statement in (
+                update(models.TestAttempt).where(models.TestAttempt.submission_id.in_(ids)).values(student_name=new),
+                update(models.InterventionRecord).where(models.InterventionRecord.is_demo.is_(True),
+                       models.InterventionRecord.submission_id.in_(ids)).values(student_name=new, student_ref=new_ref),
+                update(sub).where(sub.id.in_(ids)).values(student_name=new, student_ref=new_ref,
+                       updated_at=sub.updated_at,
+                       original_filename=func.replace(sub.original_filename, f"_{old_ref}_", f"_{new_ref}_")),
+            ):
+                db.execute(statement.execution_options(synchronize_session=False))
+
+
 def seed_demo_institute(db: Session) -> dict[str, int]:
     """Add the demo in the caller's transaction; never commit or delete existing rows."""
     require_models()
@@ -181,8 +228,22 @@ def seed_demo_institute(db: Session) -> dict[str, int]:
             db.add(branch)
             db.flush()
         branches.append(branch)
+    # An empty, unattached NEET-A is a fresh install (the Docker release). Every demo sign-in opens on that batch,
+    # so it takes the first demo batch's students and the faculty demo account leads it. A rerun recognises it by
+    # that lead and its demo-only sheets.
+    neet_a = db.scalar(select(models.Batch).where(models.Batch.institution_id == institution.id,
+                       models.Batch.name == LEGACY_BATCHES[0][0]).order_by(models.Batch.id))
+    account = db.scalar(select(models.Staff).where(models.Staff.institution_id == institution.id,
+                        models.Staff.email == LEGACY_BATCHES[0][2]))
+    account_leads = False
+    if neet_a is not None:
+        flags = _demo_flags(db, neet_a)
+        account_leads = ((not flags and neet_a.branch_id is None)
+                         or (account is not None and neet_a.faculty_id == account.id and bool(flags) and all(flags)))
     for index, name in enumerate(FACULTY):
         email = f"institute.demo.faculty{index + 1}@example.invalid"
+        if index == 0 and account_leads:
+            name, email = DEMO_FACULTY, LEGACY_BATCHES[0][2]
         member = db.scalar(select(models.Staff).where(models.Staff.institution_id == institution.id,
                                                      models.Staff.email == email))
         if member is None:
@@ -195,16 +256,14 @@ def seed_demo_institute(db: Session) -> dict[str, int]:
             db.flush()
         staff.append(member)
     # An empty batch has no evidence it is a demo; a mixed batch must remain untouched. The one exception is
-    # an empty NEET-A on a fresh install (the Docker release): every demo sign-in opens on that batch, so it
-    # takes the first demo batch's students.
+    # the fresh install's NEET-A above, which goes first.
     candidates = []
     for batch in db.scalars(select(models.Batch).where(models.Batch.institution_id == institution.id)
                             .order_by(models.Batch.id)):
-        flags = list(db.scalars(select(models.StudentSubmission.is_demo)
-                               .where(models.StudentSubmission.batch_id == batch.id)))
+        flags = _demo_flags(db, batch)
         fresh_legacy = not flags and batch.name == LEGACY_BATCHES[0][0]
         if (fresh_legacy or (flags and all(flags))) and batch.branch_id is None:
-            candidates.append(batch)
+            candidates.insert(0 if fresh_legacy else len(candidates), batch)
     batches, attached = [], 0
     for index in range(8):
         branch, member = branches[index // 2], staff[index]
@@ -215,8 +274,7 @@ def seed_demo_institute(db: Session) -> dict[str, int]:
             batch = db.scalar(select(models.Batch).where(models.Batch.branch_id == branch.id,
                               models.Batch.faculty_id == member.id).order_by(models.Batch.id))
             if batch is not None:
-                flags = list(db.scalars(select(models.StudentSubmission.is_demo)
-                                       .where(models.StudentSubmission.batch_id == batch.id)))
+                flags = _demo_flags(db, batch)
                 if not flags or not all(flags):
                     batch = None
         if batch is None and candidates:
@@ -250,13 +308,14 @@ def seed_demo_institute(db: Session) -> dict[str, int]:
         if lead is not None:
             batch.faculty_id = lead.id
         attached += 1
+    _rename_old_students(db, batches)
     tests, keys = [], []
     for index, days in enumerate((24, 14, 4), 1):
-        test = _paper(db, f"NEET Grand Mock {index}", now - timedelta(days=days))
+        test = _paper(db, f"NEET Grand Mock {index}", now - timedelta(days=days), approver=staff[0].name)
         tests.append(test)
         keys.append(_key(db, test, keys[-1] if keys else None))
     _paper(db, "Genetics chapter practice", now, draft=True)
-    assigned_test = _paper(db, "Weekly reassessment", now - timedelta(days=1))
+    assigned_test = _paper(db, "Weekly reassessment", now - timedelta(days=1), approver=staff[0].name)
     assigned_key = _key(db, assigned_test)
     assignment = db.scalar(select(models.TestAssignment).where(models.TestAssignment.test_id == assigned_test.id,
                            models.TestAssignment.batch_id == batches[0].id))
@@ -270,8 +329,7 @@ def seed_demo_institute(db: Session) -> dict[str, int]:
         db.flush()
     sheets = {}
     for index, batch in enumerate(batches):
-        for student, first in enumerate(STUDENTS):
-            name = f"{first} Demo {index + 1:02d}"
+        for student, name in enumerate(STUDENTS[index]):
             for sitting, (test, rubric) in enumerate(zip(tests, keys)):
                 base = (5, 9, 14, 18, 22, 25, 28, 30)[student] + (index // 2 - 1) * 3
                 gain = (0, 8, 12)[sitting] if student == 0 else (0, 2, 4)[sitting]

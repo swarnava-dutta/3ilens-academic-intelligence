@@ -155,7 +155,7 @@ export function StudentProgressView() {
             body="Progress starts with your first graded paper or online test. Nothing is estimated before then."
             action={
               <>
-                <LinkButton href={routes.student.upload} variant="primary">
+                <LinkButton href={`${routes.student.upload}#upload`} variant="primary">
                   Upload a solved paper
                 </LinkButton>
                 <LinkButton href={routes.student.newTest}>{LABELS.newTest}</LinkButton>

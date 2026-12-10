@@ -23,6 +23,8 @@ import { useSession, type SessionUser } from "@/components/shell/session-context
 import { TopTools, TopToolsContext } from "@/components/shell/top-tools";
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import { OwnerScopeProvider, useOwnerScope, withBranchScope } from "@/components/shell/branch-scope";
+import { NewCount, ReportAlerts, useUnseenReports } from "@/components/shell/report-alerts";
+import { routes } from "@/lib/routes";
 import { homeForRole } from "@/lib/auth/redirects";
 
 // Read by report, cohort, intake and integrations components; the provider lives in each area layout.
@@ -53,6 +55,7 @@ function NavList({
 }) {
   const current = currentHref(groups, pathname, searchParams);
   const scope = useOwnerScope();
+  const unseen = useUnseenReports();
   return (
     <div className="space-y-0.5">
       {groups.map((group, g) => {
@@ -60,11 +63,13 @@ function NavList({
         <ul className="grid gap-y-0.5">
           {group.map(({ href, label, Icon }) => {
             const active = href === current;
+            const count = href === routes.student.reports ? unseen : 0;
             return (
               <li key={href}>
                 <Link
                   href={scope.enabled ? withBranchScope(href, scope.branchId) : href}
                   title={label}
+                  aria-label={count ? `${label}, ${count} new` : undefined}
                   onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -77,6 +82,7 @@ function NavList({
                 >
                   <Icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden />
                   <span className="min-w-0 whitespace-nowrap leading-snug">{label}</span>
+                  <NewCount count={count} className="ml-auto" />
                 </Link>
               </li>
             );
@@ -102,14 +108,21 @@ function ActiveNavList(props: { groups: NavGroups; onNavigate?: () => void; touc
 function StudentTabs() {
   const groups = navGroups("student");
   const current = currentHref(groups, usePathname(), useSearchParams());
+  const unseen = useUnseenReports();
   return (
     <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-surface px-1 pb-[env(safe-area-inset-bottom)] shadow-overlay lg:hidden print:hidden">
-      {groups.flat().filter((item) => item.phoneTab !== false).map(({ href, label, shortLabel, Icon }) => (
-        <Link key={href} href={href} aria-label={label} title={label} aria-current={href === current ? "page" : undefined} className={cn("flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-control px-0.5 py-2 text-xs font-medium transition-colors hover:bg-accent-50 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus", href === current ? "bg-accent-50 font-bold text-primary" : "text-fg-muted")}>
-          <Icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden />
-          <span className="whitespace-nowrap">{shortLabel ?? label}</span>
-        </Link>
-      ))}
+      {groups.flat().filter((item) => item.phoneTab !== false).map(({ href, label, shortLabel, Icon }) => {
+        const count = href === routes.student.reports ? unseen : 0;
+        return (
+          <Link key={href} href={href} aria-label={count ? `${label}, ${count} new` : label} title={label} aria-current={href === current ? "page" : undefined} className={cn("flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-control px-0.5 py-2 text-xs font-medium transition-colors hover:bg-accent-50 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus", href === current ? "bg-accent-50 font-bold text-primary" : "text-fg-muted")}>
+            <span className="relative grid">
+              <Icon className="size-5 shrink-0" strokeWidth={1.8} aria-hidden />
+              <NewCount count={count} className="absolute -top-2 left-3 ring-2 ring-surface" />
+            </span>
+            <span className="whitespace-nowrap">{shortLabel ?? label}</span>
+          </Link>
+        );
+      })}
     </nav>
   );
 }
@@ -411,7 +424,8 @@ function DeniedNotice({ user }: { user: SessionUser }) {
  * Needs SessionProvider (the area's SessionGate) and HealthProvider above it.
  */
 export function AppShell({ area, children }: { area: ShellArea; children: ReactNode }) {
-  return <OwnerScopeProvider><ShellFrame area={area}>{children}</ShellFrame></OwnerScopeProvider>;
+  const frame = <ShellFrame area={area}>{children}</ShellFrame>;
+  return <OwnerScopeProvider>{area === "student" ? <ReportAlerts>{frame}</ReportAlerts> : frame}</OwnerScopeProvider>;
 }
 
 function ShellFrame({ area, children }: { area: ShellArea; children: ReactNode }) {

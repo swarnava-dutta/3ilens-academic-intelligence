@@ -1010,6 +1010,27 @@ class TestAttemptSession(Base):
     attempt_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class BatchStudent(Base):
+    """A student on a batch's roster (PUT /api/batches/{id}/students), so a new batch knows its students
+    before any sheet arrives. A batch without roster rows keeps counting the students of its sheets."""
+
+    __tablename__ = "batch_students"
+    # Emails are stored lowercased, and SQLite treats NULLs as distinct: unique per batch only when present.
+    __table_args__ = (UniqueConstraint("batch_id", "email", name="uq_batch_students_email"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey("batches.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    roll_no: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    @validates("email")
+    def _email(self, _key: str, value: str | None) -> str | None:
+        return value.strip().lower() if value else None
+
+
 MIGRATION_COLUMNS += (
     ("test_assignment_recipients", "student_key", "VARCHAR(160)"),
     ("plan_actions", "pending_key", "VARCHAR(64)"),

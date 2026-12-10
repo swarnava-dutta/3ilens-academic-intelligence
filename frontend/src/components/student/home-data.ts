@@ -103,13 +103,9 @@ export function stepText(step: PlanAction | null, mastery: number): string {
   return mastery >= STRONG ? "Keep warm" : "Practise";
 }
 
-/** Strengths (mastery >= 70, best first) and gaps (below 70, weakest first), three each. */
-export function strengthsAndGaps(result: Result) {
-  const rows = result.topic_mastery.filter((t) => t.n > 0);
-  return {
-    strengths: rows.filter((t) => t.mastery >= STRONG).sort((a, b) => b.mastery - a.mastery),
-    gaps: rows.filter((t) => t.mastery < STRONG).sort((a, b) => a.mastery - b.mastery),
-  };
+/** Strengths: chapters at 70% or more, best first. */
+export function strengthsOf(result: Result) {
+  return result.topic_mastery.filter((t) => t.n > 0 && t.mastery >= STRONG).sort((a, b) => b.mastery - a.mastery);
 }
 
 export interface PatternRow {

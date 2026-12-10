@@ -22,7 +22,7 @@ Sign in (demo accounts)
 -----------------------
 Pick the role tab on the sign-in page and press "Use the ... demo", or type the account below.
 
-  Student          student@3ilens.test / demo-student   (signs in as the demo student Aditi Demo 01)
+  Student          student@3ilens.test / demo-student   (signs in as the demo student Aditi Sharma)
   Faculty          faculty@3ilens.test / demo-faculty
   Institute owner  admin@3ilens.test   / demo-admin
 

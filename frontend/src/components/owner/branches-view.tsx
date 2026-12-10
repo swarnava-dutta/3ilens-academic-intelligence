@@ -1,7 +1,7 @@
 "use client";
 
 import { Building2, ChartColumn, Plus, RotateCw } from "lucide-react";
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { useSession } from "@/components/shell/session-context";
 import { useStaffRoutes } from "@/components/shell/staff-area";
 import { Button, DataTable, Dialog, Field, Input, LinkButton, Notice, PageHeader, Panel, PanelSkeleton, Progress, Select, Tag, type DataTableColumn } from "@/components/ui";
@@ -10,6 +10,7 @@ import { createBranch, updateBranch, getStaff } from "@/lib/org-api";
 import type { Batch, BranchOut, BranchStats, StaffOut } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 import { today } from "@/components/account/batch-dialog";
+import { RosterField, useRosterDraft } from "@/components/account/roster-field";
 import { formatDay } from "@/components/account/format";
 import { fmt, pct } from "./format";
 import { agoText } from "./owner-ui";
@@ -92,7 +93,7 @@ type BatchPrevious = { branch_id: number | null; faculty_id: number | null; facu
 
 function BatchPlacementDialog({ batch, branches, faculty, students, onClose, onSaved }: {
   batch: Batch; branches: BranchStats[]; faculty: StaffOut[]; students: number;
-  onClose: () => void; onSaved: (batch: Batch, previous: BatchPrevious) => Promise<void>;
+  onClose: () => void; onSaved: (batch: Batch, previous: BatchPrevious | null) => Promise<void>;
 }) {
   const [branchId, setBranchId] = useState(batch.branch_id ?? "");
   const [facultyId, setFacultyId] = useState(batch.faculty_id ?? "");
@@ -102,27 +103,33 @@ function BatchPlacementDialog({ batch, branches, faculty, students, onClose, onS
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const roster = useRosterDraft(batch.id);
+  const rosterId = useId();
+  const count = roster.saved.data?.length || students; // the saved roster, else the students of the batch's sheets
   const moving = (branchId || null) !== (batch.branch_id ?? null);
   const facultyChanged = (facultyId || null) !== (batch.faculty_id ?? null);
   const dateChanged = examDate !== savedDate;
-  const changed = moving || facultyChanged || dateChanged;
+  const placed = moving || facultyChanged || dateChanged;
+  const changed = placed || roster.changed;
 
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || !changed) return;
     if (dateChanged && examDate && examDate < today()) { setDateError("Choose today or a later date."); return; }
+    if (roster.invalid) { roster.check(); document.getElementById(rosterId)?.focus(); return; }
     if (moving && !confirming) { setConfirming(true); return; }
     setBusy(true);
     setError(null);
     try {
-      const result = await updateBatch(batch.id, { ...(moving ? { branch_id: Number(branchId) || null } : {}), ...(facultyChanged ? { faculty_id: Number(facultyId) || null } : {}), ...(dateChanged ? { exam_date: examDate || null } : {}) });
-      await onSaved(result, { branch_id: batch.branch_id ?? null, faculty_id: batch.faculty_id ?? null, faculty_lead: batch.faculty_lead ?? null, ...(dateChanged ? { exam_date: savedDate || null } : {}) });
+      const result = placed ? await updateBatch(batch.id, { ...(moving ? { branch_id: Number(branchId) || null } : {}), ...(facultyChanged ? { faculty_id: Number(facultyId) || null } : {}), ...(dateChanged ? { exam_date: examDate || null } : {}) }) : batch;
+      if (roster.changed) await roster.save();
+      await onSaved(result, placed ? { branch_id: batch.branch_id ?? null, faculty_id: batch.faculty_id ?? null, faculty_lead: batch.faculty_lead ?? null, ...(dateChanged ? { exam_date: savedDate || null } : {}) } : null);
     } catch (err) {
       setError(`${errorMessage(err)} Your changes are kept here. Try saving again.`);
     } finally { setBusy(false); }
   }
   return (
-    <Dialog open title={`Edit ${batch.name}`} description={`${students} students · Changes apply when you save.`} onClose={onClose} dismissible={!busy}>
+    <Dialog open title={`Edit ${batch.name}`} description={`${count} students · Changes apply when you save.`} onClose={onClose} dismissible={!busy}>
       <form onSubmit={(e) => void save(e)} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Move to branch">
@@ -141,7 +148,8 @@ function BatchPlacementDialog({ batch, branches, faculty, students, onClose, onS
           <Input type="date" min={today()} value={examDate} disabled={busy} onChange={(e) => { setExamDate(e.target.value); setDateError(null); }} />
         </Field>
       </div>
-      {confirming ? <Notice tone="warn">Move {batch.name} and its {students} students to {branches.find((b) => b.id === branchId)?.name ?? "no branch"}? This changes their branch scope.</Notice> : null}
+      <RosterField roster={roster} id={rosterId} disabled={busy} />
+      {confirming ? <Notice tone="warn">Move {batch.name} and its {count} students to {branches.find((b) => b.id === branchId)?.name ?? "no branch"}? This changes their branch scope.</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" busy={busy} disabled={!changed}>{confirming ? "Confirm move & save" : "Save"}</Button>
@@ -197,7 +205,7 @@ export function BranchesView() {
 
   return (
     <div className="min-w-0 space-y-3">
-      <PageHeader title="Branches" description="Branch details, and each batch's branch, faculty lead and exam date." controls={<><Button icon={RotateCw} onClick={() => void reload()} busy={loading}>Refresh</Button><Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add branch</Button></>} />
+      <PageHeader title="Branches" description="Branch details, and each batch's branch, faculty lead, exam date and students." controls={<><Button icon={RotateCw} onClick={() => void reload()} busy={loading}>Refresh</Button><Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>Add branch</Button></>} />
       {error ? <ErrorNote error={error} onRetry={() => void reload()} retrying={loading} prefix="Could not load branches and faculty" /> : null}
       {saveError ? <Notice tone="bad">{saveError}</Notice> : null}
       {saved ? <div role="status" className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-control border border-line bg-surface px-3 py-2 text-sm text-ok-600"><span>{saved}</span>{undo ? <Button size="sm" busy={saving} onClick={() => void undoBatch()}>Undo</Button> : null}</div> : null}
@@ -220,7 +228,7 @@ export function BranchesView() {
         </Panel>
       ) : null}
       {adding || editingBranch ? <BranchForm branch={editingBranch ?? undefined} onClose={() => { setAdding(false); setEditingBranch(null); }} onSaved={async (branch) => { setUndo(null); setSaveError(null); setSaved(`${editingBranch ? "Saved" : "Added"} ${branch.name}.`); setAdding(false); setEditingBranch(null); await reload(); }} /> : null}
-      {editingBatch ? <BatchPlacementDialog batch={editingBatch} branches={branches} faculty={data?.faculty ?? []} students={data?.dashboard.batches.find((b) => b.batch.id === editingBatch.id)?.students ?? 0} onClose={() => setEditingBatch(null)} onSaved={async (batch, previous) => { setData((current) => current ? { ...current, dashboard: { ...current.dashboard, batches: current.dashboard.batches.map((b) => b.batch.id === batch.id ? { ...b, batch } : b) } } : current); setUndo({ id: batch.id, ...previous }); setSaved(`Saved ${batch.name}.`); setSaveError(null); setEditingBatch(null); await reload(); }} /> : null}
+      {editingBatch ? <BatchPlacementDialog batch={editingBatch} branches={branches} faculty={data?.faculty ?? []} students={data?.dashboard.batches.find((b) => b.batch.id === editingBatch.id)?.students ?? 0} onClose={() => setEditingBatch(null)} onSaved={async (batch, previous) => { setData((current) => current ? { ...current, dashboard: { ...current.dashboard, batches: current.dashboard.batches.map((b) => b.batch.id === batch.id ? { ...b, batch } : b) } } : current); setUndo(previous ? { id: batch.id, ...previous } : null); setSaved(`Saved ${batch.name}.`); setSaveError(null); setEditingBatch(null); await reload(); }} /> : null}
     </div>
   );
 }
