@@ -1,4 +1,4 @@
-"""Import the optional host database once, seed it, and start one API process."""
+"""Import the optional host database once, seed it, fill an empty question bank, and start one API process."""
 from __future__ import annotations
 
 import json
@@ -15,6 +15,9 @@ from pathlib import Path
 BACKEND_DIR = Path("/app/backend")
 SEED_DIR = Path("/seed")
 DATA_DB = Path("/data/3ilens.db")
+BANK_SEED_DIR = Path("/app/seed-bank")  # bank.db + question PNG folders, baked into the image
+BANK_DIR = Path("/app/artifacts/question_bank")
+BANK_TABLES = ("bank_papers", "bank_questions")  # parents first
 LLM_ENV_PREFIXES = ("ANTHROPIC_", "OPENAI_", "OPEN_API_")
 JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
 JSON_ESCAPE = re.compile(r'\\(?:u[0-9a-fA-F]{4}|["\\/bfnrt])')
@@ -139,6 +142,38 @@ def import_host_db(seed_dir: Path, data_db: Path, host_root: str | None = None) 
     return True
 
 
+def _copy_missing(source: str, target: str) -> None:
+    if not os.path.exists(target):
+        shutil.copy2(source, target)
+
+
+def import_bank_seed(seed_dir: Path, data_db: Path, bank_dir: Path) -> bool:
+    """Fill an empty question bank from the baked seed. A bank with any rows is never touched."""
+    seed_dir, bank_dir = Path(seed_dir), Path(bank_dir)
+    seed_db = seed_dir / "bank.db"
+    if not seed_db.is_file():
+        return False
+    with closing(sqlite3.connect(data_db)) as conn:
+        if conn.execute("SELECT EXISTS(SELECT 1 FROM bank_papers) OR EXISTS(SELECT 1 FROM bank_questions)").fetchone()[0]:
+            return False
+        # Images first, so committed rows never point at missing files; existing files are kept.
+        for folder in seed_dir.iterdir():
+            if folder.is_dir():
+                shutil.copytree(folder, bank_dir / folder.name, copy_function=_copy_missing, dirs_exist_ok=True)
+        conn.execute("ATTACH DATABASE ? AS seed", (str(seed_db),))
+        with conn:  # one transaction; ids are kept, so qids and image paths line up
+            for table in BANK_TABLES:
+                seed_columns = {row[1] for row in conn.execute(f"PRAGMA seed.table_info({table})")}
+                columns = ", ".join(
+                    _quote_identifier(row[1]) for row in conn.execute(f"PRAGMA main.table_info({table})")
+                    if row[1] in seed_columns
+                )
+                conn.execute(f"INSERT INTO main.{table} ({columns}) SELECT {columns} FROM seed.{table}")
+        count = conn.execute("SELECT COUNT(*) FROM main.bank_questions").fetchone()[0]
+    print(f"Imported the question bank ({count} questions).", flush=True)
+    return True
+
+
 def preserve_project_env(repo_root: Path) -> None:
     """Let config.py retain Compose LLM variables without storing their values."""
     names = sorted(
@@ -171,6 +206,7 @@ def main() -> int:
             if error:
                 print(error, file=sys.stderr, flush=True)
             return seed.returncode if seed.returncode > 0 else 1
+        import_bank_seed(BANK_SEED_DIR, DATA_DB, BANK_DIR)
         demo_seed = BACKEND_DIR.parent / "scripts" / "seed_demo_institute.py"
         if os.environ.get("SEED_DEMO_INSTITUTE") == "1" and demo_seed.exists():
             # Optional synthetic demo (branches, faculty, demo students); idempotent, adds rows only.

@@ -34,11 +34,18 @@ if (-not (Test-Engine)) {
 }
 Say "ok" "Docker engine is running."
 
+# Load the images when they are missing or this package's tarball differs from the one last loaded
+# (a newer package over an older install); compose then recreates the containers on the new images.
+$tarball = Get-Item (Join-Path $PSScriptRoot "3ilens-images.tar.gz")
+$tarStamp = "$($tarball.Length)|$($tarball.LastWriteTimeUtc.Ticks)"
+$loadedFile = Join-Path $PSScriptRoot ".images-loaded"
+$loaded = if (Test-Path $loadedFile) { (Get-Content $loadedFile -Raw).Trim() } else { "" }
 & docker image inspect 3ilens-backend:latest 3ilens-frontend:latest *> $null
-if ($LASTEXITCODE -ne 0) {
-  Say "....." "Loading the 3iLens images (first run only, about a minute)..."
-  & docker load -i (Join-Path $PSScriptRoot "3ilens-images.tar.gz")
+if ($LASTEXITCODE -ne 0 -or $loaded -ne $tarStamp) {
+  Say "....." "Loading the 3iLens images (first run or a new package, about a minute)..."
+  & docker load -i $tarball.FullName
   if ($LASTEXITCODE -ne 0) { Say "error" "Could not load 3ilens-images.tar.gz."; exit 1 }
+  Set-Content -Path $loadedFile -Value $tarStamp -Encoding ascii
 }
 
 if (-not (Test-Path ".env")) {

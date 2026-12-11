@@ -5,7 +5,8 @@
   2. .env: create a minimal one if missing. The two container secrets (INTERNAL_API_TOKEN,
      SESSION_SECRET) go to .env.docker once, as random values.
   4. Build the two images only when their sources changed since the last build (fingerprint of file
-     names, sizes and times). Otherwise skip the build. The images build in parallel.
+     names, sizes and times). Otherwise skip the build. The images build in parallel. First, export the
+     question bank seed (artifacts/question_bank/bank.db) from backend/3ilens.db if it is missing.
   5. Start both containers in parallel (docker compose up -d), wait until both answer, open the browser.
 
   Exit codes: 0 ready, 1 failed, 3 Docker Desktop was just installed (start it once, then run again).
@@ -96,9 +97,19 @@ function Get-Fingerprint {
       }
     }
   }
-  foreach ($f in "docker-compose.yml") { $fi = New-Object System.IO.FileInfo (Join-Path $Root $f); [void]$sb.Append($f).Append('|').Append($fi.LastWriteTimeUtc.Ticks) }
+  foreach ($f in "docker-compose.yml", "artifacts\question_bank\bank.db") { $fi = New-Object System.IO.FileInfo (Join-Path $Root $f); [void]$sb.Append($f).Append('|').Append($fi.LastWriteTimeUtc.Ticks) }
   $bytes = [System.Text.Encoding]::UTF8.GetBytes($sb.ToString())
   return ([BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes)) -replace '-', '')
+}
+
+# The question bank seed baked into the backend image. The folder is a build context, so it must exist
+# (empty on a fresh clone); bank.db is exported once from backend/3ilens.db when that exists.
+$bankDir = Join-Path $Root "artifacts\question_bank"
+New-Item -ItemType Directory -Force $bankDir | Out-Null
+$venvPython = Join-Path $Root "backend\.venv\Scripts\python.exe"
+if (-not (Test-Path (Join-Path $bankDir "bank.db")) -and (Test-Path (Join-Path $Root "backend\3ilens.db")) -and (Test-Path $venvPython)) {
+  & $venvPython (Join-Path $Root "scripts\export_bank_seed.py")
+  if ($LASTEXITCODE -ne 0) { Say "warn" "Could not export the question bank; the containers start without it." }
 }
 
 $env:HOST_REPO_ROOT = $Root

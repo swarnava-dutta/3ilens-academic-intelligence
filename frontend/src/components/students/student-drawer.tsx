@@ -216,14 +216,15 @@ function ScoreTrend({
                 href={reportHref(staff, p.submission_id)}
                 className="flex min-h-11 items-center gap-3 px-1 py-1.5 transition-colors duration-150 ease-out hover:bg-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
               >
-                <span className="w-14 shrink-0 tabular-nums text-fg-muted">{fmtDay(p.date)}</span>
+                <span className="w-14 shrink-0 tabular-nums text-fg-muted">{fmtDay(p.date)}</span>{" "}
                 <span className="min-w-0 flex-1 truncate text-fg" title={`${p.rubric_name} ${p.rubric_version}`}>
                   {shortTest(p.rubric_name)}
                   {!papers.includes(p) ? <span className="block text-xs text-fg-muted">Different paper, left out of the trend</span> : null}
                 </span>
+                {/* The spaces keep the link text readable ("−5/120 0%", not "−5/1200%"); flex hides them. */}
                 <span className="shrink-0 tabular-nums text-fg-muted">
                   {fmtMarks(p.score)}/{fmtMarks(p.total_marks)}
-                </span>
+                </span>{" "}
                 <span className="w-10 shrink-0 text-right font-medium tabular-nums text-heading">{pct0(p.pct)}</span>
                 {p.submission_id === row.latest?.submission_id ? <span className="sr-only">(latest in scope)</span> : null}
                 <ChevronRight className="size-4 shrink-0 text-fg-muted" strokeWidth={1.75} aria-hidden />

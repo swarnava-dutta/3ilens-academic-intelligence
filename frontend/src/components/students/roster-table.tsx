@@ -137,8 +137,11 @@ export function trendTitle(row: RosterRow): string | undefined {
 function trendSentence(row: RosterRow): string {
   if (!row.latest || !row.previous || row.delta_pct === null) return "First paper.";
   if (!row.previous.comparable) return "The earlier paper is a different kind of test, so there is no trend.";
-  const dir = row.delta_pct > 0 ? "up" : row.delta_pct < 0 ? "down" : "unchanged,";
-  return `Score ${pct1(row.previous.pct)} to ${pct1(row.latest.pct)}, ${dir} ${Math.abs(row.delta_pct).toFixed(1)} points.`;
+  const scores = `Score ${pct1(row.previous.pct)} to ${pct1(row.latest.pct)}`;
+  // Same 5-point rule as the trend chip: a smaller move reads as steady, never as up or down.
+  if (row.trend === "steady") return `${scores}: steady, a change of ${Math.abs(row.delta_pct).toFixed(1)} points (under 5).`;
+  const dir = row.delta_pct > 0 ? "up" : "down";
+  return `${scores}, ${dir} ${Math.abs(row.delta_pct).toFixed(1)} points.`;
 }
 
 function NewerTags({ row }: { row: RosterRow }) {

@@ -265,3 +265,54 @@ def test_failed_seed_exits_before_uvicorn(entrypoint, tmp_path, monkeypatch, cap
     error = capsys.readouterr().err
     assert "Backend seed failed (exit code 7)." in error
     assert "seed could not initialize tables" in error
+
+
+def test_bank_seed_export_then_import_fills_only_an_empty_bank(entrypoint, tmp_path, capsys):
+    path = Path(__file__).resolve().parents[2] / "scripts" / "export_bank_seed.py"
+    spec = importlib.util.spec_from_file_location("export_bank_seed", path)
+    exporter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(exporter)
+
+    host_db = tmp_path / "host.db"
+    seed_dir = tmp_path / "seed-bank"
+    with closing(sqlite3.connect(host_db)) as host:
+        host.execute("PRAGMA journal_mode=WAL")
+        host.execute("PRAGMA wal_autocheckpoint=0")
+        host.execute("CREATE TABLE bank_papers (id INTEGER PRIMARY KEY, slug TEXT UNIQUE)")
+        host.execute("CREATE TABLE bank_questions (id INTEGER PRIMARY KEY, paper_id INTEGER, image_path TEXT, legacy TEXT)")
+        host.execute("CREATE INDEX ix_bank_questions_paper ON bank_questions (paper_id)")
+        host.execute("CREATE TABLE student_submissions (id INTEGER PRIMARY KEY, name TEXT)")
+        host.execute("INSERT INTO student_submissions VALUES (1, 'private')")
+        host.execute("INSERT INTO bank_papers VALUES (7, 'neet-2018')")
+        host.commit()
+        host.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        host.execute("INSERT INTO bank_questions VALUES (42, 7, 'question_bank/p1/q001.png', 'x')")  # still in the WAL
+        host.commit()
+        assert exporter.export(host_db, seed_dir / "bank.db") == {"bank_papers": 1, "bank_questions": 1}
+    with closing(sqlite3.connect(seed_dir / "bank.db")) as seed:
+        assert {row[0] for row in seed.execute("SELECT name FROM sqlite_master")} >= {
+            "bank_papers", "bank_questions", "ix_bank_questions_paper",
+        }
+        assert "student_submissions" not in {row[0] for row in seed.execute("SELECT name FROM sqlite_master")}
+    (seed_dir / "p1").mkdir()
+    (seed_dir / "p1" / "q001.png").write_bytes(b"seed")
+    (seed_dir / "p1" / "q002.png").write_bytes(b"seed")
+    bank_dir = tmp_path / "artifacts" / "question_bank"
+    (bank_dir / "p1").mkdir(parents=True)
+    (bank_dir / "p1" / "q001.png").write_bytes(b"existing")
+
+    data_db = tmp_path / "data.db"
+    with closing(sqlite3.connect(data_db)) as conn:
+        conn.execute("CREATE TABLE bank_papers (id INTEGER PRIMARY KEY, slug TEXT, note TEXT DEFAULT 'new')")
+        conn.execute("CREATE TABLE bank_questions (id INTEGER PRIMARY KEY, paper_id INTEGER, image_path TEXT)")
+        conn.commit()
+
+    assert entrypoint.import_bank_seed(seed_dir, data_db, bank_dir) is True
+    assert entrypoint.import_bank_seed(seed_dir, data_db, bank_dir) is False
+    with closing(sqlite3.connect(data_db)) as conn:
+        assert conn.execute("SELECT * FROM bank_papers").fetchall() == [(7, "neet-2018", "new")]
+        assert conn.execute("SELECT * FROM bank_questions").fetchall() == [(42, 7, "question_bank/p1/q001.png")]
+    assert (bank_dir / "p1" / "q001.png").read_bytes() == b"existing"
+    assert (bank_dir / "p1" / "q002.png").read_bytes() == b"seed"
+    assert not (bank_dir / "bank.db").exists()
+    assert capsys.readouterr().out == "Imported the question bank (1 questions).\n"
