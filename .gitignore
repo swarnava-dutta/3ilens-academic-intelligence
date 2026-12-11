@@ -33,3 +33,4 @@ graphify-out/
 # Docker hand-over package (images are large)
 /release/**/*.tar.gz
 /release/**/*.zip
+/release/**/.images-loaded

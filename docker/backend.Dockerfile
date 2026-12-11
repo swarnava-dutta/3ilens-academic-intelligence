@@ -11,6 +11,11 @@ COPY requirements.txt ./requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m pip install -r requirements.txt
 
+# Question bank seed (bank.db + question PNGs) from the `bank` context, artifacts/question_bank.
+# Kept outside the mounted /app/artifacts; the entrypoint copies it into an empty bank. Early, so
+# code changes reuse this large layer.
+COPY --from=bank . /app/seed-bank/
+
 COPY *.py ./
 COPY routers/*.py ./routers/
 COPY rubrics/ ./rubrics/

@@ -146,6 +146,27 @@ def test_pasted_json_text_is_parsed_without_ai(client, no_ai):
     assert response.status_code == 200 and response.json()["source"] == "json"
 
 
+@pytest.mark.parametrize("negs", [(1, 1), (None, None), (1, 0)])
+def test_json_key_negative_marks_on_every_mcq_become_the_policy(client, no_ai, negs):
+    """BUG-003: a key whose MCQs all state the same penalty gets it as the rubric policy (the NEET
+    preset for 1), so the preset shows it; no or mixed per-question marks are kept as they were."""
+    questions = [
+        {"question": n, "topic": "Genetics", "subject": "Biology", "max_marks": 4, "question_type": "mcq",
+         "options": ["a", "b", "c", "d"], "correct_option": "A", "expected_answer": "A",
+         "grading_criteria": ["4 marks: A"], "effort_hours": 1, **({} if neg is None else {"negative_marks": neg})}
+        for n, neg in enumerate(negs, start=1)
+    ]
+    response = _parse(client, text=json.dumps({"name": "Key", "questions": questions}))
+    assert response.status_code == 200, response.text
+    draft = response.json()["draft"]
+    got = [q.get("negative_marks") for q in draft["questions"]]
+    if negs == (1, 1):
+        assert draft["marking_policy"] == {"partial_credit": "steps", "mark_step": 0.5, "negative_marks": 1}
+        assert got == [None, None]
+    else:
+        assert "marking_policy" not in draft and got == list(negs)
+
+
 @pytest.mark.parametrize(
     "payload",
     ['{"name": "x", "questions": [', '{"name": "No questions", "questions": []}', '{"questions": "nope"}'],

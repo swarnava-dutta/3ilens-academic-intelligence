@@ -63,6 +63,7 @@ from schemas import (
     ConsistencyCheck,
     ConsistencyDelta,
     ExamOption,
+    MarkingPolicyIn,
     RubricContentIn,
     RubricCreateInput,
     RubricDraft,
@@ -435,9 +436,20 @@ def _json_rubric(text: str) -> dict[str, Any] | None:
     if not isinstance(data, dict):
         raise ApiError(422, "The rubric JSON must be an object with name and questions.", "invalid_rubric")
     try:
-        return RubricContentIn.model_validate(data).model_dump(exclude_none=True)
+        content = RubricContentIn.model_validate(data).model_dump(exclude_none=True)
     except ValidationError as exc:
         raise ApiError(422, f"The rubric JSON is invalid: {_format_validation(exc)}", "invalid_rubric") from exc
+    # A key with no marking_policy whose MCQs all state one penalty: that penalty becomes the policy,
+    # so the marking-policy preset shows it (and a preset change reaches every question).
+    negs = {
+        q.get("negative_marks") for q in content["questions"] if q.get("question_type") == "mcq" and not q.get("bonus")
+    }
+    neg = negs.pop() if len(negs) == 1 else None
+    if "marking_policy" not in content and neg:
+        content["marking_policy"] = MarkingPolicyIn(negative_marks=neg).model_dump(exclude_none=True)
+        for q in content["questions"]:
+            q.pop("negative_marks", None)
+    return content
 
 
 @router.post("/api/rubrics/parse", response_model=RubricDraft)

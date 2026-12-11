@@ -4,6 +4,7 @@
 # Data:
 # - the backend keeps its own SQLite database in the `db` volume. On the very first start it imports a
 #   copy of backend/3ilens.db from this folder (read-only), so the local database is never changed;
+# - an empty question bank is filled from the seed baked into the backend image (artifacts/question_bank);
 # - uploads/ and artifacts/ are shared with this folder.
 # Settings come from .env; the two container secrets from .env.docker (start.bat creates both).
 
@@ -18,6 +19,8 @@ services:
       additional_contexts:
         docker: ./docker
         scripts: ./scripts
+        # Question bank seed (scripts/export_bank_seed.py writes bank.db; start.bat creates the folder).
+        bank: ./artifacts/question_bank
     image: 3ilens-backend:latest
     env_file:
       - .env

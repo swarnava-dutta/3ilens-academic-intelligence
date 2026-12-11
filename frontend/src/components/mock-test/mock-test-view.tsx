@@ -10,8 +10,8 @@ import { MARKS, PATTERNS, PRACTICE_SECONDS_PER_QUESTION, grade } from "@/compone
 import { TestPlayer } from "@/components/tests/test-player";
 import type { SubmittedAttempt } from "@/components/tests/take-test-view";
 import { useAttempt } from "@/components/tests/use-attempt";
-import { Breadcrumbs, Button, Notice, PageHeader, Panel, Tag } from "@/components/ui";
-import { createMockTest, errorMessage } from "@/lib/api";
+import { Breadcrumbs, Button, PageHeader, Panel, Tag } from "@/components/ui";
+import { createMockTest } from "@/lib/api";
 import type { AttemptOut, MockTest, MockTestInput, SectionScore, TestKind, TestObjective } from "@/lib/types";
 
 /**
@@ -76,14 +76,13 @@ function StaffGenerator({ initialObjective, initialChapter }: { initialObjective
   const [test, setTest] = useState<MockTest | null>(null);
   const [kind, setKind] = useState<TestKind>("mock");
   const [trying, setTrying] = useState(false);
-  const [tryError, setTryError] = useState<string | null>(null);
   const [result, setResult] = useState<SubmittedAttempt | null>(null);
   const attempt = useAttempt(null);
   const { lock, clear } = attempt;
 
+  /** Throws on failure: the builder shows the error beside its buttons. */
   async function tryNow(input: MockTestInput) {
     setTrying(true);
-    setTryError(null);
     try {
       const drawn = await createMockTest(input);
       const pattern = PATTERNS.find((p) => p.value === (input.pattern ?? "neet")) ?? PATTERNS[0];
@@ -93,8 +92,6 @@ function StaffGenerator({ initialObjective, initialChapter }: { initialObjective
       setResult(null);
       attempt.start(seconds * 1000);
       window.scrollTo({ top: 0 });
-    } catch (err) {
-      setTryError(errorMessage(err));
     } finally {
       setTrying(false);
     }
@@ -182,11 +179,6 @@ function StaffGenerator({ initialObjective, initialChapter }: { initialObjective
           </div>
         }
       />
-      {tryError ? (
-        <Notice tone="bad" title="Could Not Make Test">
-          {tryError}
-        </Notice>
-      ) : null}
       <TestBuilder onTry={tryNow} trying={trying} initialObjective={initialObjective} initialChapter={initialChapter} />
     </div>
   );

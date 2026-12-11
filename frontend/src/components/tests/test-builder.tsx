@@ -112,11 +112,11 @@ function buildInput(s: Setup, available: number | null): { input: MockTestInput 
  * blueprint shown as it is built in a summary card beside the form (under it below 1101 px). No
  * model call: questions are drawn from the past-paper bank.
  * "Save as draft" keeps the paper and key and opens its page; "Preview online" hands the request
- * to `onTry` (the generator's in-browser test). The random seed sits under Advanced.
+ * to `onTry` (the generator's in-browser test); a failure from either shows beside the buttons. The random seed sits under Advanced.
  * Students build their own tests in components/student/test-builder.tsx.
  */
 export function TestBuilder({ onTry, trying = false, initialObjective, initialChapter }: {
-  onTry?: (input: MockTestInput) => void;
+  onTry?: (input: MockTestInput) => Promise<void>;
   trying?: boolean;
   initialObjective?: TestObjective;
   initialChapter?: string;
@@ -204,27 +204,36 @@ export function TestBuilder({ onTry, trying = false, initialObjective, initialCh
       router.push(staff.test(test.id));
     } catch (err) {
       setBusy(false);
-      const message = errorMessage(err);
-      setErrors(
-        errorCode(err) === "not_enough_questions"
-          ? {
-              [fullPaper ? "form" : "count"]:
-                `${message} Lower the number of questions, or widen the chapters, difficulty or years.`,
-            }
-          : { form: message },
-      );
+      fail(err);
     }
   }
 
-  function tryNow() {
-    if (scopeLoading) return;
+  /** A failed save or preview, shown beside the buttons with what to change. */
+  function fail(err: unknown) {
+    const message = errorMessage(err);
+    setErrors(
+      errorCode(err) === "not_enough_questions"
+        ? {
+            [fullPaper ? "form" : "count"]:
+              `${message} Lower the number of questions, or widen the chapters, difficulty or years.`,
+          }
+        : { form: message },
+    );
+  }
+
+  async function tryNow() {
+    if (scopeLoading || !onTry) return;
     const built = buildInput({ ...s, subject, chapters: chosen }, available);
     if ("errors" in built) {
       setErrors(built.errors);
       return;
     }
     setErrors({});
-    onTry?.(built.input);
+    try {
+      await onTry(built.input);
+    } catch (err) {
+      fail(err);
+    }
   }
 
   return (

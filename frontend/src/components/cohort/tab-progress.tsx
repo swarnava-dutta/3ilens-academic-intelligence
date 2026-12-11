@@ -187,7 +187,7 @@ function Batches({ cohort }: { cohort: Cohort }) {
     <Panel icon={Building2}
       title="Comparable batch view"
       action={rows.length > 5 ? <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className={cn(link, "min-h-11 sm:min-h-0")}>{all ? "Show fewer" : "View all batches"}</button> : null}
-      description={`${cohort.scope?.short_name ?? "Current paper"} · ${plural(rows.length, "batch")}`}
+      description={`${cohort.scope?.short_name ?? "Current paper"} · ${plural(rows.length, "batch", "batches")}`}
     >
       <Notice className="mb-3">Compare the same paper/version only. No teacher ranking or causal attribution.</Notice>
       {thin.length ? <Notice tone="warn" className="mb-3">{thin.map((r) => r.batch_name).join(", ")}: fewer than 3 students · Limited comparison evidence.</Notice> : null}

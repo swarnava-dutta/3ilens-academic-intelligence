@@ -30,6 +30,7 @@ What is inside
 --------------
 - 3ilens-images.tar.gz: two images. 3ilens-backend is the API on port 8000; 3ilens-frontend is the web app on port 3000.
 - docker-compose.yml, start.bat, stop.bat, and .env (settings: paste your API keys there; it ships with no keys).
+- A question bank of past NEET and AIPMT papers, inside the backend image, for mock tests and question papers.
 - The first start fills a synthetic demo institute:
   - 4 branches in Kolkata, Delhi and Kota;
   - faculty for each branch;
@@ -46,6 +47,6 @@ institute (dashboards, reports, branches, faculty, interventions), and take and 
 
 Notes
 -----
-- This package holds no question bank and no real student data. The mock-test generator needs a question bank, which is not included.
+- This package holds no real student data.
 - To remove 3iLens completely, open a terminal in this folder and run: docker compose down -v
   This deletes the demo data.
